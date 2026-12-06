@@ -1,0 +1,49 @@
+{
+  "leanixExport": "v1",
+  "workspace": {
+    "name": "synthetic"
+  },
+  "factSheets": [
+    {
+      "id": "cap",
+      "type": "BusinessCapability",
+      "displayName": "Order management",
+      "relations": [
+        {
+          "id": "support-reverse",
+          "type": "relBusinessCapabilityToApplication",
+          "targetId": "app"
+        }
+      ]
+    },
+    {
+      "id": "app",
+      "type": "Application",
+      "displayName": "Order application",
+      "relations": [
+        {
+          "id": "support",
+          "type": "relApplicationToBusinessCapability",
+          "targetId": "cap"
+        },
+        {
+          "id": "requires",
+          "type": "relApplicationToITComponent",
+          "targetId": "component"
+        }
+      ]
+    },
+    {
+      "id": "component",
+      "type": "ITComponent",
+      "displayName": "Runtime component",
+      "relations": [
+        {
+          "id": "requires-reverse",
+          "type": "relITComponentToApplication",
+          "targetId": "app"
+        }
+      ]
+    }
+  ]
+}

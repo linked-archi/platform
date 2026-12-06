@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "linked-archi.platform.adapter/v1",
+  "id": "plantuml",
+  "family": "converter",
+  "mediaTypes": [
+    "text/plain"
+  ],
+  "platformStatus": "local-prototype",
+  "limitations": [
+    "Standalone parser subset; remote includes are rejected."
+  ],
+  "qualification": "local-import-proof",
+  "evidence": [
+    "make verify-upload",
+    "npm --prefix ui run test:imports"
+  ],
+  "fixture": "fixtures/component-demo.puml",
+  "runtimeLockKey": "converters.plantuml"
+}

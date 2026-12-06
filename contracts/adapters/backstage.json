@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "linked-archi.platform.adapter/v1",
+  "id": "backstage",
+  "family": "converter",
+  "mediaTypes": [
+    "application/yaml"
+  ],
+  "platformStatus": "planned",
+  "limitations": [
+    "Qualified multi-document YAML covers all seven entity kinds and kind-aware identity; a two-file directory resolves cross-file ownership.",
+    "Unresolved references remain as dangling endpoints and fail SHACL; unknown annotations need namespace mappings.",
+    "Catalogs contain no original diagram geometry.",
+    "Platform per-document preflight, safe bundles, source-map/index semantics and hosted upload integration are still required."
+  ],
+  "qualification": "converter-fixture-proof",
+  "evidence": [
+    "make qualify-converters",
+    "contracts/qualification/converters.json",
+    "docs/converter-qualification.md"
+  ],
+  "qualificationLockKey": "converters.backstage",
+  "qualificationReport": "contracts/qualification/converters.json",
+  "fixture": "fixtures/converter-qualification/backstage/catalog.yaml"
+}

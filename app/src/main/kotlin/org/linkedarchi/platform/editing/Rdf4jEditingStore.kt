@@ -1,0 +1,291 @@
+package org.linkedarchi.platform.editing
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.StringReader
+import java.security.MessageDigest
+import java.time.Instant
+import java.util.Base64
+import java.util.HexFormat
+import org.eclipse.rdf4j.common.transaction.IsolationLevel
+import org.eclipse.rdf4j.common.transaction.IsolationLevels
+import org.eclipse.rdf4j.http.client.SharedHttpClientSessionManager
+import org.eclipse.rdf4j.http.client.spi.RDF4JHttpClientConfig
+import org.eclipse.rdf4j.model.IRI
+import org.eclipse.rdf4j.model.Literal
+import org.eclipse.rdf4j.model.Resource
+import org.eclipse.rdf4j.model.impl.LinkedHashModel
+import org.eclipse.rdf4j.model.impl.SimpleValueFactory
+import org.eclipse.rdf4j.model.vocabulary.XSD
+import org.eclipse.rdf4j.query.resultio.TupleQueryResultFormat
+import org.eclipse.rdf4j.repository.Repository
+import org.eclipse.rdf4j.repository.RepositoryConnection
+import org.eclipse.rdf4j.repository.RepositoryException
+import org.eclipse.rdf4j.repository.http.HTTPRepository
+import org.eclipse.rdf4j.rio.RDFFormat
+import org.eclipse.rdf4j.rio.Rio
+import org.eclipse.rdf4j.rio.turtle.TurtleWriterSettings
+import org.linkedarchi.platform.DatasetVerifier
+
+/** Editing records and materialized versions share one RDF4J repository and transaction boundary. */
+internal class Rdf4jEditingStore private constructor(
+    private val repository: Repository,
+    private val sessions: SharedHttpClientSessionManager?,
+) : EditingStore {
+    constructor(server: String, repo: String) : this(HTTPRepository(server, repo), newSessions())
+
+    /** Takes ownership of the supplied repository. */
+    constructor(repository: Repository) : this(repository, null)
+
+    init {
+        try {
+            if (repository is HTTPRepository) {
+                if (sessions != null) repository.setHttpClientSessionManager(sessions)
+                repository.setPreferredRDFFormat(RDFFormat.NQUADS)
+                repository.setPreferredTupleQueryResultFormat(TupleQueryResultFormat.BINARY)
+            }
+            repository.init()
+        } catch (failure: RuntimeException) {
+            sessions?.shutDown()
+            throw failure
+        }
+    }
+
+    override fun model(key: ModelKey): ModelDefinition? = repository.connection.use {
+        it.modelDefinition(key)
+    }
+
+    override fun provision(key: ModelKey, definition: ModelDefinition, main: Branch, seed: Version): Boolean {
+        check(main.headVersion == seed.id && seed.parents.isEmpty()) { "Invalid initial version" }
+        val context = modelContext(key)
+        return mutate(
+            change = {
+                if (modelDefinition(key) != null) return@mutate false
+                putVersion(context, definition, seed)
+                putBranch(context, main)
+                putRecord(context, context, MODEL, EditingRecords.encodeModel(definition))
+                true
+            },
+            reconcile = {
+                modelDefinition(key)?.let { existing ->
+                    existing == definition && branch(context, main.id) == main && readVersion(context, seed.id) == seed
+                }
+            },
+        )
+    }
+
+    override fun branches(key: ModelKey): List<Branch> = repository.connection.use { connection ->
+        connection.getStatements(null, BRANCH, null, false, modelContext(key)).use { rows ->
+            buildList {
+                while (rows.hasNext()) add(EditingRecords.decodeBranch((rows.next().`object` as Literal).label))
+            }.sortedWith(compareBy(Branch::name, Branch::id))
+        }
+    }
+
+    override fun version(key: ModelKey, id: String): Version? = repository.connection.use {
+        it.readVersion(modelContext(key), id)
+    }
+
+    override fun createBranch(key: ModelKey, branch: Branch): Boolean {
+        val context = modelContext(key)
+        val name = entry(context, "branch-name", branch.name)
+        return mutate(
+            change = {
+                if (record(context, name, BRANCH_NAME) != null) return@mutate false
+                check(branch(context, branch.id) == null) { "Branch identifier already exists" }
+                check(hasVersion(context, branch.headVersion)) { "Missing branch version" }
+                putBranch(context, branch)
+                true
+            },
+            reconcile = {
+                record(context, name, BRANCH_NAME)?.let { it == branch.id && branch(context, branch.id) == branch }
+            },
+        )
+    }
+
+    override fun review(key: ModelKey, id: String): Review? = repository.connection.use {
+        val context = modelContext(key)
+        it.record(context, entry(context, "review", id), REVIEW)?.let(EditingRecords::decodeReview)
+    }
+
+    override fun saveReview(key: ModelKey, review: Review) {
+        val context = modelContext(key)
+        val subject = entry(context, "review", review.id)
+        transaction(IsolationLevels.SERIALIZABLE) {
+            check(branch(context, review.branchId) != null) { "Missing review branch" }
+            check(record(context, subject, REVIEW) == null) { "Review identifier already exists" }
+            putRecord(context, subject, REVIEW, EditingRecords.encodeReview(review))
+        }
+    }
+
+    override fun publish(key: ModelKey, branchId: String, expectedHead: String, version: Version): Boolean {
+        val context = modelContext(key)
+        return mutate(
+            change = {
+                val target = branch(context, branchId) ?: return@mutate false
+                if (target.headVersion != expectedHead) return@mutate false
+                check(version.parents.firstOrNull() == expectedHead && version.parents.all { hasVersion(context, it) }) {
+                    "Invalid publication parents"
+                }
+                val definition = checkNotNull(modelDefinition(key)) { "Missing model definition" }
+                putVersion(context, definition, version)
+                val subject = entry(context, "branch", branchId)
+                remove(subject, BRANCH, null, context)
+                putRecord(context, subject, BRANCH, EditingRecords.encodeBranch(target.copy(headVersion = version.id)))
+                true
+            },
+            reconcile = {
+                when {
+                    readVersion(context, version.id) == version -> true
+                    branch(context, branchId)?.headVersion != expectedHead -> false
+                    else -> null
+                }
+            },
+        )
+    }
+
+    private fun RepositoryConnection.putVersion(context: IRI, definition: ModelDefinition, version: Version) {
+        val subject = entry(context, "version", version.id)
+        check(!hasVersion(context, version.id)) { "Version identifier already exists" }
+        val physical = definition.graphs.map { (role, graph) -> iri(graph) to entry(subject, "graph", role) }.toMap()
+        val contexts: Array<Resource> = physical.values.toTypedArray()
+        check(contexts.isNotEmpty() && contexts.size == definition.graphs.size) { "Invalid logical graph bindings" }
+        check(size(*contexts) == 0L) { "Physical version graph already exists" }
+
+        val canonical = StringReader(version.trig).use { Rio.parse(it, "", RDFFormat.TRIG) }
+        val expected = LinkedHashModel()
+        for (quad in canonical) {
+            val graph = checkNotNull(physical[quad.context]) { "Version RDF used an undeclared graph" }
+            expected.add(quad.subject, quad.predicate, quad.`object`, graph)
+        }
+        // RDF4J's HTTP add(Model) uses BinaryRDF. TriG in and N-Quads out preserve RDF 1.2 terms.
+        if (expected.isNotEmpty()) {
+            val transport = ByteArrayOutputStream()
+            val writer = Rio.createWriter(RDFFormat.TRIG, transport)
+            writer.writerConfig.set(TurtleWriterSettings.ABBREVIATE_NUMBERS, false)
+            Rio.write(expected, writer)
+            ByteArrayInputStream(transport.toByteArray()).use { add(it, "", RDFFormat.TRIG) }
+        }
+        val actual = LinkedHashModel()
+        getStatements(null, null, null, false, *contexts).use { rows ->
+            while (rows.hasNext()) actual.add(rows.next())
+        }
+        check(DatasetVerifier.isomorphic(expected, actual)) { "Stored version RDF differs from its canonical dataset" }
+
+        putRecord(context, subject, VERSION, EditingRecords.encodeVersion(version))
+        putRecord(context, subject, CANONICAL_TRIG, version.trig)
+        putRecord(context, subject, DIGEST, sha256(version.trig))
+        for (graph in contexts) add(subject, PHYSICAL_GRAPH, graph, context)
+        version.reviewerId?.let { actor ->
+            putRecord(context, subject, PUBLISHED_BY, actor)
+            add(subject, PUBLISHED_AT, VF.createLiteral(Instant.now().toString(), XSD.DATETIME), context)
+        }
+    }
+
+    private fun RepositoryConnection.readVersion(context: IRI, id: String): Version? {
+        val subject = entry(context, "version", id)
+        val values = getStatements(subject, null, null, false, context).use { rows ->
+            buildMap {
+                while (rows.hasNext()) {
+                    val statement = rows.next()
+                    if (statement.predicate in VERSION_ARTIFACT) {
+                        check(put(statement.predicate, (statement.`object` as Literal).label) == null) {
+                            "Duplicate stored version field"
+                        }
+                    }
+                }
+            }
+        }
+        if (values.isEmpty()) return null
+        val trig = values.getValue(CANONICAL_TRIG)
+        check(sha256(trig) == values.getValue(DIGEST)) { "Stored version RDF digest differs" }
+        return EditingRecords.decodeVersion(values.getValue(VERSION), trig)
+    }
+
+    private fun RepositoryConnection.hasVersion(context: IRI, id: String): Boolean =
+        hasStatement(entry(context, "version", id), VERSION, null, false, context)
+
+    private fun RepositoryConnection.modelDefinition(key: ModelKey): ModelDefinition? {
+        val context = modelContext(key)
+        return record(context, context, MODEL)?.let(EditingRecords::decodeModel)
+    }
+
+    private fun RepositoryConnection.branch(context: IRI, id: String): Branch? =
+        record(context, entry(context, "branch", id), BRANCH)?.let(EditingRecords::decodeBranch)
+
+    private fun RepositoryConnection.putBranch(context: IRI, branch: Branch) {
+        putRecord(context, entry(context, "branch", branch.id), BRANCH, EditingRecords.encodeBranch(branch))
+        putRecord(context, entry(context, "branch-name", branch.name), BRANCH_NAME, branch.id)
+    }
+
+    private fun RepositoryConnection.record(context: IRI, subject: IRI, predicate: IRI): String? =
+        getStatements(subject, predicate, null, false, context).use { rows ->
+            if (!rows.hasNext()) return@use null
+            val value = (rows.next().`object` as Literal).label
+            check(!rows.hasNext()) { "Duplicate editing record" }
+            value
+        }
+
+    private fun RepositoryConnection.putRecord(context: IRI, subject: IRI, predicate: IRI, value: String) =
+        add(subject, predicate, VF.createLiteral(value), context)
+
+    private fun mutate(
+        change: RepositoryConnection.() -> Boolean,
+        reconcile: RepositoryConnection.() -> Boolean?,
+    ): Boolean = try {
+        transaction(IsolationLevels.SERIALIZABLE, change)
+    } catch (failure: RepositoryException) {
+        // A remote commit can race or lose its response. Only report an outcome established by durable state.
+        val outcome = try {
+            transaction(IsolationLevels.SNAPSHOT_READ, reconcile)
+        } catch (recoveryFailure: Exception) {
+            failure.addSuppressed(recoveryFailure)
+            null
+        }
+        outcome ?: throw failure
+    }
+
+    private fun <T> transaction(isolation: IsolationLevel, operation: RepositoryConnection.() -> T): T =
+        repository.connection.use { connection ->
+            connection.begin(isolation)
+            val result = connection.operation()
+            connection.commit()
+            result
+        }
+
+    override fun close() {
+        try {
+            repository.shutDown()
+        } finally {
+            sessions?.shutDown()
+        }
+    }
+
+    private companion object {
+        val VF = SimpleValueFactory.getInstance()
+        const val NS = "urn:linked-archi:editing:v1:"
+        val MODEL = iri("${NS}modelRecord")
+        val BRANCH = iri("${NS}branchRecord")
+        val BRANCH_NAME = iri("${NS}branchName")
+        val REVIEW = iri("${NS}reviewRecord")
+        val VERSION = iri("${NS}versionRecord")
+        val CANONICAL_TRIG = iri("${NS}canonicalTriG")
+        val DIGEST = iri("${NS}sha256")
+        val PHYSICAL_GRAPH = iri("${NS}physicalGraph")
+        val PUBLISHED_BY = iri("${NS}publishedBy")
+        val PUBLISHED_AT = iri("${NS}publishedAt")
+        val VERSION_ARTIFACT = setOf(VERSION, CANONICAL_TRIG, DIGEST)
+
+        fun iri(value: String): IRI = VF.createIRI(value)
+        fun segment(value: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray())
+        fun modelContext(key: ModelKey): IRI = iri("${NS}tenant/${segment(key.tenantId)}/model/${segment(key.modelId)}")
+        fun entry(parent: IRI, kind: String, id: String): IRI = iri("$parent/$kind/${segment(id)}")
+        fun sha256(value: String): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.toByteArray()))
+
+        fun newSessions() = SharedHttpClientSessionManager().apply {
+            setHttpClientConfig(RDF4JHttpClientConfig.newBuilder().connectTimeoutMs(5_000)
+                .connectionRequestTimeoutMs(5_000).socketTimeoutMs(30_000)
+                .maxConnectionsPerRoute(4).maxConnectionsTotal(8).followRedirects(false).build())
+        }
+    }
+}

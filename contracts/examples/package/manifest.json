@@ -1,0 +1,164 @@
+{
+  "schemaVersion": "linked-archi.platform.package/v1",
+  "packageId": "example.analysis",
+  "version": "1.0.0",
+  "artifacts": [
+    {
+      "logicalId": "example.query",
+      "kind": "query",
+      "version": "1.0.0",
+      "title": "Synthetic query",
+      "description": "Contract fixture; not registered for platform execution.",
+      "license": "CC0-1.0",
+      "tags": [
+        "synthetic"
+      ],
+      "entrypoint": "queries/elements.rq",
+      "requires": {
+        "artifacts": [],
+        "profileRoles": [],
+        "capabilities": [],
+        "semanticBundles": []
+      },
+      "parameters": {},
+      "outputs": {
+        "mediaTypes": [
+          "application/sparql-query"
+        ],
+        "schema": {}
+      },
+      "execution": {
+        "engineId": "example-query",
+        "engineVersion": "0.1.0",
+        "timeoutSeconds": 5,
+        "maxBytes": 1024
+      },
+      "tests": []
+    },
+    {
+      "logicalId": "example.visualization",
+      "kind": "visualization",
+      "version": "1.0.0",
+      "title": "Synthetic visualization",
+      "description": "Contract fixture; not registered for platform execution.",
+      "license": "CC0-1.0",
+      "tags": [
+        "synthetic"
+      ],
+      "entrypoint": "views/table.json",
+      "requires": {
+        "artifacts": [],
+        "profileRoles": [],
+        "capabilities": [],
+        "semanticBundles": []
+      },
+      "parameters": {},
+      "outputs": {
+        "mediaTypes": [
+          "application/json"
+        ],
+        "schema": {}
+      },
+      "execution": {
+        "engineId": "example-visualization",
+        "engineVersion": "0.1.0",
+        "timeoutSeconds": 5,
+        "maxBytes": 1024
+      },
+      "tests": []
+    },
+    {
+      "logicalId": "example.validation",
+      "kind": "validation",
+      "version": "1.0.0",
+      "title": "Synthetic validation",
+      "description": "Contract fixture; not registered for platform execution.",
+      "license": "CC0-1.0",
+      "tags": [
+        "synthetic"
+      ],
+      "entrypoint": "rules/example.ttl",
+      "requires": {
+        "artifacts": [],
+        "profileRoles": [],
+        "capabilities": [],
+        "semanticBundles": []
+      },
+      "parameters": {},
+      "outputs": {
+        "mediaTypes": [
+          "text/turtle"
+        ],
+        "schema": {}
+      },
+      "execution": {
+        "engineId": "example-validation",
+        "engineVersion": "0.1.0",
+        "timeoutSeconds": 5,
+        "maxBytes": 1024
+      },
+      "tests": []
+    },
+    {
+      "logicalId": "example.derivation",
+      "kind": "derivation",
+      "version": "1.0.0",
+      "title": "Synthetic derivation",
+      "description": "Contract fixture; not registered for platform execution.",
+      "license": "CC0-1.0",
+      "tags": [
+        "synthetic"
+      ],
+      "entrypoint": "rules/derive.rq",
+      "requires": {
+        "artifacts": [],
+        "profileRoles": [],
+        "capabilities": [],
+        "semanticBundles": []
+      },
+      "parameters": {},
+      "outputs": {
+        "mediaTypes": [
+          "application/sparql-query"
+        ],
+        "schema": {}
+      },
+      "execution": {
+        "engineId": "example-derivation",
+        "engineVersion": "0.1.0",
+        "timeoutSeconds": 5,
+        "maxBytes": 1024
+      },
+      "tests": []
+    }
+  ],
+  "files": [
+    {
+      "path": "queries/elements.rq",
+      "mediaType": "application/sparql-query",
+      "bytes": 38,
+      "sha256": "ac9a8fbffcea1a92534682b392589edf3abe3af16a5d06d8df31a0e1faf0727f"
+    },
+    {
+      "path": "views/table.json",
+      "mediaType": "application/json",
+      "bytes": 37,
+      "sha256": "1c4800849679343627d22d51a482bdad6f1103f33a93c015c01256afc24efe1c"
+    },
+    {
+      "path": "rules/example.ttl",
+      "mediaType": "text/turtle",
+      "bytes": 140,
+      "sha256": "e4ce12bb0ee0ed11dcd1ad048ac1cc2c9aaeca9c5adc81a5e52449f386395192"
+    },
+    {
+      "path": "rules/derive.rq",
+      "mediaType": "application/sparql-query",
+      "bytes": 63,
+      "sha256": "6972ec49fa10a1fc3e3adf48be9fe6ddb372b4c2f490451184ca5bfec82a733b"
+    }
+  ],
+  "bindingsRequired": [
+    "dataset"
+  ]
+}

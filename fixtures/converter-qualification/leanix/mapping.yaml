@@ -1,0 +1,3 @@
+elements:
+  HouseOnly: https://example.org/qualification/vocab#HouseSheet
+  ITComponent/houseSubtype: https://example.org/qualification/vocab#HouseSubtype

@@ -1,0 +1,27 @@
+.DS_Store
+.local/
+integration/target/
+app/target/
+app/src/main/resources/fixtures/capability-demo.xml
+app/src/main/resources/fixtures/process-demo.bpmn
+app/src/main/resources/fixtures/component-demo.puml
+.env
+
+# Python graph projector build/test artifacts
+__pycache__/
+*.egg-info/
+projectors/*/build/
+projectors/*/dist/
+
+qualification/rules/target/
+
+# Gradle, Kotlin and IDE-generated JVM outputs (keep old target ignores for pre-migration builds)
+.gradle/
+.kotlin/
+/build/
+/app/build/
+/integration/build/
+/qualification/rules/build/
+/app/bin/
+/integration/bin/
+/qualification/rules/bin/

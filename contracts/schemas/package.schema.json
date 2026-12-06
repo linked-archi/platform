@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.linked.archi/platform/v1/package.schema.json",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": "linked-archi.platform.package/v1"
+    },
+    "packageId": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "logicalId": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "kind": {
+            "enum": [
+              "query",
+              "visualization",
+              "validation",
+              "derivation"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "license": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tags": {
+            "$ref": "common.schema.json#/$defs/strings"
+          },
+          "entrypoint": {
+            "type": "string"
+          },
+          "requires": {
+            "type": "object",
+            "properties": {
+              "artifacts": {
+                "type": "array",
+                "items": {
+                  "$ref": "common.schema.json#/$defs/revision"
+                },
+                "minItems": 0
+              },
+              "profileRoles": {
+                "$ref": "common.schema.json#/$defs/strings"
+              },
+              "capabilities": {
+                "$ref": "common.schema.json#/$defs/strings"
+              },
+              "semanticBundles": {
+                "type": "array",
+                "items": {
+                  "$ref": "common.schema.json#/$defs/revision"
+                },
+                "minItems": 0
+              }
+            },
+            "required": [
+              "artifacts",
+              "profileRoles",
+              "capabilities",
+              "semanticBundles"
+            ],
+            "additionalProperties": false
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "iri",
+                    "literal",
+                    "string",
+                    "integer",
+                    "boolean",
+                    "enum"
+                  ]
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "type",
+                "required"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outputs": {
+            "type": "object",
+            "properties": {
+              "mediaTypes": {
+                "$ref": "common.schema.json#/$defs/strings"
+              },
+              "schema": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "mediaTypes",
+              "schema"
+            ],
+            "additionalProperties": false
+          },
+          "execution": {
+            "type": "object",
+            "properties": {
+              "engineId": {
+                "$ref": "common.schema.json#/$defs/id"
+              },
+              "engineVersion": {
+                "type": "string",
+                "minLength": 1
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "maxBytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "maxRows": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "maxStatements": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "maxIterations": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "engineId",
+              "engineVersion",
+              "timeoutSeconds",
+              "maxBytes"
+            ],
+            "additionalProperties": false
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fixture": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "expected": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "fixture",
+                "expected"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0
+          }
+        },
+        "required": [
+          "logicalId",
+          "kind",
+          "version",
+          "title",
+          "description",
+          "license",
+          "tags",
+          "entrypoint",
+          "requires",
+          "parameters",
+          "outputs",
+          "execution",
+          "tests"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/file"
+      },
+      "minItems": 1
+    },
+    "bindingsRequired": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "dataset"
+        ]
+      },
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "packageId",
+    "version",
+    "artifacts",
+    "files",
+    "bindingsRequired"
+  ],
+  "additionalProperties": false,
+  "description": "Draft portable definition manifest. Contains no grants, credentials, schedules or MCP exposure. Structural validation does not execute, publish or authorize content."
+}

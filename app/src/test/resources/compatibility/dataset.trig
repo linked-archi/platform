@@ -1,0 +1,15 @@
+@prefix ex: <https://example.org/compatibility/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+ex:root ex:shared _:shared ; ex:graph _:graph ; ex:label "Café"@fr .
+_:shared ex:empty "" ; ex:decimal "01.20"^^xsd:decimal .
+ex:граф {
+  ex:other ex:shared _:shared .
+  _:shared ex:integer "007"^^xsd:integer ; ex:boolean "1"^^xsd:boolean .
+  _:graph ex:label "Graph as a resource" .
+}
+_:graph {
+  _:shared ex:label "One node across three contexts" .
+  _:graph ex:self _:graph .
+}

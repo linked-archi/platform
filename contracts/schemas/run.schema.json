@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.linked.archi/platform/v1/run.schema.json",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": "linked-archi.platform.run/v1"
+    },
+    "runId": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "scope": {
+      "$ref": "common.schema.json#/$defs/scope"
+    },
+    "principalId": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "kind": {
+      "enum": [
+        "query",
+        "visualization",
+        "validation",
+        "derivation"
+      ]
+    },
+    "status": {
+      "enum": [
+        "queued",
+        "running",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "unsupported"
+      ]
+    },
+    "dataset": {
+      "type": "object",
+      "properties": {
+        "datasetId": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "revisionId": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "manifestSha256": {
+          "$ref": "common.schema.json#/$defs/sha256"
+        }
+      },
+      "required": [
+        "datasetId",
+        "revisionId",
+        "manifestSha256"
+      ],
+      "additionalProperties": false
+    },
+    "artifact": {
+      "$ref": "common.schema.json#/$defs/revision"
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/revision"
+      },
+      "minItems": 0
+    },
+    "execution": {
+      "type": "object",
+      "properties": {
+        "engineId": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "engineVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxRows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxStatements": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxIterations": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "engineId",
+        "engineVersion",
+        "timeoutSeconds",
+        "maxBytes"
+      ],
+      "additionalProperties": false
+    },
+    "startedAt": {
+      "$ref": "common.schema.json#/$defs/time"
+    },
+    "finishedAt": {
+      "$ref": "common.schema.json#/$defs/time"
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "warnings": {
+      "$ref": "common.schema.json#/$defs/strings"
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/file"
+      },
+      "minItems": 0
+    },
+    "validation": {
+      "type": "object",
+      "properties": {
+        "verdict": {
+          "enum": [
+            "conforms",
+            "nonconforms",
+            "error",
+            "unsupported",
+            "no-target-coverage"
+          ]
+        },
+        "targetCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "verdict",
+        "targetCount"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "runId",
+    "scope",
+    "principalId",
+    "kind",
+    "status",
+    "dataset",
+    "artifact",
+    "dependencies",
+    "execution",
+    "truncated",
+    "warnings",
+    "outputs"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled",
+              "unsupported"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "finishedAt"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "running",
+              "succeeded"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "startedAt"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "validation"
+          },
+          "status": {
+            "const": "succeeded"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "validation"
+        ],
+        "properties": {
+          "validation": {
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "conforms",
+                  "nonconforms",
+                  "no-target-coverage"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "validation"
+        ],
+        "properties": {
+          "validation": {
+            "properties": {
+              "verdict": {
+                "const": "conforms"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "validation": {
+            "properties": {
+              "targetCount": {
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

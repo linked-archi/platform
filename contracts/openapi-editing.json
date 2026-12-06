@@ -1,0 +1,1010 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Linked.Archi Phase B editing API draft",
+    "version": "0.1.0",
+    "description": "Backend-neutral draft for branch-aware editing, immutable model versions and reviewed publication. Seed provisioning and Git ingestion have separate integration boundaries."
+  },
+  "servers": [
+    {
+      "url": "/api/v1/tenants/{tenantId}",
+      "variables": {
+        "tenantId": {
+          "default": "example",
+          "description": "Opaque tenant identifier."
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/models/{modelId}/branches": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        }
+      ],
+      "get": {
+        "operationId": "listBranches",
+        "summary": "List accessible model branches",
+        "description": "Return branches visible to the authenticated caller within the tenant.",
+        "responses": {
+          "200": {
+            "description": "Accessible branches.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchList"
+                },
+                "example": {
+                  "branches": [
+                    {
+                      "id": "branch-platform-work",
+                      "name": "platform-work",
+                      "modelId": "shop",
+                      "headVersion": "version-initial"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createBranch",
+        "summary": "Create a branch from an immutable version",
+        "description": "The version must belong to this model. The new branch points to it and advances independently.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBranch"
+              },
+              "example": {
+                "name": "platform-work",
+                "fromVersion": "version-initial"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Branch created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Branch"
+                },
+                "example": {
+                  "id": "branch-platform-work",
+                  "name": "platform-work",
+                  "modelId": "shop",
+                  "headVersion": "version-initial"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/models/{modelId}/branches/{branchId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        },
+        {
+          "$ref": "#/components/parameters/branchId"
+        }
+      ],
+      "get": {
+        "operationId": "getBranch",
+        "summary": "Read a branch head",
+        "description": "Resolve the current version of this branch within the caller's scope.",
+        "responses": {
+          "200": {
+            "description": "Current branch head.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Branch"
+                },
+                "example": {
+                  "id": "branch-platform-work",
+                  "name": "platform-work",
+                  "modelId": "shop",
+                  "headVersion": "version-initial"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/models/{modelId}/versions/{versionId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        },
+        {
+          "$ref": "#/components/parameters/versionId"
+        }
+      ],
+      "get": {
+        "operationId": "getVersion",
+        "summary": "Read an immutable model version manifest",
+        "description": "Return version identity, ancestry, pinned assets and permitted graph bindings. A restricted projection reports complete=false and carries the digest of the returned projection.",
+        "responses": {
+          "200": {
+            "description": "Version manifest.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/models/{modelId}/versions/{versionId}/rdf": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        },
+        {
+          "$ref": "#/components/parameters/versionId"
+        }
+      ],
+      "get": {
+        "operationId": "getVersionRdf",
+        "summary": "Read the authorized TriG snapshot of an immutable version",
+        "description": "Return only the caller's permitted graphs under their original logical IRIs. The exact UTF-8 bytes match the corresponding manifest digest when read with the same scope.",
+        "responses": {
+          "200": {
+            "description": "Immutable TriG representation for the caller's scope.",
+            "content": {
+              "application/trig": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/models/{modelId}/branches/{branchId}/change-sets": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        },
+        {
+          "$ref": "#/components/parameters/branchId"
+        }
+      ],
+      "post": {
+        "operationId": "submitChangeSet",
+        "summary": "Stage a graph-aware change set for review",
+        "description": "Apply removals, then additions, to a candidate based on the expected branch head. A removal must identify a quad present in the base. The server verifies both RDF part hashes, rejects the entire change when any touched graph is forbidden, records the authenticated proposer, and validates with the pinned asset bundle. Keep authored model provenance in its logical graph and platform audit under server control. A review leaves the branch head in place.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSet"
+              },
+              "example": {
+                "baseVersion": "version-initial",
+                "removed": {
+                  "trig": "<https://models.example.org/shop/graph/semantic> {\n  <https://models.example.org/shop/element/payments> <http://www.w3.org/2004/02/skos/core#prefLabel> \"Payments\"@en .\n}\n",
+                  "sha256": "da77c3aca92ff6bb5dec8a88123e7db518c06e22971f08fa7ecd9605878e3379"
+                },
+                "added": {
+                  "trig": "<https://models.example.org/shop/graph/semantic> {\n  <https://models.example.org/shop/element/payments> <http://www.w3.org/2004/02/skos/core#prefLabel> \"Payment services\"@en .\n}\n",
+                  "sha256": "25634da4eec63188c1dfe06e8af2aa6f45323bc95b67f1c29d79cd5e06f6c5d4"
+                },
+                "message": "Rename the payments component",
+                "origin": "workspace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Edit review created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Review"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          }
+        }
+      }
+    },
+    "/models/{modelId}/branches/{branchId}/merges": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        },
+        {
+          "$ref": "#/components/parameters/branchId"
+        }
+      ],
+      "post": {
+        "operationId": "previewMerge",
+        "summary": "Create a review for merging two branch versions",
+        "description": "Resolve the common ancestor in the version graph and compare the pinned source with the expected target head using semantic merge rules. Both versions belong to the addressed model, and the source version must be reachable from the source branch. A semantic conflict creates a review in state conflicted. A stale target expectation returns head_changed. An already integrated source returns already_integrated without a new version. Source and target heads remain in place during review.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Merge"
+              },
+              "example": {
+                "sourceBranchId": "branch-git-work",
+                "sourceVersion": "version-git-edit",
+                "expectedHeadVersion": "version-platform-edit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Merge review created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Review"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          }
+        }
+      }
+    },
+    "/models/{modelId}/reviews/{reviewId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        },
+        {
+          "$ref": "#/components/parameters/reviewId"
+        }
+      ],
+      "get": {
+        "operationId": "getReview",
+        "summary": "Read a review and its validation or conflict outcomes",
+        "description": "Return the candidate digest and findings when authorized. A scoped proposer sees only the digest of the candidate projected to their readable graphs.",
+        "responses": {
+          "200": {
+            "description": "Review status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Review"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/models/{modelId}/reviews/{reviewId}/rdf": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        },
+        {
+          "$ref": "#/components/parameters/reviewId"
+        }
+      ],
+      "get": {
+        "operationId": "getReviewRdf",
+        "summary": "Read the authorized candidate TriG before publication",
+        "description": "Return the exact UTF-8 TriG bytes corresponding to the ready review's candidate digest for this caller. A conflicted or blocked review has no publishable candidate.",
+        "responses": {
+          "200": {
+            "description": "The candidate TriG for the caller's permitted scope.",
+            "content": {
+              "application/trig": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          }
+        }
+      }
+    },
+    "/models/{modelId}/reviews/{reviewId}/publish": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        },
+        {
+          "$ref": "#/components/parameters/reviewId"
+        }
+      ],
+      "post": {
+        "operationId": "publishReview",
+        "summary": "Publish the exact reviewed candidate",
+        "description": "Enforce graph authorization and the workspace review policy, including four-eyes review when configured. For a conflicted review, return merge_conflict before checking the candidate digest. Publication requires a ready review, the full candidate digest, and an expected head matching both the reviewed target and the current branch head. Advance the target head atomically after persisting the immutable version. Leave other branch heads in place. Record the authenticated publisher in server audit. Repeating a successful publication for the same review and preconditions returns the already-published version.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Publish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Candidate published as an immutable version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Authentication accepted by the gateway. Authorization is enforced on the addressed tenant, model, branch and graphs."
+      }
+    },
+    "parameters": {
+      "modelId": {
+        "name": "modelId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "branchId": {
+        "name": "branchId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "versionId": {
+        "name": "versionId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "reviewId": {
+        "name": "reviewId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      }
+    },
+    "responses": {
+      "Unauthenticated": {
+        "description": "Authentication required (unauthenticated).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Access denied (forbidden), at least one touched graph is unauthorized (forbidden_graph), or publication violates the workspace review policy (review_policy). Graph writes are authorized as a whole.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "forbidden_graph",
+              "message": "The change set touches a graph outside the caller's write scope."
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Requested resource unavailable to the caller (not_found).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Branch name already exists (branch_exists), the target head moved (head_changed), the source is already in the target history (already_integrated), a merge has conflicts (merge_conflict), or the submitted digest differs from the reviewed candidate (candidate_mismatch).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "head_changed",
+              "message": "The target branch no longer points to the reviewed version."
+            }
+          }
+        }
+      },
+      "Unprocessable": {
+        "description": "Invalid change set or checksum (invalid_change_set), invalid RDF syntax (invalid_rdf), unsupported dataset shape (unsupported_dataset), or failed validation (validation_failed).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+        "description": "Opaque identifier."
+      },
+      "Sha256": {
+        "type": "string",
+        "minLength": 64,
+        "maxLength": 64,
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "GraphRole": {
+        "enum": [
+          "model",
+          "semantic",
+          "views",
+          "provenance"
+        ]
+      },
+      "Graph": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/GraphRole"
+          },
+          "iri": {
+            "type": "string",
+            "format": "iri",
+            "description": "Logical named graph IRI in the TriG dataset."
+          }
+        },
+        "required": [
+          "role",
+          "iri"
+        ],
+        "additionalProperties": false
+      },
+      "AssetBundle": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "Digest of the pinned metamodel asset bundle."
+          }
+        },
+        "required": [
+          "id",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "Branch": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "modelId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "headVersion": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "modelId",
+          "headVersion"
+        ],
+        "additionalProperties": false
+      },
+      "BranchList": {
+        "type": "object",
+        "properties": {
+          "branches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Branch"
+            }
+          }
+        },
+        "required": [
+          "branches"
+        ],
+        "additionalProperties": false
+      },
+      "CreateBranch": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fromVersion": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Existing immutable model version used as the new branch head."
+          }
+        },
+        "required": [
+          "name",
+          "fromVersion"
+        ],
+        "additionalProperties": false
+      },
+      "Version": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "modelId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "modelIri": {
+            "type": "string",
+            "format": "iri"
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "maxItems": 2,
+            "uniqueItems": true,
+            "description": "Zero parents for a seed, one for an edit, two for a merge in target then source order."
+          },
+          "assetBundle": {
+            "$ref": "#/components/schemas/AssetBundle"
+          },
+          "graphs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Graph"
+            },
+            "uniqueItems": true,
+            "description": "Each permitted logical graph appears once."
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "Digest of the exact UTF-8 bytes returned by getVersionRdf for the caller's permitted scope."
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "True when all model data is visible to the caller. A scoped editor may submit deltas for explicitly writable graphs."
+          },
+          "gitCommit": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+            "anyOf": [
+              {
+                "minLength": 40,
+                "maxLength": 40
+              },
+              {
+                "minLength": 64,
+                "maxLength": 64
+              }
+            ],
+            "description": "Full Git object ID for a version originating through Git ingress."
+          }
+        },
+        "required": [
+          "id",
+          "modelId",
+          "modelIri",
+          "parents",
+          "assetBundle",
+          "graphs",
+          "sha256",
+          "complete"
+        ],
+        "additionalProperties": false
+      },
+      "RdfPart": {
+        "type": "object",
+        "properties": {
+          "trig": {
+            "type": "string",
+            "contentMediaType": "application/trig",
+            "description": "UTF-8 TriG retaining original logical graph IRIs from the model manifest. Use named graphs and allow RDF 1.2 triple terms. Blank nodes and default graph statements are unsupported in editing deltas. An empty string represents no quads."
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "Digest of the UTF-8 bytes of the trig string after JSON decoding."
+          }
+        },
+        "required": [
+          "trig",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "ChangeSet": {
+        "type": "object",
+        "properties": {
+          "baseVersion": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "removed": {
+            "$ref": "#/components/schemas/RdfPart"
+          },
+          "added": {
+            "$ref": "#/components/schemas/RdfPart"
+          },
+          "message": {
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "workspace",
+              "la-gram",
+              "import",
+              "agent"
+            ],
+            "description": "Optional tool or workflow label. The authenticated server identity determines the author."
+          }
+        },
+        "required": [
+          "baseVersion",
+          "removed",
+          "added"
+        ],
+        "additionalProperties": false
+      },
+      "Merge": {
+        "type": "object",
+        "properties": {
+          "sourceBranchId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "sourceVersion": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Immutable source revision on the specified source branch."
+          },
+          "expectedHeadVersion": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Expected current head of the target branch."
+          }
+        },
+        "required": [
+          "sourceBranchId",
+          "sourceVersion",
+          "expectedHeadVersion"
+        ],
+        "additionalProperties": false
+      },
+      "Conflict": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "subject": {
+            "type": "string",
+            "format": "iri"
+          },
+          "graph": {
+            "type": "string",
+            "format": "iri"
+          },
+          "predicate": {
+            "type": "string",
+            "format": "iri"
+          }
+        },
+        "required": [
+          "kind",
+          "subject",
+          "graph"
+        ],
+        "additionalProperties": false
+      },
+      "Review": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "modelId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "branchId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "authorId": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Server-assigned identity of the authenticated proposer."
+          },
+          "origin": {
+            "enum": [
+              "workspace",
+              "la-gram",
+              "import",
+              "agent",
+              "merge"
+            ]
+          },
+          "baseVersion": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The original edit base or common ancestor for a merge."
+          },
+          "targetVersion": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Target head used when preparing the reviewed candidate."
+          },
+          "sourceVersion": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Pinned source revision for a merge review."
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "conflicted",
+              "blocked"
+            ]
+          },
+          "candidateSha256": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "Digest of the exact UTF-8 TriG bytes of the reviewed candidate for the caller's read scope. Publication requires the full digest."
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Conflict"
+            },
+            "description": "Semantic conflicts within the caller's permitted scope."
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Server validation findings visible to the caller."
+          }
+        },
+        "required": [
+          "id",
+          "modelId",
+          "branchId",
+          "authorId",
+          "origin",
+          "baseVersion",
+          "targetVersion",
+          "state"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "state": {
+              "const": "ready"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        "then": {
+          "required": [
+            "candidateSha256"
+          ]
+        }
+      },
+      "Publish": {
+        "type": "object",
+        "properties": {
+          "expectedHeadVersion": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "candidateSha256": {
+            "$ref": "#/components/schemas/Sha256"
+          }
+        },
+        "required": [
+          "expectedHeadVersion",
+          "candidateSha256"
+        ],
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "enum": [
+              "unauthenticated",
+              "forbidden",
+              "forbidden_graph",
+              "review_policy",
+              "not_found",
+              "branch_exists",
+              "head_changed",
+              "already_integrated",
+              "merge_conflict",
+              "candidate_mismatch",
+              "invalid_change_set",
+              "invalid_rdf",
+              "unsupported_dataset",
+              "validation_failed",
+              "unavailable"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

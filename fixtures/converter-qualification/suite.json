@@ -1,0 +1,465 @@
+{
+  "schemaVersion": "linked-archi.converter-qualification/v1",
+  "synthetic": true,
+  "cases": [
+    {
+      "id": "structurizr-workspace",
+      "family": "structurizr",
+      "input": "structurizr/workspace.json",
+      "exit": 0,
+      "validate": "conforms",
+      "repeat": true,
+      "types": {
+        "Person": 1,
+        "SoftwareSystem": 1,
+        "Container": 1,
+        "Component": 1
+      },
+      "typeNamespace": "https://meta.linked.archi/c4/onto#",
+      "ask": [
+        "ASK { GRAPH ?g { <https://example.org/qualification/c4/synthetic/element/system> <https://meta.linked.archi/c4/onto#hasContainer> <https://example.org/qualification/c4/synthetic/element/web> } }",
+        "ASK { GRAPH ?g { <https://example.org/qualification/c4/synthetic/view/context/node/person> <https://meta.linked.archi/core-vis#archElement> <https://example.org/qualification/c4/synthetic/element/person> . <https://example.org/qualification/c4/synthetic/view/context/link/uses> <https://meta.linked.archi/core-vis#archRelationship> <https://example.org/qualification/c4/synthetic/relationship/uses> } }"
+      ],
+      "counts": {
+        "elements": 4,
+        "relationships": 2,
+        "views": 1
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic",
+        "views"
+      ],
+      "reifiedTriples": 2,
+      "integrationGate": "The pinned Structurizr converter emits view membership and links but not the fixture x/y coordinates. Use a generated layout unless a geometry adapter is added."
+    },
+    {
+      "id": "structurizr-losses",
+      "family": "structurizr",
+      "input": "structurizr/losses.json",
+      "exit": 0,
+      "diagnostics": [
+        "softwareSystemInstance(s) were not emitted",
+        "with no C4 class"
+      ],
+      "integrationGate": "Retain INFO-level mapping-loss diagnostics and require explicit custom-type mapping for shape coverage.",
+      "counts": {
+        "elements": 2,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ]
+    },
+    {
+      "id": "structurizr-malformed",
+      "family": "structurizr",
+      "input": "structurizr/malformed.json",
+      "exit": 1
+    },
+    {
+      "id": "structurizr-wrong-shape",
+      "family": "structurizr",
+      "input": "structurizr/wrong-shape.json",
+      "exit": 0,
+      "integrationGate": "Reject documents without the expected workspace model before invoking the converter; empty RDF is not proof of a valid workspace.",
+      "counts": {
+        "elements": 0,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance"
+      ]
+    },
+    {
+      "id": "backstage-catalog",
+      "family": "backstage",
+      "input": "backstage/catalog.yaml",
+      "exit": 0,
+      "validate": "conforms",
+      "repeat": true,
+      "types": {
+        "Domain": 1,
+        "System": 1,
+        "Component": 1,
+        "API": 1,
+        "Resource": 1,
+        "Group": 1,
+        "User": 1
+      },
+      "typeNamespace": "https://meta.linked.archi/backstage/onto#",
+      "ask": [
+        "ASK { GRAPH ?g { <https://example.org/qualification/backstage/synthetic/element/component/default/portal> a <https://meta.linked.archi/backstage/onto#Component> . <https://example.org/qualification/backstage/synthetic/element/group/default/portal> a <https://meta.linked.archi/backstage/onto#Group> } }"
+      ],
+      "counts": {
+        "elements": 7,
+        "relationships": 6,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ],
+      "reifiedTriples": 6
+    },
+    {
+      "id": "backstage-directory",
+      "family": "backstage",
+      "input": "backstage/directory",
+      "exit": 0,
+      "validate": "conforms",
+      "repeat": true,
+      "counts": {
+        "elements": 2,
+        "relationships": 1,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic/component-yaml",
+        "semantic/group-yaml"
+      ],
+      "reifiedTriples": 1
+    },
+    {
+      "id": "backstage-losses",
+      "family": "backstage",
+      "input": "backstage/losses.yaml",
+      "exit": 0,
+      "validate": "nonconforms",
+      "diagnostics": [
+        "does not declare",
+        "reached no predicate"
+      ],
+      "integrationGate": "Keep unresolved-reference and unmapped-annotation findings; do not claim all endpoints or source fields are represented.",
+      "counts": {
+        "elements": 1,
+        "relationships": 1,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ]
+    },
+    {
+      "id": "backstage-malformed",
+      "family": "backstage",
+      "input": "backstage/malformed.yaml",
+      "exit": 1
+    },
+    {
+      "id": "backstage-wrong-shape",
+      "family": "backstage",
+      "input": "backstage/wrong-shape.yaml",
+      "exit": 0,
+      "integrationGate": "Require supported entity kind and metadata identity for every input document; do not accept arbitrary YAML as a catalog.",
+      "counts": {
+        "elements": 0,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance"
+      ]
+    },
+    {
+      "id": "leanix-v4",
+      "family": "leanix",
+      "input": "leanix/v4.json",
+      "exit": 0,
+      "validate": "conforms",
+      "repeat": true,
+      "types": {
+        "BusinessCapability": 1,
+        "Application": 1,
+        "ITComponent": 1,
+        "Supporting": 1,
+        "Requiring": 1
+      },
+      "typeNamespace": "https://meta.linked.archi/leanix/onto#",
+      "mappingExit": 0,
+      "counts": {
+        "elements": 3,
+        "relationships": 2,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ],
+      "reifiedTriples": 2
+    },
+    {
+      "id": "leanix-v3",
+      "family": "leanix",
+      "input": "leanix/v3.json",
+      "exit": 0,
+      "validate": "conforms",
+      "repeat": true,
+      "args": [
+        "--meta-model",
+        "v3"
+      ],
+      "types": {
+        "UserGroup": 1,
+        "Project": 1,
+        "Application": 1
+      },
+      "typeNamespace": "https://meta.linked.archi/leanix/v3/onto#",
+      "mappingExit": 0,
+      "counts": {
+        "elements": 3,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ],
+      "reifiedTriples": 0
+    },
+    {
+      "id": "leanix-diagrams",
+      "family": "leanix",
+      "input": "leanix/v4.json",
+      "exit": 0,
+      "validate": "conforms",
+      "fixtureArgs": {
+        "--diagrams-export": "leanix/diagrams.json"
+      },
+      "integrationGate": "Diagram membership is qualified; the proprietary state/layout blob is not interpreted.",
+      "counts": {
+        "elements": 3,
+        "relationships": 2,
+        "views": 1
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic",
+        "views"
+      ]
+    },
+    {
+      "id": "leanix-losses",
+      "family": "leanix",
+      "input": "leanix/losses.json",
+      "exit": 0,
+      "diagnostics": [
+        "not a fact sheet type",
+        "workspace-defined field",
+        "subtype"
+      ],
+      "mappingExit": 1,
+      "integrationGate": "Require explicit metamodel/type/subtype mapping and surface dropped workspace fields.",
+      "counts": {
+        "elements": 2,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ]
+    },
+    {
+      "id": "leanix-skipped",
+      "family": "leanix",
+      "input": "leanix/skipped.json",
+      "exit": 0,
+      "diagnostics": [
+        "later copy was ignored",
+        "has no id and was skipped"
+      ],
+      "integrationGate": "Reject duplicate or missing fact-sheet identities in platform preflight.",
+      "counts": {
+        "elements": 1,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ]
+    },
+    {
+      "id": "leanix-malformed",
+      "family": "leanix",
+      "input": "leanix/malformed.json",
+      "exit": 2
+    },
+    {
+      "id": "leanix-newer-version",
+      "family": "leanix",
+      "input": "leanix/newer-version.json",
+      "exit": 2,
+      "errorContains": "v999"
+    },
+    {
+      "id": "leanix-wrong-shape",
+      "family": "leanix",
+      "input": "leanix/wrong-shape.json",
+      "exit": 0,
+      "integrationGate": "Require canonical leanixExport and factSheets structure; raw GraphQL responses are not this input format.",
+      "counts": {
+        "elements": 0,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance"
+      ]
+    },
+    {
+      "id": "structurizr-custom-mapping",
+      "family": "structurizr",
+      "input": "structurizr/losses.json",
+      "exit": 0,
+      "diagnostics": [
+        "softwareSystemInstance(s) were not emitted"
+      ],
+      "integrationGate": "Retain INFO-level mapping-loss diagnostics and require explicit custom-type mapping for shape coverage.",
+      "counts": {
+        "elements": 2,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ],
+      "fixtureArgs": {
+        "--type-mapping": "structurizr/mapping.yaml"
+      },
+      "absentDiagnostics": [
+        "with no C4 class"
+      ],
+      "types": {
+        "ManagedService": 1
+      },
+      "typeNamespace": "https://example.org/qualification/vocab#"
+    },
+    {
+      "id": "backstage-annotation-mapping",
+      "family": "backstage",
+      "input": "backstage/losses.yaml",
+      "exit": 0,
+      "validate": "nonconforms",
+      "diagnostics": [
+        "does not declare"
+      ],
+      "integrationGate": "Keep unresolved-reference and unmapped-annotation findings; do not claim all endpoints or source fields are represented.",
+      "counts": {
+        "elements": 1,
+        "relationships": 1,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ],
+      "fixtureArgs": {
+        "--type-mapping": "backstage/mapping.yaml"
+      },
+      "absentDiagnostics": [
+        "reached no predicate"
+      ],
+      "ask": [
+        "ASK { GRAPH ?g { ?s <https://example.org/vendor#unknown-field> \"retained-source-only\" } }"
+      ]
+    },
+    {
+      "id": "leanix-custom-mapping",
+      "family": "leanix",
+      "input": "leanix/losses.json",
+      "exit": 0,
+      "diagnostics": [],
+      "mappingExit": 0,
+      "integrationGate": "Require explicit metamodel/type/subtype mapping and surface dropped workspace fields.",
+      "counts": {
+        "elements": 2,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ],
+      "fixtureArgs": {
+        "--type-mapping": "leanix/mapping.yaml"
+      },
+      "args": [
+        "--ns-vocab",
+        "https://example.org/qualification/vocab#"
+      ],
+      "mappingArgs": [],
+      "absentDiagnostics": [
+        "not a fact sheet type",
+        "workspace-defined field",
+        "neither a class nor a literal"
+      ],
+      "types": {
+        "HouseSheet": 1,
+        "HouseSubtype": 1
+      },
+      "typeNamespace": "https://example.org/qualification/vocab#"
+    },
+    {
+      "id": "leanix-v3-relationships",
+      "family": "leanix",
+      "input": "leanix/v4.json",
+      "exit": 0,
+      "validate": "conforms",
+      "repeat": false,
+      "types": {
+        "Application": 1,
+        "BusinessCapability": 1,
+        "ITComponent": 1
+      },
+      "typeNamespace": "https://meta.linked.archi/leanix/v3/onto#",
+      "mappingExit": 0,
+      "counts": {
+        "elements": 3,
+        "relationships": 2,
+        "views": 0
+      },
+      "graphs": [
+        "model",
+        "provenance",
+        "semantic"
+      ],
+      "args": [
+        "--meta-model",
+        "v3"
+      ],
+      "ask": [
+        "ASK { FILTER NOT EXISTS { GRAPH ?g { ?s a <https://meta.linked.archi/leanix/onto#Requiring> } } }"
+      ],
+      "integrationGate": "The v3 mapping report exits zero with n/a relationships: do not infer relationship-class coverage from its exit code. Generic endpoints are retained without v4 types.",
+      "mappingContains": "Meta Model v3 publishes no relationships",
+      "diagnostics": [
+        "Meta Model v3 publishes no relationships"
+      ],
+      "reifiedTriples": 0
+    }
+  ]
+}

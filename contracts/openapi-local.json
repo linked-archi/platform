@@ -1,0 +1,1388 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Linked.Archi local prototype API",
+    "version": "0.1.0",
+    "description": "Implemented local unauthenticated API only. Loopback/same-origin restrictions apply. Tenant, catalog, query and hosted MCP APIs are not implemented by this contract."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:18082",
+      "description": "Default local backend; Vue proxies /api here."
+    }
+  ],
+  "security": [],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Local process health",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "mode": {
+                      "const": "local-prototype"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "mode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/import-formats": {
+      "get": {
+        "operationId": "importFormats",
+        "summary": "Implemented upload formats",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Formats"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports": {
+      "get": {
+        "operationId": "listImports",
+        "summary": "List local imports",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "imports": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Import"
+                      }
+                    }
+                  },
+                  "required": [
+                    "imports"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createImport",
+        "summary": "Upload raw source bytes",
+        "description": "Local same-origin upload. No multipart wrapper. Default format is ArchiMate Exchange. A 202 response means queued, not converted or validated. Maximum 20 MiB. Errors include 400 invalid input, 403 host/origin, 413 size, 415 format, 503 capacity.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Input-Format",
+            "schema": {
+              "enum": [
+                "archimate-exchange",
+                "bpmn",
+                "plantuml"
+              ],
+              "default": "archimate-exchange"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Filename",
+            "description": "Percent-encoded original filename.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/xml": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/xml": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Queued import",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Import status path"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{importId}": {
+      "parameters": [
+        {
+          "name": "importId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getImport",
+        "summary": "Import progress and artifacts",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{importId}/snapshot": {
+      "parameters": [
+        {
+          "name": "importId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSnapshotStatus",
+        "summary": "snapshot",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{importId}/graph.json": {
+      "parameters": [
+        {
+          "name": "importId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSnapshotGraph",
+        "summary": "graph.json",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotGraph"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{importId}/details.json": {
+      "parameters": [
+        {
+          "name": "importId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSnapshotDetails",
+        "summary": "details.json",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotDetails"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{importId}/graph": {
+      "parameters": [
+        {
+          "name": "importId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getGraph",
+        "summary": "graph",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Graph"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "root",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "iri",
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "description": "Requires root; only 1, 2 or 3. Unknown and duplicate parameters are rejected.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3,
+              "default": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/imports/{importId}/capabilities": {
+      "parameters": [
+        {
+          "name": "importId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getCapabilities",
+        "summary": "capabilities",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{importId}/search": {
+      "parameters": [
+        {
+          "name": "importId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSearch",
+        "summary": "search",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Search"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ]
+      }
+    },
+    "/api/imports/{importId}/source": {
+      "parameters": [
+        {
+          "name": "importId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadSource",
+        "summary": "Download available source",
+        "responses": {
+          "200": {
+            "description": "Artifact bytes; unavailable artifacts return 404.",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{importId}/rdf": {
+      "parameters": [
+        {
+          "name": "importId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadRdf",
+        "summary": "Download available rdf",
+        "responses": {
+          "200": {
+            "description": "Artifact bytes; unavailable artifacts return 404.",
+            "content": {
+              "application/trig": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{importId}/report": {
+      "parameters": [
+        {
+          "name": "importId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadReport",
+        "summary": "Download available report",
+        "responses": {
+          "200": {
+            "description": "Artifact bytes; unavailable artifacts return 404.",
+            "content": {
+              "text/turtle": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or service failure; inspect HTTP status and message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "Validation": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "pending",
+              "conforms",
+              "nonconforming",
+              "error"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "Counts": {
+        "type": "object",
+        "properties": {
+          "statements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "elements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "relationships": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "capabilities": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "views": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "graphs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "statements",
+          "elements",
+          "relationships",
+          "capabilities",
+          "views",
+          "graphs"
+        ],
+        "additionalProperties": false
+      },
+      "Import": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "converting",
+              "validating",
+              "loading",
+              "ready",
+              "failed"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "inputFormat": {
+            "enum": [
+              "archimate-exchange",
+              "bpmn",
+              "plantuml"
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/Counts"
+          },
+          "conversion": {
+            "type": "object",
+            "properties": {
+              "warnings": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "enum": [
+                  "source-counts-checked",
+                  "converter-subset"
+                ]
+              }
+            },
+            "required": [
+              "warnings",
+              "coverage"
+            ],
+            "additionalProperties": false
+          },
+          "validation": {
+            "$ref": "#/components/schemas/Validation"
+          },
+          "links": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "rdf": {
+                "type": "string"
+              },
+              "report": {
+                "type": "string"
+              },
+              "snapshot": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "snapshot"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "status",
+          "message",
+          "createdAt",
+          "updatedAt",
+          "inputFormat",
+          "counts",
+          "conversion",
+          "validation",
+          "links"
+        ],
+        "additionalProperties": false
+      },
+      "Formats": {
+        "type": "object",
+        "properties": {
+          "maxBytes": {
+            "const": 20971520
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "enum": [
+                    "archimate-exchange",
+                    "bpmn",
+                    "plantuml"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "mediaType": {
+                  "type": "string"
+                },
+                "extensions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "mediaType",
+                "extensions"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "maxBytes",
+          "formats"
+        ],
+        "additionalProperties": false
+      },
+      "SnapshotStatus": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "ready",
+              "failed"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "links": {
+            "type": "object",
+            "properties": {
+              "graph": {
+                "type": "string"
+              },
+              "details": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "importId",
+          "status",
+          "message",
+          "links"
+        ],
+        "additionalProperties": false
+      },
+      "Entity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "iri"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sourceId": {
+            "type": "string"
+          },
+          "documentation": {
+            "type": "string"
+          },
+          "detailsTruncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "type",
+          "types",
+          "sourceId",
+          "documentation",
+          "detailsTruncated"
+        ],
+        "additionalProperties": false
+      },
+      "SnapshotGraph": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "snapshotId",
+          "nodes",
+          "edges",
+          "evidence"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "snapshotId": {
+            "type": "string"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "evidence": {
+            "type": "object"
+          }
+        },
+        "description": "Portable snapshot v1. Full pair validation is in ui/packages/view-contracts/src/snapshot.ts; this API schema checks only its envelope."
+      },
+      "SnapshotDetails": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "snapshotId"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "snapshotId": {
+            "type": "string"
+          }
+        },
+        "description": "Portable details envelope; must be paired with graph.json using snapshotId."
+      },
+      "Search": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "modelId": {
+            "type": "string"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/Validation"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entity"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "const": 25
+          }
+        },
+        "required": [
+          "importId",
+          "filename",
+          "modelId",
+          "validation",
+          "nodes",
+          "total",
+          "limit"
+        ],
+        "additionalProperties": false
+      },
+      "Graph": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "modelId": {
+            "type": "string"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/Validation"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entity"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Edge"
+            }
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "nodes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "edges": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "additionalProperties": false
+          },
+          "modelTotals": {
+            "type": "object",
+            "properties": {
+              "nodes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "edges": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "additionalProperties": false
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "nodes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "edges": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "additionalProperties": false
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "model"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "neighbourhood"
+                  },
+                  "root": {
+                    "type": "string",
+                    "format": "iri"
+                  },
+                  "depth": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3
+                  }
+                },
+                "required": [
+                  "kind",
+                  "root",
+                  "depth"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "importId",
+          "filename",
+          "modelId",
+          "validation",
+          "nodes",
+          "edges",
+          "totals",
+          "modelTotals",
+          "limits",
+          "truncated",
+          "warnings",
+          "scope"
+        ],
+        "additionalProperties": false
+      },
+      "Edge": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "iri"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sourceId": {
+            "type": "string"
+          },
+          "documentation": {
+            "type": "string"
+          },
+          "detailsTruncated": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "format": "iri"
+          },
+          "target": {
+            "type": "string",
+            "format": "iri"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "type",
+          "types",
+          "sourceId",
+          "documentation",
+          "detailsTruncated",
+          "source",
+          "target"
+        ],
+        "additionalProperties": false
+      },
+      "Capabilities": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "modelId": {
+            "type": "string"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/Validation"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entity"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Edge"
+            }
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "nodes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "edges": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "additionalProperties": false
+          },
+          "modelTotals": {
+            "type": "object",
+            "properties": {
+              "nodes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "edges": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "additionalProperties": false
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "nodes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "edges": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "additionalProperties": false
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roots": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "iri"
+            }
+          },
+          "cycles": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "iri"
+              }
+            }
+          },
+          "multipleParents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "iri"
+                },
+                "parents": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "iri"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "parents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "diagnosticsScope": {
+            "const": "displayed"
+          },
+          "emptyMessage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "importId",
+          "filename",
+          "modelId",
+          "validation",
+          "nodes",
+          "edges",
+          "totals",
+          "modelTotals",
+          "limits",
+          "truncated",
+          "warnings",
+          "roots",
+          "cycles",
+          "multipleParents",
+          "diagnosticsScope",
+          "emptyMessage"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

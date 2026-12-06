@@ -1,0 +1,16 @@
+{
+  "name": "@linked.archi/graph-engine",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@linked.archi/view-contracts": "0.1.0",
+    "@linked.archi/graph-core": "0.1.0",
+    "cytoscape": "3.34.3",
+    "cytoscape-fcose": "2.2.0"
+  }
+}

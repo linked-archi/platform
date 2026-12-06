@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       identifier="commerce-demo">
+  <name xml:lang="en">Commerce capabilities</name>
+  <elements>
+    <element identifier="commerce" xsi:type="Capability">
+      <name xml:lang="en">Commerce</name>
+    </element>
+    <element identifier="billing" xsi:type="Capability">
+      <name xml:lang="en">Billing</name>
+    </element>
+    <element identifier="fulfilment" xsi:type="Capability">
+      <name xml:lang="en">Order fulfilment</name>
+    </element>
+    <element identifier="customer-data" xsi:type="Capability">
+      <name xml:lang="en">Customer information management</name>
+    </element>
+    <element identifier="portal" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Commerce portal</name>
+    </element>
+  </elements>
+  <relationships>
+    <relationship identifier="commerce-billing" xsi:type="Composition"
+                  source="commerce" target="billing"/>
+    <relationship identifier="commerce-fulfilment" xsi:type="Composition"
+                  source="commerce" target="fulfilment"/>
+    <relationship identifier="billing-customer-data" xsi:type="Aggregation"
+                  source="billing" target="customer-data"/>
+    <relationship identifier="fulfilment-customer-data" xsi:type="Aggregation"
+                  source="fulfilment" target="customer-data"/>
+  </relationships>
+  <views>
+    <diagrams>
+      <view identifier="capability-overview" xsi:type="Diagram">
+        <name xml:lang="en">Capability overview</name>
+        <node identifier="commerce-node" xsi:type="Element" elementRef="commerce"
+              x="20" y="20" w="400" h="60"/>
+        <node identifier="billing-node" xsi:type="Element" elementRef="billing"
+              x="20" y="120" w="180" h="60"/>
+        <node identifier="fulfilment-node" xsi:type="Element" elementRef="fulfilment"
+              x="240" y="120" w="180" h="60"/>
+        <node identifier="customer-data-node" xsi:type="Element" elementRef="customer-data"
+              x="20" y="220" w="400" h="60"/>
+      </view>
+    </diagrams>
+  </views>
+</model>

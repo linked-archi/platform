@@ -1,0 +1,220 @@
+{
+  "schemaVersion": "linked-archi.rule-qualification/v1",
+  "createdAt": "2026-12-05T10:47:24.357055+00:00",
+  "passed": true,
+  "syntheticOnly": true,
+  "platformIntegration": "not-implemented",
+  "engine": "RDF4J 6.1.0 ShaclSail + bounded SPARQL CONSTRUCT subset",
+  "dependencyLockSha256": "f392ab7a62892fd323391f3b6fd292748e7a0b46ae78e749909c057f194b01ee",
+  "qualificationSourceSha256": "63ccde70101cd67d14b4d296de67211e926b3aea7d01be2fbb68f13e56779ce7",
+  "observations": {
+    "archimate-3.2.compiledRules": "21",
+    "archimate-3.2.derivationRestrictions": "positive-and-invalid-access-negative",
+    "archimate-3.2.elementShapes": "positive-and-self-composition-negative",
+    "archimate-3.2.relationshipShapes": "positive-and-wrong-endpoint-negative",
+    "archimate-3.2.specializationGenerated": "22",
+    "archimate-3.2.specializationIterations": "2",
+    "archimate-4.0.compiledRules": "21",
+    "archimate-4.0.derivationRestrictions": "positive-and-invalid-access-negative",
+    "archimate-4.0.elementShapes": "positive-and-self-composition-negative",
+    "archimate-4.0.relationshipShapes": "positive-and-wrong-endpoint-negative",
+    "archimate-4.0.specializationGenerated": "22",
+    "archimate-4.0.specializationIterations": "2",
+    "time.derivation": "gated-legacy-rdf-star-and-missing-dependent-rule-order",
+    "time.legacyQueriesAcceptedByParser": "2",
+    "time.validation": "positive-and-out-of-range-negative"
+  },
+  "cases": [
+    {
+      "name": "potentialRuleRequiresTablesAndLabelsItsOutput(String)[1]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "potentialRuleRequiresTablesAndLabelsItsOutput(String)[2]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "callerDatasetStopsPreflight()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "describeIsNotAConstructRule()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "unsupportedValidationFeatureIsNotConformance()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "timePackHasExplicitSyntaxAndOrderingGates()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "remoteServiceStopsPreflight()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "onePassDoesNotClaimFixpoint()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "generatedLimitDoesNotReturnPartialOutput()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "potentialPremisesDoNotProduceValidClosure(String)[1]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "potentialPremisesDoNotProduceValidClosure(String)[2]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "explicitOrderResolvesDependencyAndEqualOrderDoesNot()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "actualArchiMateRelationshipShapesRejectWrongEndpointTypes(String)[1]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "actualArchiMateRelationshipShapesRejectWrongEndpointTypes(String)[2]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "malformedQueryCannotBecomeNoTargets()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "customFunctionIsRejectedBeforeEvaluation()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "unsupportedConditionsStopPreflight()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "thisBindingAndDuplicateOutputAreStable()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "subclassAndPredicateTargetsHaveMeasuredCoverage()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "deactivatedShapeDoesNotCountAsCoverage()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "explicitTargetNodesRespectTheTargetLimit()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "sparqlConstraintFailureHasAReport()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "realSpecializationRulePreservesCertaintyProvenanceAndSource(String)[1]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "realSpecializationRulePreservesCertaintyProvenanceAndSource(String)[2]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "allArchiMateConstructsPreflight(String)[1]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "allArchiMateConstructsPreflight(String)[2]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "actualDerivationRestrictionsValidateDerivedRelationships(String)[1]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "actualDerivationRestrictionsValidateDerivedRelationships(String)[2]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "namedInputIsNeverImplicitlyMerged()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "actualTimeShapesValidateRequiredFieldsAndRanges()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "actualArchiMateElementShapesFindSelfComposition(String)[1]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "actualArchiMateElementShapesFindSelfComposition(String)[2]",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "growingRuleHasAnIterationBoundary()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "validationCorePositiveNegativeAndNoTargetsAreDistinct()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "timeLegacyParserBehaviorIsRecordedWithoutEnablingIt()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "warningSeverityIsPreservedSeparatelyFromPublicationPolicy()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    },
+    {
+      "name": "blankNodeGenerationStopsPreflight()",
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "passed": true
+    }
+  ],
+  "gates": [
+    "TIME legacy RDF-star syntax is not qualified; its dependent rules also lack explicit order.",
+    "ArchiMate rule coverage is representative, not exhaustive DR/PDR specification conformance.",
+    "Conditions, custom targets/functions, SERVICE, caller-selected graphs and new blank nodes are gated.",
+    "Hosted worker isolation, tenant authorization, durable provenance/publication and UI are not implemented."
+  ]
+}

@@ -1,0 +1,8 @@
+:root {
+  --md-primary-fg-color: #101f2e;
+  --md-primary-fg-color--light: #263e54;
+  --md-primary-fg-color--dark: #101f2e;
+  --md-accent-fg-color: #008a79;
+  --md-typeset-a-color: #008a79;
+}
+.md-typeset .mermaid { overflow-x: auto; }

@@ -1,0 +1,2 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:example:shape> a sh:NodeShape ; sh:targetNode <urn:example:subject> ; sh:nodeKind sh:IRI .

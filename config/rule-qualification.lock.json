@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "linked-archi.rule-qualification-lock/v1",
+  "rdf4jVersion": "6.1.0",
+  "buildJdkImage": "tomcat:11.0.26-jdk25-temurin-noble@sha256:66187349bb14ae64bd1cc44372447424b8d2a722b1dcc2366310a8a2b47bbeea",
+  "buildFiles": {
+    "build.gradle.kts": "143577032d87e99d4762d3c66eed1bd6f2f424a1a6fccaccea9e09e135280e44",
+    "settings.gradle.kts": "c2f2060214f3152d4d189082d2a3a273ef1c7f449189d20118ab081686229c61",
+    "gradle.properties": "774f6e24567d28fa0576eab6c1ab8f725af223ea9914f2f0fed9a61de03ac378",
+    "gradlew": "fb68debc1b1acf8ec55dc0d5e5495e1dedd0bd6b61f304bee61613eeb2bd9b92",
+    "gradle/wrapper/gradle-wrapper.properties": "9319699775c0a0366681bfc4432dd60aac45d370f4e85d21995ff42c6aede302",
+    "gradle/wrapper/gradle-wrapper.jar": "b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13",
+    "app/build.gradle.kts": "bc49836804c9ae22fda4e7b5a7dedf79726fecd2733e9e523f81875e4a60f537",
+    "integration/build.gradle.kts": "587a787ccb24fbd9c8c64fe47aa9d46eb835c37a1d90599c599d34b202addd52",
+    "qualification/rules/build.gradle.kts": "1ccfcc745dcc7a84a4e58148abd311a6354557fd659c423b31c182bc83098d78"
+  },
+  "semanticAssets": {
+    "core/core-onto.ttl": "37d3627e9adb041d73ba2d8954e84f3ed8c51ce969c3dcf4ebd4723520a106bb",
+    "modelingLanguages/archimate/3.2/archimate3.2-onto.ttl": "80d1e38e012b05a463bf362c762df32f5ff22974eb527fb339efda3eb8b60b25",
+    "modelingLanguages/archimate/3.2/archimate3.2-derivation-rules.ttl": "43a590d7e3d4511fd2da761026f3f70fb454124ba7b31e4fed1ea2b9de9f1149",
+    "modelingLanguages/archimate/3.2/archimate3.2-element-shapes.ttl": "c4f55d4a4706a661f88da908802a60526bced399034e4dca20cc13bed681a7ff",
+    "modelingLanguages/archimate/3.2/archimate3.2-relationship-shapes.ttl": "bf649e7adf8f6584e8663de9aea01fba2e73c3ed0299eccae9cbda8dd8c5d081",
+    "modelingLanguages/archimate/3.2/archimate3.2-relationship-tables.ttl": "4f64e0191c66739afd3af19ee27dc99a038138270f88a22cda4faa49e1e5e05d",
+    "modelingLanguages/archimate/4.0/archimate4-onto.ttl": "d9882726f1fb7bced69a9fe51f1b354902e47062ccf1bdcddd63d39b809c7d3e",
+    "modelingLanguages/archimate/4.0/archimate4-derivation-rules.ttl": "b44de30e67102b64293d00c79bb74bce2caab3da45435e054726bbfe76c4d259",
+    "modelingLanguages/archimate/4.0/archimate4-element-shapes.ttl": "f2a55cf24504fb71600f4dd19880d66f4674fd055f694e020ea308b77c1b3896",
+    "modelingLanguages/archimate/4.0/archimate4-relationship-shapes.ttl": "c1714633031831114f7027b15aa7d80f1ee5850ce9607066ea9cfc8af875a6d0",
+    "modelingLanguages/archimate/4.0/archimate4-relationship-tables.ttl": "882133f3c967d08c6b28cee28a95fe2c5d870471dfa2e37f1f59da158676b0f6",
+    "frameworks/TIME/time-onto.ttl": "14642ab9cdb19b3585d2979e32c38ba7e5368b2044f8a3462c6c17079b6d7c13",
+    "frameworks/TIME/time-shapes.ttl": "1c3742d9fe6f5aec6b79338bf0ac5d30825fa1efd3e83a2953bdc47b4d4e49d9",
+    "frameworks/TIME/time-derivation.ttl": "ba6872c5b3e1ff8d02342a7ee735a091fe42912e477ed85bd56b9ee7a8fdece9"
+  },
+  "sourceObservation": {
+    "revision": "0836518171f8d85312a5d8ad0c27015f2650c5fd",
+    "selectedPathsModified": false
+  }
+}

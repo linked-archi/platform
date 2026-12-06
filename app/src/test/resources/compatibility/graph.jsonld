@@ -1,0 +1,30 @@
+[
+  {
+    "@id": "urn:example:item",
+    "urn:example:amount": [
+      {
+        "@value": "01.20",
+        "@type": "http://www.w3.org/2001/XMLSchema#decimal"
+      }
+    ],
+    "urn:example:label": [
+      {
+        "@value": "Caf\u00e9",
+        "@language": "fr"
+      }
+    ],
+    "urn:example:detail": [
+      {
+        "@id": "_:detail"
+      }
+    ]
+  },
+  {
+    "@id": "_:detail",
+    "urn:example:value": [
+      {
+        "@value": ""
+      }
+    ]
+  }
+]

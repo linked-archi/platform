@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "packages"
+  },
+  "include": [
+    "packages/capability-map/src/**/*.ts",
+    "packages/capability-map/src/**/*.vue",
+    "packages/graph-*/src/**/*.ts",
+    "packages/graph-view/src/**/*.vue",
+    "packages/report-view/src/**/*.ts",
+    "packages/report-view/src/**/*.vue",
+    "packages/view-contracts/src/**/*.ts"
+  ]
+}

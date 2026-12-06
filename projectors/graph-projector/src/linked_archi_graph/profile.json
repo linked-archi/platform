@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "elementTypes": ["https://meta.linked.archi/core#Element"],
+  "relationships": [
+    {"iri":"https://meta.linked.archi/archimate3/onto#Composition","label":"Composition","dependency":"none","containment":{"whole":"source","priority":1},"predicates":["https://meta.linked.archi/archimate3/onto#composedOf"]},
+    {"iri":"https://meta.linked.archi/archimate3/onto#Aggregation","label":"Aggregation","dependency":"none","containment":{"whole":"source","priority":2},"predicates":["https://meta.linked.archi/archimate3/onto#aggregates"]},
+    {"iri":"https://meta.linked.archi/archimate3/onto#Serving","label":"Serving","dependency":"target-to-source","predicates":["https://meta.linked.archi/archimate3/onto#serves"]},
+    {"iri":"https://meta.linked.archi/archimate3/onto#Realization","label":"Realization","dependency":"source-to-target","predicates":["https://meta.linked.archi/archimate3/onto#realizes"]},
+    {"iri":"https://meta.linked.archi/archimate3/onto#Access","label":"Access","dependency":"source-to-target","predicates":["https://meta.linked.archi/archimate3/onto#accesses"]},
+    {"iri":"https://meta.linked.archi/bpmn/onto#flowNodeRefs","label":"Lane members","dependency":"none","containment":{"whole":"source","priority":1},"predicates":["https://meta.linked.archi/bpmn/onto#flowNodeRefs"]},
+    {"iri":"https://meta.linked.archi/bpmn/onto#flowElements","label":"Process members","dependency":"none","containment":{"whole":"source","priority":2},"predicates":["https://meta.linked.archi/bpmn/onto#flowElements"]},
+    {"iri":"https://meta.linked.archi/uml/onto#namespace","label":"Namespace","dependency":"none","containment":{"whole":"target","priority":1},"predicates":["https://meta.linked.archi/uml/onto#namespace"]}
+  ],
+  "facets": [], "measures": []
+}

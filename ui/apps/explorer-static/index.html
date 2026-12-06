@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Linked.Archi graph explorer</title></head><body>
+<header><strong>linked<span>.</span>archi</strong><span>Architecture explorer</span><button id="fullscreen">Full screen</button><button id="filters" aria-expanded="true">Hide filters</button><button id="fit">Fit graph</button><button id="svg">Export SVG</button></header>
+<main><aside id="controls">
+<label>Search<input id="search" type="search"></label>
+<label>Source view<select id="view"><option value="">All source views</option></select></label>
+<label>Graph layout<select id="layout"><option value="fcose">Network · fCoSE</option><option value="breadthfirst">Directed hierarchy</option><option value="concentric">Concentric</option><option value="circle">Circle</option><option value="original">Source diagram positions</option></select></label>
+<label>Entity type<select id="type"><option value="">All types</option></select></label>
+<label>Relationship type<select id="relationship"><option value="">All relationships</option></select></label>
+<label>Model<select id="model"><option value="">All models</option></select></label>
+<label>Facet<select id="facet"><option value="">No facet filter</option></select></label><label>Facet value<select id="facet-value"><option value="">All values</option></select></label>
+<label>Rank by<select id="rank"><option value="">Connections</option></select></label>
+<label>Start from<select id="focus"><option value="">Overview</option></select></label>
+<label>Explore<select id="mode"><option value="neighbourhood">Neighbours</option><option value="dependencies">Dependencies</option><option value="impact">Impact</option></select></label>
+<label>Hops<select id="depth"><option>1</option><option>2</option><option>3</option></select></label>
+<label>Show up to<select id="limit"><option>100</option><option>250</option><option>500</option></select></label>
+<label><input id="nest" type="checkbox"> Nest containers</label><button id="collapse" disabled>Collapse selected group</button><button id="expand">Expand all groups</button>
+<section aria-label="Selection details"><h2 id="selection">Select an entity</h2><p id="description"></p><small id="iri"></small><dl id="attributes"></dl></section>
+</aside><section id="view-area"><div id="status" role="status">Loading graph.json…</div><div id="error" role="alert"></div><div id="canvas" tabindex="0" aria-label="Architecture network"></div></section></main>
+<script type="module" src="./src/main.ts"></script></body></html>

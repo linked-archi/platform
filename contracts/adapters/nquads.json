@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "linked-archi.platform.adapter/v1",
+  "id": "nquads",
+  "family": "rdf",
+  "mediaTypes": [
+    "application/n-quads"
+  ],
+  "platformStatus": "planned",
+  "limitations": [
+    "Direct RDF platform upload and selectable export endpoints are not implemented.",
+    "Qualification covers the documented synthetic subset on RDF4J 6.1.0; it is not full standards conformance."
+  ],
+  "qualification": "rdf-fixture-proof",
+  "evidence": [
+    "app/src/test/java/org/linkedarchi/platform/RdfSyntaxCompatibilityTest.java",
+    "app/src/test/java/org/linkedarchi/platform/RdfDatasetCompatibilityTest.java",
+    "integration/src/main/kotlin/org/linkedarchi/platform/VerifyRdf4jHttp.kt",
+    "docs/rdf-compatibility.md"
+  ],
+  "fixture": "app/src/test/resources/compatibility/graph.nq"
+}

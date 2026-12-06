@@ -1,0 +1,4 @@
+<urn:example:item> <urn:example:amount> "01.20"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+<urn:example:item> <urn:example:label> "Café"@fr .
+<urn:example:item> <urn:example:detail> _:detail .
+_:detail <urn:example:value> "" .

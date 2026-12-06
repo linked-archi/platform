@@ -1,0 +1,24 @@
+{
+  "name": "Synthetic mapping gaps",
+  "model": {
+    "customElements": [
+      {
+        "id": "custom",
+        "name": "Custom service",
+        "metadata": "HouseOnly"
+      }
+    ],
+    "deploymentNodes": [
+      {
+        "id": "node",
+        "name": "Test node",
+        "softwareSystemInstances": [
+          {
+            "id": "instance",
+            "softwareSystemId": "missing-system"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "linked-archi.platform.adapter/v1",
+  "id": "structurizr",
+  "family": "converter",
+  "mediaTypes": [
+    "application/json"
+  ],
+  "platformStatus": "planned",
+  "limitations": [
+    "Workspace JSON only; DSL requires upstream export.",
+    "Qualified fixture covers four C4 element levels, two relationships, containment and one source view.",
+    "Source view membership and links are retained; the pinned build does not emit the fixture x/y coordinates.",
+    "Software-system instances are omitted; custom types require mapping. Some mapping-loss diagnostics are INFO-level.",
+    "Platform input-shape preflight and upload/bundle integration are still required."
+  ],
+  "qualification": "converter-fixture-proof",
+  "evidence": [
+    "make qualify-converters",
+    "contracts/qualification/converters.json",
+    "docs/converter-qualification.md"
+  ],
+  "qualificationLockKey": "converters.structurizr",
+  "qualificationReport": "contracts/qualification/converters.json",
+  "fixture": "fixtures/converter-qualification/structurizr/workspace.json"
+}

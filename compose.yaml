@@ -1,0 +1,90 @@
+name: linked-archi-platform
+
+x-server: &server
+  image: linked-archi-rdf4j:${RDF4J_VERSION:?Use config/runtime.env}-local
+  build:
+    context: .
+    dockerfile: containers/rdf4j.Dockerfile
+    args:
+      TOMCAT_IMAGE: ${TOMCAT_IMAGE:?Use config/runtime.env}
+      RDF4J_VERSION: ${RDF4J_VERSION}
+      RDF4J_WAR_SHA256: ${RDF4J_WAR_SHA256:?Use config/runtime.env}
+  init: true
+  mem_limit: 1536m
+  stop_grace_period: 45s
+  healthcheck:
+    test: ["CMD", "curl", "--fail", "--silent", "--max-time", "5", "http://localhost:8080/rdf4j-server/repositories/linked-archi/size"]
+    interval: 3s
+    timeout: 6s
+    retries: 40
+    start_period: 15s
+
+services:
+  app:
+    image: linked-archi-app:local
+    build:
+      context: .
+      dockerfile: containers/app.Dockerfile
+      args:
+        BUILD_JDK_IMAGE: ${BUILD_JDK_IMAGE:?Use config/runtime.env}
+        TOMCAT_IMAGE: ${TOMCAT_IMAGE:?Use config/runtime.env}
+    init: true
+    mem_limit: 3072m
+    stop_grace_period: 30s
+    depends_on:
+      rdf4j:
+        condition: service_healthy
+    environment:
+      RDF4J_SERVER_URL: http://rdf4j:8080/rdf4j-server
+      RDF4J_REPOSITORY: linked-archi
+      SEMANTIC_ASSETS: /opt/linked-archi/semantic-assets/current
+    ports:
+      - "127.0.0.1:${PLATFORM_PORT:-18082}:8080"
+    volumes:
+      - app-data:/var/linked-archi
+      - type: bind
+        source: ${SEMANTIC_BUNDLE_DIR:-./.local/semantic-assets}
+        target: /opt/linked-archi/semantic-assets
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "java", "-Xmx64m", "-cp", "/opt/linked-archi/app.jar", "org.linkedarchi.platform.CheckApp"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 10s
+
+  rdf4j:
+    <<: *server
+    ports:
+      - "127.0.0.1:${RDF4J_PORT:-18080}:8080"
+    volumes:
+      - rdf4j-data:/var/rdf4j
+
+  rdf4j-restore:
+    <<: *server
+    profiles: ["verify"]
+    volumes:
+      - restored-data:/var/rdf4j
+
+  proof:
+    profiles: ["verify"]
+    image: linked-archi-rdf4j-proof:${RDF4J_VERSION}-local
+    build:
+      context: .
+      dockerfile: containers/integration.Dockerfile
+      args:
+        BUILD_JDK_IMAGE: ${BUILD_JDK_IMAGE:?Use config/runtime.env}
+        TOMCAT_IMAGE: ${TOMCAT_IMAGE}
+    mem_limit: 768m
+    volumes:
+      - type: bind
+        source: ${PROOF_DIR:-./fixtures}
+        target: /proof
+        read_only: true
+
+volumes:
+  app-data:
+  rdf4j-data:
+  restored-data:

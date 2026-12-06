@@ -1,0 +1,23 @@
+{
+  "name": "linked-archi-platform",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Root commands for the Vue workspace; backend services use make.",
+  "scripts": {
+    "setup": "npm --prefix ui ci",
+    "dev": "npm --prefix ui run dev --",
+    "build": "npm --prefix ui run build --",
+    "preview": "npm --prefix ui run preview --",
+    "typecheck": "npm --prefix ui run typecheck --",
+    "test": "npm --prefix ui test --",
+    "check:boundaries": "npm --prefix ui run check:boundaries --",
+    "test:browser": "npm --prefix ui run test:browser --",
+    "test:imports": "npm --prefix ui run test:imports --",
+    "dev:explorer": "npm --prefix ui run dev:explorer --",
+    "build:explorer": "npm --prefix ui run build:explorer --"
+  },
+  "engines": {
+    "node": "^22.12.0 || >=24.0.0"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "linked-archi.platform.run/v1",
+  "runId": "run-1",
+  "scope": {
+    "tenantId": "tenant-1",
+    "workspaceId": "workspace-1"
+  },
+  "principalId": "user-1",
+  "kind": "query",
+  "status": "succeeded",
+  "dataset": {
+    "datasetId": "example-dataset",
+    "revisionId": "revision-1",
+    "manifestSha256": "240c1d86964743caef1f9a174c9081e17973b06cdb0efba71e3215581ebc8f6b"
+  },
+  "artifact": {
+    "logicalId": "example.query",
+    "version": "1.0.0",
+    "sha256": "ac9a8fbffcea1a92534682b392589edf3abe3af16a5d06d8df31a0e1faf0727f"
+  },
+  "dependencies": [],
+  "execution": {
+    "engineId": "rdf4j",
+    "engineVersion": "6.1.0",
+    "timeoutSeconds": 30,
+    "maxBytes": 1048576,
+    "maxRows": 100
+  },
+  "startedAt": "2026-10-18T08:00:00Z",
+  "finishedAt": "2026-10-18T08:00:01Z",
+  "truncated": false,
+  "warnings": [],
+  "outputs": []
+}

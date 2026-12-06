@@ -1,0 +1,4 @@
+{
+  "name": "@linked.archi/explorer-static", "version": "0.1.0", "private": true, "license": "UNLICENSED", "type": "module",
+  "dependencies": { "@linked.archi/graph-core": "0.1.0", "@linked.archi/graph-engine": "0.1.0", "@linked.archi/view-contracts": "0.1.0" }
+}

@@ -1,0 +1,153 @@
+{
+  "schemaVersion": "linked-archi.rule-qualification-cases/v1",
+  "cases": [
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "actualArchiMateElementShapesFindSelfComposition(String)[1]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "actualArchiMateElementShapesFindSelfComposition(String)[2]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "actualArchiMateRelationshipShapesRejectWrongEndpointTypes(String)[1]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "actualArchiMateRelationshipShapesRejectWrongEndpointTypes(String)[2]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "actualDerivationRestrictionsValidateDerivedRelationships(String)[1]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "actualDerivationRestrictionsValidateDerivedRelationships(String)[2]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "actualTimeShapesValidateRequiredFieldsAndRanges()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "allArchiMateConstructsPreflight(String)[1]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "allArchiMateConstructsPreflight(String)[2]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "blankNodeGenerationStopsPreflight()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "callerDatasetStopsPreflight()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "customFunctionIsRejectedBeforeEvaluation()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "deactivatedShapeDoesNotCountAsCoverage()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "describeIsNotAConstructRule()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "explicitOrderResolvesDependencyAndEqualOrderDoesNot()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "explicitTargetNodesRespectTheTargetLimit()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "generatedLimitDoesNotReturnPartialOutput()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "growingRuleHasAnIterationBoundary()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "malformedQueryCannotBecomeNoTargets()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "namedInputIsNeverImplicitlyMerged()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "onePassDoesNotClaimFixpoint()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "potentialPremisesDoNotProduceValidClosure(String)[1]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "potentialPremisesDoNotProduceValidClosure(String)[2]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "potentialRuleRequiresTablesAndLabelsItsOutput(String)[1]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "potentialRuleRequiresTablesAndLabelsItsOutput(String)[2]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "realSpecializationRulePreservesCertaintyProvenanceAndSource(String)[1]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "realSpecializationRulePreservesCertaintyProvenanceAndSource(String)[2]"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "remoteServiceStopsPreflight()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "sparqlConstraintFailureHasAReport()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "subclassAndPredicateTargetsHaveMeasuredCoverage()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "thisBindingAndDuplicateOutputAreStable()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "timeLegacyParserBehaviorIsRecordedWithoutEnablingIt()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "timePackHasExplicitSyntaxAndOrderingGates()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "unsupportedConditionsStopPreflight()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "unsupportedValidationFeatureIsNotConformance()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "validationCorePositiveNegativeAndNoTargetsAreDistinct()"
+    },
+    {
+      "class": "org.linkedarchi.platform.rules.RuleQualificationTest",
+      "name": "warningSeverityIsPreservedSeparatelyFromPublicationPolicy()"
+    }
+  ]
+}

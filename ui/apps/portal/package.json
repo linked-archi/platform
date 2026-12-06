@@ -1,0 +1,7 @@
+{
+  "name": "@linked.archi/portal", "version": "0.1.0", "private": true, "license": "UNLICENSED", "type": "module",
+  "dependencies": {
+    "vue": "3.5.44", "@linked.archi/view-contracts": "0.1.0", "@linked.archi/capability-map": "0.1.0",
+    "@linked.archi/graph-view": "0.1.0", "@linked.archi/report-view": "0.1.1", "@linked.archi/view-adapters": "0.1.0"
+  }
+}

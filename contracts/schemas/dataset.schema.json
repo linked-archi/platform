@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.linked.archi/platform/v1/dataset.schema.json",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": "linked-archi.platform.dataset/v1"
+    },
+    "datasetId": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "revisionId": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "scope": {
+      "$ref": "common.schema.json#/$defs/scope"
+    },
+    "mode": {
+      "enum": [
+        "managed",
+        "external-snapshot",
+        "external-live"
+      ]
+    },
+    "createdAt": {
+      "$ref": "common.schema.json#/$defs/time"
+    },
+    "graphs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "originalContext": {
+            "$ref": "common.schema.json#/$defs/context"
+          },
+          "storageGraphIri": {
+            "$ref": "common.schema.json#/$defs/iri"
+          },
+          "role": {
+            "enum": [
+              "asserted",
+              "views",
+              "metadata",
+              "derived",
+              "validation",
+              "unclassified"
+            ]
+          },
+          "statements": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "originalContext",
+          "storageGraphIri",
+          "role",
+          "statements"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/revision"
+      },
+      "minItems": 0
+    },
+    "canonical": {
+      "$ref": "common.schema.json#/$defs/file"
+    },
+    "connectionId": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "observedAt": {
+      "$ref": "common.schema.json#/$defs/time"
+    },
+    "consistency": {
+      "enum": [
+        "provider-snapshot",
+        "best-effort"
+      ]
+    },
+    "sourceRevision": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "datasetId",
+    "revisionId",
+    "scope",
+    "mode",
+    "createdAt",
+    "graphs",
+    "profiles"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "external-live"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "connectionId",
+          "observedAt",
+          "consistency"
+        ],
+        "not": {
+          "required": [
+            "canonical"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "canonical"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "external-snapshot"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "connectionId",
+          "observedAt",
+          "consistency"
+        ]
+      }
+    }
+  ],
+  "description": "Draft registry contract, not yet emitted by the prototype. Storage bindings are deployment-local; portable exports must rebind them. Blank-node context labels are scoped to this revision."
+}

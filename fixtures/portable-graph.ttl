@@ -1,0 +1,20 @@
+# Synthetic architecture; no organisational data.
+@prefix ex: <https://example.org/portable/> .
+@prefix arch: <https://meta.linked.archi/core#> .
+@prefix vis: <https://meta.linked.archi/core-vis#> .
+@prefix am: <https://meta.linked.archi/archimate3/onto#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+ex:model a arch:Model; rdfs:label "Example service landscape" .
+ex:group a arch:Element, am:Grouping; rdfs:label "Delivery group"; arch:inModel ex:model; am:composedOf ex:catalog, ex:orders .
+ex:catalog a arch:Element, am:ApplicationComponent; rdfs:label "Catalog"; skos:definition "Synthetic catalog service."; arch:inModel ex:model; arch:inView ex:diagram; am:serves ex:portal .
+ex:orders a arch:Element, am:ApplicationComponent; rdfs:label "Orders"; arch:inModel ex:model; am:serves ex:portal .
+ex:portal a arch:Element, am:ApplicationComponent; rdfs:label "Portal"; arch:inModel ex:model; arch:inView ex:diagram .
+ex:serving a arch:QualifiedRelationship, am:Serving; arch:source ex:catalog; arch:target ex:portal; arch:inView ex:diagram; rdfs:label "Provides catalog" .
+ex:parallel a arch:QualifiedRelationship, am:Serving; arch:source ex:catalog; arch:target ex:portal; rdfs:label "Provides pricing" .
+ex:diagram a arch:View; rdfs:label "Portal connections"; arch:inModel ex:model .
+ex:catalog-left a vis:ArchNode; vis:view ex:diagram; vis:archElement ex:catalog; vis:bounds-x 20; vis:bounds-y 30; vis:bounds-w 150; vis:bounds-h 60 .
+ex:catalog-right a vis:ArchNode; vis:view ex:diagram; vis:archElement ex:catalog; vis:bounds-x 500; vis:bounds-y 30; vis:bounds-w 150; vis:bounds-h 60 .
+ex:portal-box a vis:ArchNode; vis:view ex:diagram; vis:archElement ex:portal; vis:bounds-x 260; vis:bounds-y 210; vis:bounds-w 150; vis:bounds-h 60 .
+ex:link-left a vis:Link; vis:view ex:diagram; vis:archRelationship ex:serving; vis:source ex:catalog-left; vis:target ex:portal-box .
+ex:link-right a vis:Link; vis:view ex:diagram; vis:archRelationship ex:serving; vis:source ex:catalog-right; vis:target ex:portal-box .

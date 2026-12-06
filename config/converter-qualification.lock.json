@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "linked-archi.converter-qualification-lock/v1",
+  "converters": {
+    "structurizr": {
+      "filename": "structurizr2linkedarchi.jar",
+      "sha256": "664a5f7a69c7a29bcd1d36d9b2ef4ccb90d4b9c2e9b7694181a0a27010fb5c2e",
+      "version": "1.3.0-SNAPSHOT"
+    },
+    "backstage": {
+      "filename": "backstage2linkedarchi.jar",
+      "sha256": "14b728add88d26c9234380bfb21286f9d616369572792183b9e51577b79997e0",
+      "version": "1.3.0-SNAPSHOT"
+    },
+    "leanix": {
+      "filename": "leanix2linkedarchi.jar",
+      "sha256": "01626490ce11619736bfe397d98be84ab38138511ab12bc571d309c5207bab06",
+      "version": "1.3.0-SNAPSHOT"
+    }
+  },
+  "semanticAssets": {
+    "core/core-onto.ttl": "122279a78f418ec44671b06a5ccd27d3145bc65daa950207f962c5d030ec2dbf",
+    "core/core-shapes.ttl": "8bf96429cadc1e0a8e6153f566aefad6ec1ab4553f4b00adfc5c15a4897636f1",
+    "extensions/processes/archProcesses.ttl": "150c4ecedeb8e8b1de4360a561a6b6320a073d01aebb94a4e031b89b0ee69d8b",
+    "modelingLanguages/backstage/backstage-onto.ttl": "99e20d20e6ff04de5801a89016013e8ff40e5dddab8f844c6f664f413779c1a7",
+    "modelingLanguages/backstage/backstage-shapes.ttl": "337ec4086fac26ed2e823131f0dc7041f4e2855bf1f1cf13fecf52d19770217c",
+    "modelingLanguages/c4/c4-onto.ttl": "a1f4930fbe904a004ecd492ef58b91a3f7da02d95211fea508f11270977a5264",
+    "modelingLanguages/c4/c4-shapes.ttl": "93ff95afd3904802e4388d37efb290ea34e82632b468e9fac23132dae6c32a35",
+    "modelingLanguages/c4/structurizr-onto.ttl": "67eb934028088879b1005a4e65bcfcb6e97718fd70dae6b049422877f123165a",
+    "modelingLanguages/c4/structurizr-shapes.ttl": "1f3be72ee514d2026a26cc29ca4363b1e7ab1742cc6d165d769b197b1d1ef5ea",
+    "modelingLanguages/leanIX/leanIX-shapes.ttl": "192e1a8bb56fd651998304120e69a9f2ce7d2106da40b16f91c10481e77e6999",
+    "modelingLanguages/leanIX/leanIX-v3-onto.ttl": "b4b5d43ba509f5b503ee5798afed438089b305c608d3aac7968a4bfbc274e31e",
+    "modelingLanguages/leanIX/leanIX-v4-onto.ttl": "10073d2520d335a369eb8b82b428b4559dde9365aaf8804455877cd3de722ff6"
+  },
+  "sourceObservations": {
+    "converters": {
+      "structurizr": {
+        "revision": "1b5dc9ba35a1da8eb3352c0abb929b34b6d82e0d",
+        "selectedPathsModified": false
+      },
+      "backstage": {
+        "revision": "1b5dc9ba35a1da8eb3352c0abb929b34b6d82e0d",
+        "selectedPathsModified": false
+      },
+      "leanix": {
+        "revision": "1b5dc9ba35a1da8eb3352c0abb929b34b6d82e0d",
+        "selectedPathsModified": false
+      }
+    },
+    "semanticAssets": {
+      "revision": "8f7305e09aa5d2d9e923a391cdc566cace989b2e",
+      "selectedPathsModified": false
+    }
+  },
+  "buildProvenance": "Pinned prebuilt JARs, not a reproducible source build. Checkout observations do not attest build provenance."
+}

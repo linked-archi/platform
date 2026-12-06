@@ -1,0 +1,11 @@
+node_modules/
+apps/*/dist/
+packages/*/dist/
+coverage/
+.env*
+!.env.example
+test-results/
+
+# Generated static-viewer datasets (use synthetic fixtures for tests)
+apps/explorer-static/public/graph.json
+apps/explorer-static/public/details.json

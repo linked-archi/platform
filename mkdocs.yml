@@ -1,0 +1,74 @@
+site_name: Linked.Archi Platform
+site_description: Current implementation, local development and platform roadmap
+site_dir: .local/docs-site
+docs_dir: docs
+dev_addr: 127.0.0.1:8000
+strict: true
+watch:
+  - ui/README.md
+  - app/README.md
+  - integration/README.md
+  - contracts
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+theme:
+  name: material
+  font: false
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+  palette:
+    primary: custom
+    accent: custom
+plugins:
+  - search
+hooks:
+  - scripts/docs_hooks.py
+markdown_extensions:
+  - admonition
+  - attr_list
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+extra_css:
+  - stylesheets/brand.css
+nav:
+  - Overview: index.md
+  - Running today:
+      - Repository and runtime: repository.md
+      - Local development: local-development.md
+      - Vue workspace guide: ui/README.md
+      - Backend and API: app/README.md
+      - Graph snapshots and exploration: snapshots.md
+      - Visualization modules: ui-modules.md
+      - Publishing npm packages: npm-releases.md
+      - RDF4J: rdf4j.md
+      - Verification evidence: discovery.md
+      - Contracts and compatibility: contracts.md
+      - Branch interoperability: branch-interoperability.md
+      - Converter qualification: converter-qualification.md
+      - RDF dataset compatibility: rdf-compatibility.md
+      - Validation and derivation qualification: rule-qualification.md
+      - HTTP integration harness: integration/README.md
+  - Planned platform:
+      - Requirements: requirements.md
+      - Target architecture: architecture.md
+      - Implementation plan: plan.md
+      - Capability inventory: capability-inventory.md
+      - Catalog contracts: catalog-contract.md
+      - Deployment profiles: deployment.md
+  - Decisions:
+      - Decision register: decisions.md
+      - Historical upload architecture: architecture-upload-prototype.md
+      - Historical upload plan: plan-upload-prototype.md
+      - Superseded QLever evaluation: qlever.md
+  - Maintaining these docs: documentation.md

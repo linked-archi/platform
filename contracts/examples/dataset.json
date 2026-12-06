@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "linked-archi.platform.dataset/v1",
+  "datasetId": "example-dataset",
+  "revisionId": "revision-1",
+  "scope": {
+    "tenantId": "tenant-1",
+    "workspaceId": "workspace-1"
+  },
+  "mode": "managed",
+  "createdAt": "2026-10-18T08:00:00Z",
+  "graphs": [
+    {
+      "id": "asserted",
+      "originalContext": {
+        "kind": "default"
+      },
+      "storageGraphIri": "urn:example:tenant-1:revision-1:graph:asserted",
+      "role": "asserted",
+      "statements": 1
+    }
+  ],
+  "profiles": [],
+  "canonical": {
+    "path": "model.trig",
+    "mediaType": "application/trig",
+    "bytes": 58,
+    "sha256": "4d8b13e2cd31c35d9644faa6dba2150ddca662be484205ae175df35f98524de7"
+  }
+}

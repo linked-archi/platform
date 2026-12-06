@@ -1,0 +1,40 @@
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata: {name: commerce, title: Commerce}
+spec: {}
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata: {name: ordering, title: Ordering}
+spec: {domain: commerce}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata: {name: portal, title: Order portal}
+spec:
+  type: service
+  lifecycle: production
+  owner: group:default/portal
+  system: ordering
+  providesApis: [orders]
+  dependsOn: [resource:default/database]
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata: {name: orders, title: Orders API}
+spec: {type: openapi, lifecycle: production, definition: synthetic}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata: {name: database, title: Order database}
+spec: {type: database}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata: {name: portal, title: Portal team}
+spec: {type: team, members: [alex]}
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata: {name: alex, title: Example user}
+spec: {memberOf: [portal]}

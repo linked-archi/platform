@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "linked-archi.adapters-lock/v1",
+  "converters": {
+    "archimate-exchange": {
+      "filename": "archimate2linkedarchi.jar",
+      "sha256": "8b2811bd90517094e3ed7d0d79cb05ee784fa5189a30efe389fea74f5271ce09"
+    },
+    "bpmn": {
+      "filename": "bpmn2linkedarchi.jar",
+      "sha256": "897cc762899d9a62f3610ce8d7f4f5586729d558c6c5492038535b9ff9e654ba"
+    },
+    "plantuml": {
+      "filename": "plantuml2linkedarchi.jar",
+      "sha256": "96c605b3338c279f4556831c121bf25a1b88d3f09e7b8bc8d27f7cad7d1dfbd4"
+    }
+  },
+  "semanticAssets": {
+    "core/core-onto.ttl": "122279a78f418ec44671b06a5ccd27d3145bc65daa950207f962c5d030ec2dbf",
+    "core/core-shapes.ttl": "8bf96429cadc1e0a8e6153f566aefad6ec1ab4553f4b00adfc5c15a4897636f1",
+    "core/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "modelingLanguages/archimate/3.2/archimate3.2-onto.ttl": "f0615b642c0309423bb09f98af2eba48091918cf750d2a0aec1eed742e2e65b8",
+    "modelingLanguages/archimate/3.2/archimate3.2-element-shapes.ttl": "acda809b6176c0421f02d5d4f71dbd44b6d581119b61a8b0564c8988fc335404",
+    "modelingLanguages/archimate/3.2/archimate3.2-relationship-shapes.ttl": "bf649e7adf8f6584e8663de9aea01fba2e73c3ed0299eccae9cbda8dd8c5d081",
+    "modelingLanguages/archimate/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "modelingLanguages/bpmn/linkedarchi-bpmn-onto.ttl": "9bcd71304ec59cd51f047e64591737703efa46d13a925b74c8543be3efd1a663",
+    "modelingLanguages/bpmn/linkedarchi-bpmn-infra-onto.ttl": "b5a9d5a16b850b625f61be3efb0d5e18617aead39a8428955e374806d7eaa68b",
+    "modelingLanguages/bpmn/linkedarchi-bpmndi-onto.ttl": "414771362d45415a1745d922f440ebc2e7b08a7534f2a86c8833ce503b7a0404",
+    "modelingLanguages/bpmn/linkedarchi-di-onto.ttl": "72c8d45c7cb7df94f50f369db563ca1a452704686be412e9a68e73456c490669",
+    "modelingLanguages/bpmn/linkedarchi-dc-onto.ttl": "b3f953164e718a43e618bb1ef02bd78e41bb178e0db90c39d28a811e089d61e5",
+    "modelingLanguages/bpmn/linkedarchi-bpmn-shacl.ttl": "94458c5a617b8dcaf51257efbf01f13b34d556226cb295bdc08e3c1f01057c5f",
+    "modelingLanguages/bpmn/linkedarchi-bpmn-infra-shacl.ttl": "3769b81cf8266cdd6ca5d16f7f453f120b84aacbed4ab7e0f336b7fd742b1d73",
+    "modelingLanguages/uml/uml-onto.ttl": "ff2399ad1503f5c2f1874a59754f435ed3792319eff64983d83f8982ae481cc5",
+    "modelingLanguages/uml/uml-shapes.ttl": "324633b1c02b42c0fae81573936d1bef42e952c69d6969bc46c5c12597e39f86"
+  },
+  "sourceObservations": {
+    "converters": {
+      "archimate-exchange": {
+        "revision": "1b5dc9ba35a1da8eb3352c0abb929b34b6d82e0d",
+        "selectedPathsModified": false
+      },
+      "bpmn": {
+        "revision": "1b5dc9ba35a1da8eb3352c0abb929b34b6d82e0d",
+        "selectedPathsModified": false
+      },
+      "plantuml": {
+        "revision": "1b5dc9ba35a1da8eb3352c0abb929b34b6d82e0d",
+        "selectedPathsModified": false
+      }
+    },
+    "semanticAssets": {
+      "revision": "2f2a653fb943f96c5f1794197ddd2462321419d0",
+      "selectedPathsModified": false
+    }
+  },
+  "buildProvenance": "Artifact hashes are authoritative. Checkout observations do not prove that a JAR was built from that revision."
+}

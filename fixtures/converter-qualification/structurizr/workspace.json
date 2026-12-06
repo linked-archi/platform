@@ -1,0 +1,74 @@
+{
+  "id": 42,
+  "name": "Synthetic service landscape",
+  "model": {
+    "people": [
+      {
+        "id": "person",
+        "name": "Customer",
+        "relationships": [
+          {
+            "id": "uses",
+            "sourceId": "person",
+            "destinationId": "system",
+            "description": "Uses"
+          }
+        ]
+      }
+    ],
+    "softwareSystems": [
+      {
+        "id": "system",
+        "name": "Order system",
+        "containers": [
+          {
+            "id": "web",
+            "name": "Web application",
+            "technology": "HTTP",
+            "components": [
+              {
+                "id": "api",
+                "name": "Order API",
+                "technology": "Java"
+              }
+            ],
+            "relationships": [
+              {
+                "id": "calls",
+                "sourceId": "web",
+                "destinationId": "api",
+                "description": "Calls"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "systemContextViews": [
+      {
+        "key": "context",
+        "softwareSystemId": "system",
+        "description": "Customer context",
+        "elements": [
+          {
+            "id": "person",
+            "x": 100,
+            "y": 100
+          },
+          {
+            "id": "system",
+            "x": 400,
+            "y": 100
+          }
+        ],
+        "relationships": [
+          {
+            "id": "uses"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.linked.archi/platform/v1/adapter.schema.json",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": "linked-archi.platform.adapter/v1"
+    },
+    "id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "family": {
+      "enum": [
+        "converter",
+        "rdf"
+      ]
+    },
+    "mediaTypes": {
+      "$ref": "common.schema.json#/$defs/strings"
+    },
+    "platformStatus": {
+      "enum": [
+        "local-prototype",
+        "planned"
+      ]
+    },
+    "runtimeLockKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fixture": {
+      "type": "string",
+      "minLength": 1
+    },
+    "limitations": {
+      "$ref": "common.schema.json#/$defs/strings"
+    },
+    "qualification": {
+      "enum": [
+        "local-import-proof",
+        "converter-fixture-proof",
+        "rdf-fixture-proof",
+        "pending"
+      ]
+    },
+    "evidence": {
+      "$ref": "common.schema.json#/$defs/strings"
+    },
+    "qualificationLockKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "qualificationReport": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "id",
+    "family",
+    "mediaTypes",
+    "platformStatus",
+    "limitations",
+    "qualification",
+    "evidence"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "qualification": {
+            "const": "converter-fixture-proof"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "qualificationLockKey",
+          "qualificationReport",
+          "fixture"
+        ],
+        "properties": {
+          "family": {
+            "const": "converter"
+          },
+          "platformStatus": {
+            "const": "planned"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "qualification": {
+            "const": "rdf-fixture-proof"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "fixture"
+        ],
+        "properties": {
+          "family": {
+            "const": "rdf"
+          },
+          "platformStatus": {
+            "const": "planned"
+          },
+          "evidence": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

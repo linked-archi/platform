@@ -1,0 +1,19 @@
+{
+  "leanixExport": "v1",
+  "factSheets": [
+    {
+      "id": "app",
+      "type": "Application",
+      "displayName": "First app"
+    },
+    {
+      "id": "app",
+      "type": "Application",
+      "displayName": "Duplicate app"
+    },
+    {
+      "type": "Application",
+      "displayName": "Missing identity"
+    }
+  ]
+}

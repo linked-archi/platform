@@ -1,0 +1,12 @@
+@prefix ex: <https://example.org/compatibility/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+ex:root rdf:reifies <<( _:shared ex:related _:graph )>> .
+_:shared ex:label "مرحبا"@ar--rtl .
+ex:граф {
+  ex:other ex:shared _:shared .
+  ex:nested rdf:reifies <<( _:graph ex:claim <<( _:shared ex:related _:graph )>> )>> .
+}
+_:graph {
+  _:graph ex:self _:graph ; ex:shared _:shared .
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "linked-archi.platform.adapter/v1",
+  "id": "jsonld",
+  "family": "rdf",
+  "mediaTypes": [
+    "application/ld+json"
+  ],
+  "platformStatus": "planned",
+  "limitations": [
+    "Direct RDF platform upload and selectable export endpoints are not implemented.",
+    "Qualification covers the documented synthetic subset on RDF4J 6.1.0; it is not full standards conformance.",
+    "RDF 1.2 triple terms and directional literals are gated as unqualified.",
+    "Fixtures use local contexts only; remote context acquisition policy is not implemented."
+  ],
+  "qualification": "rdf-fixture-proof",
+  "evidence": [
+    "app/src/test/java/org/linkedarchi/platform/RdfSyntaxCompatibilityTest.java",
+    "app/src/test/java/org/linkedarchi/platform/RdfDatasetCompatibilityTest.java",
+    "integration/src/main/kotlin/org/linkedarchi/platform/VerifyRdf4jHttp.kt",
+    "docs/rdf-compatibility.md"
+  ],
+  "fixture": "app/src/test/resources/compatibility/graph.jsonld"
+}

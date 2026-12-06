@@ -1,0 +1,120 @@
+COMPOSE = docker compose --env-file config/runtime.env
+.DEFAULT_GOAL := up
+RDF4J_PORT ?= 18080
+PLATFORM_PORT ?= 18082
+export RDF4J_PORT PLATFORM_PORT
+
+.PHONY: up stop logs verify verify-upload check-docker prepare-app
+check-docker:
+	python3 scripts/check-docker.py
+
+prepare-app:
+	python3 scripts/prepare-app.py
+
+.PHONY: lock-adapters
+lock-adapters:
+	python3 scripts/prepare-app.py --update-lock
+
+up: check-docker prepare-app
+	$(COMPOSE) up --detach --build --wait --wait-timeout 300 rdf4j app
+	@echo 'Upload models: http://127.0.0.1:$(PLATFORM_PORT)/'
+	@echo 'RDF4J repository: http://127.0.0.1:$(RDF4J_PORT)/rdf4j-server/repositories/linked-archi'
+	@echo 'Readiness / statement count: http://127.0.0.1:$(RDF4J_PORT)/rdf4j-server/repositories/linked-archi/size'
+
+stop: check-docker
+	$(COMPOSE) stop app rdf4j
+
+logs: check-docker
+	$(COMPOSE) logs --follow app rdf4j
+
+verify:
+	bash scripts/verify-rdf4j.sh
+
+verify-upload: check-docker prepare-app
+	python3 scripts/verify-upload.py
+
+# Documentation uses its own Python environment; application environments stay separate.
+DOCS_VENV ?= .local/docs-venv
+DOCS_HOST ?= 127.0.0.1
+DOCS_PORT ?= 8000
+DOCS_ADDR ?= $(DOCS_HOST):$(DOCS_PORT)
+export DOCS_ADDR
+.PHONY: docs-setup docs docs-build
+$(DOCS_VENV)/.ready: requirements-docs.txt
+	python3 -m venv $(DOCS_VENV)
+	$(DOCS_VENV)/bin/python -m pip install -r requirements-docs.txt
+	touch $@
+
+docs-setup: $(DOCS_VENV)/.ready
+
+docs: docs-setup
+	$(DOCS_VENV)/bin/python scripts/serve-docs.py
+
+docs-build: docs-setup
+	$(DOCS_VENV)/bin/python -m mkdocs build --strict
+
+CONTRACTS_VENV ?= .local/contracts-venv
+.PHONY: contracts-setup verify-contracts
+$(CONTRACTS_VENV)/.ready: requirements-contracts.txt
+	python3 -m venv $(CONTRACTS_VENV)
+	$(CONTRACTS_VENV)/bin/python -m pip install -r requirements-contracts.txt
+	touch $@
+
+contracts-setup: $(CONTRACTS_VENV)/.ready
+
+verify-contracts: contracts-setup
+	$(CONTRACTS_VENV)/bin/python scripts/verify-contracts.py
+	$(CONTRACTS_VENV)/bin/python -m unittest discover -s scripts/tests -v
+
+.PHONY: verify-api-contracts
+verify-api-contracts: contracts-setup check-docker
+	$(CONTRACTS_VENV)/bin/python scripts/verify-api-contracts.py
+
+QUALIFICATION_VENV ?= .local/qualification-venv
+.PHONY: qualification-setup qualify-converters lock-converter-qualification record-converter-qualification
+$(QUALIFICATION_VENV)/.ready: requirements-qualification.txt
+	python3 -m venv $(QUALIFICATION_VENV)
+	$(QUALIFICATION_VENV)/bin/python -m pip install -r requirements-qualification.txt
+	touch $@
+
+qualification-setup: $(QUALIFICATION_VENV)/.ready
+
+.PHONY: verify-branch-interop
+verify-branch-interop: qualification-setup
+	@test -n "$(LA_GRAM_GIT_CLI)" || { echo "Set LA_GRAM_GIT_CLI to the built la-gram-git entry point."; exit 2; }
+	$(QUALIFICATION_VENV)/bin/python scripts/verify-branch-interop.py --la-gram-cli "$(LA_GRAM_GIT_CLI)"
+
+.PHONY: qualify-editing-backends
+qualify-editing-backends: qualification-setup check-docker
+	@test -n "$(LA_GRAM_GIT_CLI)" || { echo "Set LA_GRAM_GIT_CLI to the built la-gram-git entry point."; exit 2; }
+	./gradlew --no-daemon --console=plain :app:shadowJar
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-editing-backends.py --la-gram-cli "$(LA_GRAM_GIT_CLI)"
+
+qualify-converters: qualification-setup
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-converters.py
+
+lock-converter-qualification: qualification-setup
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-converters.py --update-lock
+
+record-converter-qualification: qualification-setup
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-converters.py --write-summary
+
+# Parser/mapping/API tests need no converter assets; the HTTP proof uses only its synthetic converter fixture.
+.PHONY: verify-rdf-compatibility
+verify-rdf-compatibility: verify-api-contracts
+	bash scripts/verify-rdf4j.sh
+
+.PHONY: qualify-rules lock-rule-qualification record-rule-qualification
+qualify-rules: check-docker
+	python3 scripts/qualify-rules.py
+
+lock-rule-qualification:
+	python3 scripts/qualify-rules.py --update-lock
+
+record-rule-qualification: check-docker
+	python3 scripts/qualify-rules.py --write-summary
+
+# Content refresh: the running app captures the new bundle only for new imports.
+.PHONY: refresh-semantic-assets
+refresh-semantic-assets:
+	python3 scripts/prepare-app.py --semantic-only

@@ -1,0 +1,9 @@
+' Synthetic example; no production architecture or data.
+'!la-model: synthetic-components
+'!la-view: component-overview
+@startuml
+title Synthetic component example
+component "Customer portal" as Portal
+component "Order service" as Orders
+Portal --> Orders : submits orders
+@enduml

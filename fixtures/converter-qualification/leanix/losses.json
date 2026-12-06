@@ -1,0 +1,19 @@
+{
+  "leanixExport": "v1",
+  "factSheets": [
+    {
+      "id": "custom",
+      "type": "HouseOnly",
+      "displayName": "Custom sheet",
+      "fields": {
+        "houseScore": 7
+      }
+    },
+    {
+      "id": "component",
+      "type": "ITComponent",
+      "subType": "houseSubtype",
+      "displayName": "Custom subtype"
+    }
+  ]
+}

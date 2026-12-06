@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "linked-archi.platform.adapter/v1",
+  "id": "leanix",
+  "family": "converter",
+  "mediaTypes": [
+    "application/json"
+  ],
+  "platformStatus": "planned",
+  "limitations": [
+    "Canonical leanixExport v1 input; raw GraphQL responses are not this format.",
+    "v4/v3 classes, inverse-relation deduplication, custom mappings and diagram membership are fixture-qualified.",
+    "v3 relationships retain generic endpoints without v4 classes; mapping-report exits zero while listing these as n/a.",
+    "Diagram state/geometry, other tenant schemas and broader export fields are not qualified.",
+    "Platform duplicate/missing-ID preflight, mapping policy and hosted upload integration are still required."
+  ],
+  "qualification": "converter-fixture-proof",
+  "evidence": [
+    "make qualify-converters",
+    "contracts/qualification/converters.json",
+    "docs/converter-qualification.md"
+  ],
+  "qualificationLockKey": "converters.leanix",
+  "qualificationReport": "contracts/qualification/converters.json",
+  "fixture": "fixtures/converter-qualification/leanix/v4.json"
+}

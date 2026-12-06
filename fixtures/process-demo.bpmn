@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             id="synthetic-order-process" targetNamespace="https://example.org/process/">
+  <process id="order-process" name="Synthetic order process" isExecutable="false">
+    <startEvent id="received" name="Order received"/>
+    <task id="review" name="Review order"/>
+    <endEvent id="completed" name="Order completed"/>
+    <sequenceFlow id="received-review" sourceRef="received" targetRef="review"/>
+    <sequenceFlow id="review-completed" sourceRef="review" targetRef="completed"/>
+  </process>
+</definitions>

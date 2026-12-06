@@ -1,0 +1,10 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: example
+  title: Example
+  annotations: {vendor.example/unknown-field: retained-source-only}
+spec:
+  type: service
+  lifecycle: production
+  dependsOn: [component:default/absent]

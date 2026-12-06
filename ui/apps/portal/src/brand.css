@@ -1,0 +1,18 @@
+/* Linked.Archi public website palette, verified 2026-10-14 at https://linked.archi/.
+   Branding belongs to the portal; reusable renderers consume optional CSS tokens. */
+:root {
+  --la-navy: #101f2e;
+  --la-ink: #1b2c3d;
+  --la-teal: #00baa3;
+  --la-coral: #d55342;
+  --la-gold: #efc945;
+  --la-link: #1f7e94;
+  --la-link-dark: #155060;
+  --la-muted: #52677b;
+  --la-bg: #f5f7fb;
+  --la-surface: #ffffff;
+  --la-soft: #eef1f7;
+  --la-line: #e2e8f0;
+  --la-teal-soft: #e6f7f3;
+  --la-shadow: 0 4px 18px rgb(16 31 46 / 5%);
+}

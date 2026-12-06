@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "linked-archi-graph-projector"
+version = "0.1.0"
+description = "Configurable RDF to portable architecture graph snapshots"
+requires-python = ">=3.11"
+dependencies = ["pyoxigraph>=0.5,<0.6"]
+classifiers = ["Private :: Do Not Upload"]
+
+[project.scripts]
+la-graph-project = "linked_archi_graph:main"
+
+[tool.setuptools.package-data]
+linked_archi_graph = ["profile.json"]

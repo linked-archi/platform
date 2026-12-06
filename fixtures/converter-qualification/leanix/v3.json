@@ -1,0 +1,20 @@
+{
+  "leanixExport": "v1",
+  "factSheets": [
+    {
+      "id": "group",
+      "type": "UserGroup",
+      "displayName": "Example group"
+    },
+    {
+      "id": "project",
+      "type": "Project",
+      "displayName": "Example project"
+    },
+    {
+      "id": "app",
+      "type": "Application",
+      "displayName": "Example app"
+    }
+  ]
+}

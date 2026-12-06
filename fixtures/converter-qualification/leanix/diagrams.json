@@ -1,0 +1,17 @@
+{
+  "leanixDiagramExport": "v1",
+  "diagrams": [
+    {
+      "id": "overview",
+      "name": "Order overview",
+      "factSheetIds": [
+        "app",
+        "cap"
+      ],
+      "state": {
+        "x": 1,
+        "y": 2
+      }
+    }
+  ]
+}

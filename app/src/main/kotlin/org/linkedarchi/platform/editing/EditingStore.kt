@@ -1,0 +1,122 @@
+package org.linkedarchi.platform.editing
+
+import java.nio.charset.StandardCharsets.UTF_8
+import java.security.MessageDigest
+import java.util.HexFormat
+import org.linkedarchi.platform.Json
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+
+internal class EditingFailure(val status: Int, val code: String, message: String) : RuntimeException(message)
+
+internal val editingId = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+internal val sha256Pattern = Regex("[a-f0-9]{64}")
+internal val gitObjectId = Regex("(?:[a-f0-9]{40}|[a-f0-9]{64})")
+internal val graphRoles = listOf("model", "semantic", "views", "provenance")
+
+internal fun sha256(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+internal fun sha256(text: String): String = sha256(text.toByteArray(UTF_8))
+
+internal data class ModelKey(val tenantId: String, val modelId: String) {
+    init { require(editingId.matches(tenantId) && editingId.matches(modelId)) }
+}
+
+internal data class AssetBundle(val id: String, val sha256: String) {
+    fun json() = mapOf("id" to id, "sha256" to sha256)
+}
+
+internal data class ModelDefinition(val modelIri: String, val assetBundle: AssetBundle, val graphs: Map<String, String>)
+
+internal data class Branch(val id: String, val name: String, val headVersion: String) {
+    fun json(model: ModelKey) = mapOf("id" to id, "name" to name, "modelId" to model.modelId, "headVersion" to headVersion)
+}
+
+internal data class Version(
+    val id: String, val parents: List<String>, val trig: String, val gitCommit: String? = null,
+    val reviewerId: String? = null,
+)
+
+internal data class Review(
+    val id: String, val branchId: String, val baseVersion: String, val targetVersion: String, val sourceVersion: String?,
+    val state: String, val authorId: String, val origin: String, val candidate: String?, val gitCommit: String? = null,
+    val conflicts: List<Map<String, String>> = emptyList(), val findings: List<Map<String, String>> = emptyList(),
+) {
+    fun json(model: ModelKey): Map<String, Any> = buildMap {
+        put("id", id)
+        put("modelId", model.modelId)
+        put("branchId", branchId)
+        put("baseVersion", baseVersion)
+        put("targetVersion", targetVersion)
+        sourceVersion?.let { put("sourceVersion", it) }
+        put("state", state)
+        put("authorId", authorId)
+        put("origin", origin)
+        candidate?.let { put("candidateSha256", sha256(it)) }
+        if (conflicts.isNotEmpty()) put("conflicts", conflicts)
+        if (findings.isNotEmpty()) put("findings", findings)
+    }
+}
+
+/** Successful publication makes the version and new branch head visible together. */
+internal interface EditingStore : AutoCloseable {
+    fun model(key: ModelKey): ModelDefinition?
+    fun provision(key: ModelKey, definition: ModelDefinition, main: Branch, seed: Version): Boolean
+    fun branches(key: ModelKey): List<Branch>
+    fun version(key: ModelKey, id: String): Version?
+    fun createBranch(key: ModelKey, branch: Branch): Boolean
+    fun review(key: ModelKey, id: String): Review?
+    fun saveReview(key: ModelKey, review: Review)
+    fun publish(key: ModelKey, branchId: String, expectedHead: String, version: Version): Boolean
+    override fun close() {}
+}
+
+internal object EditingRecords {
+    private val reader = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build()
+
+    fun parse(text: String): JsonNode = reader.readTree(text).also { require(it.isObject) }
+    fun encodeModel(model: ModelDefinition): String = Json.encode(mapOf(
+        "modelIri" to model.modelIri, "assetBundle" to model.assetBundle.json(), "graphs" to model.graphs,
+    ))
+    fun decodeModel(text: String): ModelDefinition = parse(text).let {
+        ModelDefinition(it.text("modelIri"), asset(it.path("assetBundle")), stringMap(it.path("graphs")))
+    }
+    fun encodeVersion(version: Version): String = Json.encode(mapOf(
+        "id" to version.id, "parents" to version.parents, "gitCommit" to version.gitCommit, "reviewerId" to version.reviewerId,
+    ))
+    fun decodeVersion(text: String, trig: String): Version = parse(text).let {
+        Version(it.text("id"), strings(it.path("parents")), trig, it.optionalText("gitCommit"), it.optionalText("reviewerId"))
+    }
+    fun encodeBranch(branch: Branch): String = Json.encode(mapOf(
+        "id" to branch.id, "name" to branch.name, "headVersion" to branch.headVersion,
+    ))
+    fun decodeBranch(text: String): Branch = parse(text).let {
+        Branch(it.text("id"), it.text("name"), it.text("headVersion"))
+    }
+    fun encodeReview(review: Review): String = Json.encode(mapOf(
+        "id" to review.id, "branchId" to review.branchId, "baseVersion" to review.baseVersion,
+        "targetVersion" to review.targetVersion, "sourceVersion" to review.sourceVersion, "state" to review.state,
+        "authorId" to review.authorId, "origin" to review.origin, "candidate" to review.candidate,
+        "gitCommit" to review.gitCommit, "conflicts" to review.conflicts, "findings" to review.findings,
+    ))
+    fun decodeReview(text: String): Review = parse(text).let {
+        Review(it.text("id"), it.text("branchId"), it.text("baseVersion"), it.text("targetVersion"),
+            it.optionalText("sourceVersion"), it.text("state"), it.text("authorId"), it.text("origin"),
+            it.optionalText("candidate"), it.optionalText("gitCommit"),
+            it.path("conflicts").values().map(::stringMap), it.path("findings").values().map(::stringMap))
+    }
+    fun asset(node: JsonNode): AssetBundle = AssetBundle(node.text("id"), node.text("sha256")).also {
+        require(editingId.matches(it.id) && sha256Pattern.matches(it.sha256))
+    }
+    fun strings(node: JsonNode): List<String> {
+        require(node.isArray)
+        return node.values().map { value -> value.stringValue() ?: throw IllegalArgumentException("Expected a string") }
+    }
+    fun stringMap(node: JsonNode): Map<String, String> {
+        require(node.isObject)
+        return node.properties().associate { it.key to (it.value.stringValue() ?: throw IllegalArgumentException("Expected a string")) }
+    }
+}
+
+internal fun JsonNode.text(key: String): String = path(key).stringValue() ?: throw IllegalArgumentException("Expected '$key' as a string")
+internal fun JsonNode.optionalText(key: String): String? = if (hasNonNull(key)) text(key) else null

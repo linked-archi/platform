@@ -1,0 +1,483 @@
+{
+  "schemaVersion": "linked-archi.converter-qualification-report/v1",
+  "synthetic": true,
+  "createdAt": "2026-10-18T10:21:13.748662+00:00",
+  "java": "openjdk version \"25.0.4.1\" 2026-08-18",
+  "dependencyLockSha256": "afdc6469aac6f10604d4261bd82e13196be3d67eb367994d6d5a52c12c86f11e",
+  "verifierSha256": "d148a5b8d3b025a64b9931a143c686e77d159199ffff2515a737f1c382dec4b4",
+  "fixtureSha256": {
+    "backstage/catalog.yaml": "4759c29f5dc7fbc53fd21f58fd2b7af2abe199b1dbc7429356666a92f1abb934",
+    "backstage/directory/component.yaml": "83209eafc40d774eb3750f65651edc9f9698dc2d334f3a007f93e38457620ae3",
+    "backstage/directory/group.yaml": "c47a0515379026ade285398b5f6ffd042d67335a64e1f23d256472c8f3e5c2c2",
+    "backstage/losses.yaml": "9a08e8bb89cdc4c0d8f6155b380e93c86b4ca7b1b49965f1b783875925999f03",
+    "backstage/malformed.yaml": "f2c4b04480d05158b9ef70d17c82357f5e657de4d3e833e00533beacaea5ef43",
+    "backstage/mapping.yaml": "3a9db12a4604cfdacef660dc0ab05a50647bde0706d25ee9281a04cfad6642fa",
+    "backstage/wrong-shape.yaml": "2d9e4ff51f8f1ea27c1f82dee6d846f78e73186b6fe80173f18dc47fbb0f8d93",
+    "leanix/diagrams.json": "01833247f73509656fa25dda7122771637f4751147ffae950561cbc13e4057de",
+    "leanix/losses.json": "7dd4213a028607b1cdb877146485b206f2f893cfa6c728e2b2758b37f84957f7",
+    "leanix/malformed.json": "c866d0e722063af912d95ad524ae0a4f73e9fe1814991903594f23cf89c585a0",
+    "leanix/mapping.yaml": "76f2f8a7129a632a95f8dda8c933fe7f5c37b6eb387df797066ce1dd70b0dffa",
+    "leanix/newer-version.json": "91d871c4e1fa7c406d9981b446fbec3114de2ff3cf743fb5f3eaf840c3a5df04",
+    "leanix/skipped.json": "e502b45069d6ecf07c6e75bf24e856089f62b3c57c23d9c60ac4a72b23af1179",
+    "leanix/v3.json": "fd42e3b6000c26efe078bdd68a2f23c729c851e18773f9107ec8d38461e985ad",
+    "leanix/v4.json": "8f5f4dfade92adaa4f5684f454372ac9719680293d23839be1e6eedcbae01920",
+    "leanix/wrong-shape.json": "edd5da8ec4dbde2ce7f6b806c71715fcdb486fbb920a1adda52311e8c61e2960",
+    "structurizr/losses.json": "19407a53b236f6bd86feac0a6b45450a679a25f8ea28874b3ff3c8deb514b28a",
+    "structurizr/malformed.json": "fc2014710b59149b255cee8cf1fdb1eded1a12b2e7e12630557cfea539affaad",
+    "structurizr/mapping.yaml": "fa13eb4a918545b9e61909b6309e8a573e5f64defa13644619960143c4dc830b",
+    "structurizr/workspace.json": "ff3ced4b9102b8196cd083da59cbee8439cf86c185f72643704f3234fdec1e3a",
+    "structurizr/wrong-shape.json": "01c5f49354abe63c28508d09eb067229a36f7c0e59c11b7a2b63eec2563d2ebc",
+    "suite.json": "cb3424ca934bc43595640b38053ad8c61ba740967348cb2987aa2597ecef63f7"
+  },
+  "cases": [
+    {
+      "id": "structurizr-workspace",
+      "family": "structurizr",
+      "exit": 0,
+      "diagnostics": [],
+      "counts": {
+        "elements": 4,
+        "relationships": 2,
+        "views": 1
+      },
+      "graphs": [
+        "https://example.org/qualification/c4/synthetic/graph/model",
+        "https://example.org/qualification/c4/synthetic/graph/provenance",
+        "https://example.org/qualification/c4/synthetic/graph/semantic",
+        "https://example.org/qualification/c4/synthetic/graph/views"
+      ],
+      "statements": 139,
+      "reifiedTriples": 2,
+      "renameIdentity": "passed",
+      "validation": {
+        "verdict": "conforms",
+        "matchedTargetClasses": 7,
+        "declaredTargetClasses": 17,
+        "reportPresent": false
+      },
+      "integrationGate": "The pinned Structurizr converter emits view membership and links but not the fixture x/y coordinates. Use a generated layout unless a geometry adapter is added.",
+      "passed": true
+    },
+    {
+      "id": "structurizr-losses",
+      "family": "structurizr",
+      "exit": 0,
+      "diagnostics": [
+        "[INFO] deployment node node: 1 softwareSystemInstance(s) were not emitted. The published structurizr:Deployment relationship constrains its source to c4:Container and structsh:DeploymentShape enforces it, so a software system instance has no valid form in the current vocabulary. Container instances on the same node are unaffected.",
+        "[INFO] losses.json: custom element kind(s) 'HouseOnly' reached the graph as arch:Element with no C4 class. A custom element sits outside the C4 model by definition, so no published class covers it and none is invented — the token is kept on dct:type. Nothing validates its name as a result. Map it with --type-mapping under 'elements:' keyed 'HouseOnly', or 'custom' for all of them."
+      ],
+      "counts": {
+        "elements": 2,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/c4/synthetic/graph/model",
+        "https://example.org/qualification/c4/synthetic/graph/provenance",
+        "https://example.org/qualification/c4/synthetic/graph/semantic"
+      ],
+      "statements": 55,
+      "integrationGate": "Retain INFO-level mapping-loss diagnostics and require explicit custom-type mapping for shape coverage.",
+      "passed": true
+    },
+    {
+      "id": "structurizr-malformed",
+      "family": "structurizr",
+      "exit": 1,
+      "diagnostics": [],
+      "passed": true
+    },
+    {
+      "id": "structurizr-wrong-shape",
+      "family": "structurizr",
+      "exit": 0,
+      "diagnostics": [],
+      "counts": {
+        "elements": 0,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/c4/synthetic/graph/model",
+        "https://example.org/qualification/c4/synthetic/graph/provenance"
+      ],
+      "statements": 33,
+      "integrationGate": "Reject documents without the expected workspace model before invoking the converter; empty RDF is not proof of a valid workspace.",
+      "passed": true
+    },
+    {
+      "id": "backstage-catalog",
+      "family": "backstage",
+      "exit": 0,
+      "diagnostics": [],
+      "counts": {
+        "elements": 7,
+        "relationships": 6,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/backstage/synthetic/graph/model",
+        "https://example.org/qualification/backstage/synthetic/graph/provenance",
+        "https://example.org/qualification/backstage/synthetic/graph/semantic"
+      ],
+      "statements": 273,
+      "reifiedTriples": 6,
+      "renameIdentity": "passed",
+      "validation": {
+        "verdict": "conforms",
+        "matchedTargetClasses": 16,
+        "declaredTargetClasses": 25,
+        "reportPresent": true
+      },
+      "passed": true
+    },
+    {
+      "id": "backstage-directory",
+      "family": "backstage",
+      "exit": 0,
+      "diagnostics": [],
+      "counts": {
+        "elements": 2,
+        "relationships": 1,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/backstage/synthetic/graph/model",
+        "https://example.org/qualification/backstage/synthetic/graph/provenance",
+        "https://example.org/qualification/backstage/synthetic/graph/semantic/component-yaml",
+        "https://example.org/qualification/backstage/synthetic/graph/semantic/group-yaml"
+      ],
+      "statements": 99,
+      "reifiedTriples": 1,
+      "renameIdentity": "passed",
+      "validation": {
+        "verdict": "conforms",
+        "matchedTargetClasses": 5,
+        "declaredTargetClasses": 25,
+        "reportPresent": true
+      },
+      "passed": true
+    },
+    {
+      "id": "backstage-losses",
+      "family": "backstage",
+      "exit": 0,
+      "diagnostics": [
+        "[WARN] losses.yaml: 'dependsOn' on Component:default/example names component:default/absent, which model 'synthetic' does not declare. The relationship points at element/component/default/absent, a node nothing in this model describes. If that entity lives in another catalog file, convert the files into one model.",
+        "[WARN] losses.yaml: 1 annotation(s) are prefixed with a vendor nothing declares a namespace for, so they reached no predicate: vendor.example/unknown-field. Declare the prefix under 'namespaces:' in --type-mapping — e.g. 'gitlab.com: https://vocab.example.org/gitlab#'. The prefix is not dropped and the tail minted onto --ns-vocab instead, because that would put every vendor's 'project-slug' on one predicate."
+      ],
+      "counts": {
+        "elements": 1,
+        "relationships": 1,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/backstage/synthetic/graph/model",
+        "https://example.org/qualification/backstage/synthetic/graph/provenance",
+        "https://example.org/qualification/backstage/synthetic/graph/semantic"
+      ],
+      "statements": 70,
+      "validation": {
+        "verdict": "nonconforms",
+        "matchedTargetClasses": 4,
+        "declaredTargetClasses": 25,
+        "reportPresent": true
+      },
+      "integrationGate": "Keep unresolved-reference and unmapped-annotation findings; do not claim all endpoints or source fields are represented.",
+      "passed": true
+    },
+    {
+      "id": "backstage-malformed",
+      "family": "backstage",
+      "exit": 1,
+      "diagnostics": [],
+      "passed": true
+    },
+    {
+      "id": "backstage-wrong-shape",
+      "family": "backstage",
+      "exit": 0,
+      "diagnostics": [],
+      "counts": {
+        "elements": 0,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/backstage/synthetic/graph/model",
+        "https://example.org/qualification/backstage/synthetic/graph/provenance"
+      ],
+      "statements": 30,
+      "integrationGate": "Require supported entity kind and metadata identity for every input document; do not accept arbitrary YAML as a catalog.",
+      "passed": true
+    },
+    {
+      "id": "leanix-v4",
+      "family": "leanix",
+      "exit": 0,
+      "diagnostics": [],
+      "counts": {
+        "elements": 3,
+        "relationships": 2,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/leanix/synthetic/graph/model",
+        "https://example.org/qualification/leanix/synthetic/graph/provenance",
+        "https://example.org/qualification/leanix/synthetic/graph/semantic"
+      ],
+      "statements": 106,
+      "reifiedTriples": 2,
+      "renameIdentity": "passed",
+      "mappingExit": 0,
+      "mappingNotes": [],
+      "validation": {
+        "verdict": "conforms",
+        "matchedTargetClasses": 5,
+        "declaredTargetClasses": 23,
+        "reportPresent": true
+      },
+      "passed": true
+    },
+    {
+      "id": "leanix-v3",
+      "family": "leanix",
+      "exit": 0,
+      "diagnostics": [],
+      "counts": {
+        "elements": 3,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/leanix/synthetic/graph/model",
+        "https://example.org/qualification/leanix/synthetic/graph/provenance",
+        "https://example.org/qualification/leanix/synthetic/graph/semantic"
+      ],
+      "statements": 69,
+      "reifiedTriples": 0,
+      "renameIdentity": "passed",
+      "mappingExit": 0,
+      "mappingNotes": [],
+      "validation": {
+        "verdict": "conforms",
+        "matchedTargetClasses": 2,
+        "declaredTargetClasses": 23,
+        "reportPresent": true
+      },
+      "passed": true
+    },
+    {
+      "id": "leanix-diagrams",
+      "family": "leanix",
+      "exit": 0,
+      "diagnostics": [],
+      "counts": {
+        "elements": 3,
+        "relationships": 2,
+        "views": 1
+      },
+      "graphs": [
+        "https://example.org/qualification/leanix/synthetic/graph/model",
+        "https://example.org/qualification/leanix/synthetic/graph/provenance",
+        "https://example.org/qualification/leanix/synthetic/graph/semantic",
+        "https://example.org/qualification/leanix/synthetic/graph/views"
+      ],
+      "statements": 125,
+      "validation": {
+        "verdict": "conforms",
+        "matchedTargetClasses": 5,
+        "declaredTargetClasses": 23,
+        "reportPresent": true
+      },
+      "integrationGate": "Diagram membership is qualified; the proprietary state/layout blob is not interpreted.",
+      "passed": true
+    },
+    {
+      "id": "leanix-losses",
+      "family": "leanix",
+      "exit": 0,
+      "diagnostics": [
+        "[WARN] losses.json: 'HouseOnly' is not a fact sheet type the published LeanIX v4 ontology declares, so its fact sheets are typed lmm:FactSheet only, with the name kept on dct:type. If it is a renamed or custom type, map it with --type-mapping under 'elements:' keyed 'HouseOnly'.",
+        "[WARN] losses.json: 'ITComponent' fact sheets with subtype 'houseSubtype' reach no class: the published LeanIX v4 ontology declares no lmm:HouseSubtype, and nothing mapped it. The token is kept, but it is a string rather than a type. Map it with --type-mapping under 'elements:' keyed 'ITComponent/houseSubtype' — or keyed 'houseSubtype' to map it wherever it appears — or pass --ns-vocab <your namespace> to have a class minted for it there.",
+        "[WARN] losses.json: 1 workspace-defined field value(s) were not emitted. These are the one attribute group the published ontology declares no term for — they are defined per tenant, so there is no set to publish. Pass --ns-vocab <your namespace> to emit them under a namespace you own.",
+        "[WARN] losses.json: 1 fact sheet(s) have a subtype that reached neither a class nor a literal, so the graph says only what their parent type is. Either map the subtype with --type-mapping under 'elements:', or pass --ns-vocab <your namespace> — which both mints a class for it and keeps the token."
+      ],
+      "counts": {
+        "elements": 2,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/leanix/synthetic/graph/model",
+        "https://example.org/qualification/leanix/synthetic/graph/provenance",
+        "https://example.org/qualification/leanix/synthetic/graph/semantic"
+      ],
+      "statements": 55,
+      "mappingExit": 1,
+      "mappingNotes": [],
+      "integrationGate": "Require explicit metamodel/type/subtype mapping and surface dropped workspace fields.",
+      "passed": true
+    },
+    {
+      "id": "leanix-skipped",
+      "family": "leanix",
+      "exit": 0,
+      "diagnostics": [
+        "[WARN] skipped.json: fact sheet app appears more than once; the later copy was ignored.",
+        "[WARN] skipped.json: a fact sheet has no id and was skipped — nothing could identify it."
+      ],
+      "counts": {
+        "elements": 1,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/leanix/synthetic/graph/model",
+        "https://example.org/qualification/leanix/synthetic/graph/provenance",
+        "https://example.org/qualification/leanix/synthetic/graph/semantic"
+      ],
+      "statements": 43,
+      "integrationGate": "Reject duplicate or missing fact-sheet identities in platform preflight.",
+      "passed": true
+    },
+    {
+      "id": "leanix-malformed",
+      "family": "leanix",
+      "exit": 2,
+      "diagnostics": [],
+      "passed": true
+    },
+    {
+      "id": "leanix-newer-version",
+      "family": "leanix",
+      "exit": 2,
+      "diagnostics": [],
+      "passed": true
+    },
+    {
+      "id": "leanix-wrong-shape",
+      "family": "leanix",
+      "exit": 0,
+      "diagnostics": [],
+      "counts": {
+        "elements": 0,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/leanix/synthetic/graph/model",
+        "https://example.org/qualification/leanix/synthetic/graph/provenance"
+      ],
+      "statements": 30,
+      "integrationGate": "Require canonical leanixExport and factSheets structure; raw GraphQL responses are not this input format.",
+      "passed": true
+    },
+    {
+      "id": "structurizr-custom-mapping",
+      "family": "structurizr",
+      "exit": 0,
+      "diagnostics": [
+        "[INFO] deployment node node: 1 softwareSystemInstance(s) were not emitted. The published structurizr:Deployment relationship constrains its source to c4:Container and structsh:DeploymentShape enforces it, so a software system instance has no valid form in the current vocabulary. Container instances on the same node are unaffected."
+      ],
+      "counts": {
+        "elements": 2,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/c4/synthetic/graph/model",
+        "https://example.org/qualification/c4/synthetic/graph/provenance",
+        "https://example.org/qualification/c4/synthetic/graph/semantic"
+      ],
+      "statements": 56,
+      "integrationGate": "Retain INFO-level mapping-loss diagnostics and require explicit custom-type mapping for shape coverage.",
+      "passed": true
+    },
+    {
+      "id": "backstage-annotation-mapping",
+      "family": "backstage",
+      "exit": 0,
+      "diagnostics": [
+        "[WARN] losses.yaml: 'dependsOn' on Component:default/example names component:default/absent, which model 'synthetic' does not declare. The relationship points at element/component/default/absent, a node nothing in this model describes. If that entity lives in another catalog file, convert the files into one model."
+      ],
+      "counts": {
+        "elements": 1,
+        "relationships": 1,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/backstage/synthetic/graph/model",
+        "https://example.org/qualification/backstage/synthetic/graph/provenance",
+        "https://example.org/qualification/backstage/synthetic/graph/semantic"
+      ],
+      "statements": 71,
+      "validation": {
+        "verdict": "nonconforms",
+        "matchedTargetClasses": 4,
+        "declaredTargetClasses": 25,
+        "reportPresent": true
+      },
+      "integrationGate": "Keep unresolved-reference and unmapped-annotation findings; do not claim all endpoints or source fields are represented.",
+      "passed": true
+    },
+    {
+      "id": "leanix-custom-mapping",
+      "family": "leanix",
+      "exit": 0,
+      "diagnostics": [],
+      "counts": {
+        "elements": 2,
+        "relationships": 0,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/leanix/synthetic/graph/model",
+        "https://example.org/qualification/leanix/synthetic/graph/provenance",
+        "https://example.org/qualification/leanix/synthetic/graph/semantic"
+      ],
+      "statements": 59,
+      "mappingExit": 0,
+      "mappingNotes": [],
+      "integrationGate": "Require explicit metamodel/type/subtype mapping and surface dropped workspace fields.",
+      "passed": true
+    },
+    {
+      "id": "leanix-v3-relationships",
+      "family": "leanix",
+      "exit": 0,
+      "diagnostics": [
+        "[WARN] v4.json: Meta Model v3 publishes no relationships, so every relationship in this run carries arch:QualifiedRelationship, the workspace's own field name on dct:type, and no LeanIX class. That is the whole of what v3 declares. Use --type-mapping under 'relationships:' to point them at a vocabulary you have chosen."
+      ],
+      "counts": {
+        "elements": 3,
+        "relationships": 2,
+        "views": 0
+      },
+      "graphs": [
+        "https://example.org/qualification/leanix/synthetic/graph/model",
+        "https://example.org/qualification/leanix/synthetic/graph/provenance",
+        "https://example.org/qualification/leanix/synthetic/graph/semantic"
+      ],
+      "statements": 100,
+      "reifiedTriples": 0,
+      "mappingExit": 0,
+      "mappingNotes": [
+        "n/a      relApplicationToBusinessCapability      1  Meta Model v3 publishes no relationships",
+        "n/a      relApplicationToITComponent             1  Meta Model v3 publishes no relationships",
+        "n/a      relBusinessCapabilityToApplication      1  Meta Model v3 publishes no relationships",
+        "n/a      relITComponentToApplication             1  Meta Model v3 publishes no relationships"
+      ],
+      "validation": {
+        "verdict": "conforms",
+        "matchedTargetClasses": 3,
+        "declaredTargetClasses": 23,
+        "reportPresent": true
+      },
+      "integrationGate": "The v3 mapping report exits zero with n/a relationships: do not infer relationship-class coverage from its exit code. Generic endpoints are retained without v4 types.",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "platformIntegration": "not-implemented"
+}
