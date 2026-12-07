@@ -10,12 +10,12 @@ internal class GitInbox(root: Path, private val modelFile: String) {
     private val root = root.toRealPath()
 
     init {
-        require(modelFile.split('/').all { it.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]*")) } && modelFile.endsWith(".trig"))
+        requireGitModelFile(modelFile)
     }
 
     fun readSeed(key: ModelKey, oid: String): String = read(key, "main", oid)
 
-    fun read(key: ModelKey, branch: String, oid: String, expectedParent: String? = null): String {
+    fun read(key: ModelKey, branch: String, oid: String, matchesParent: ((String) -> Boolean)? = null): String {
         if (!gitObjectId.matches(oid)) invalid("An exact Git commit ID is required.")
         val directory = root.resolve(key.tenantId).resolve(key.modelId)
         if (!Files.isDirectory(directory) || directory.toRealPath() != directory ||
@@ -28,9 +28,10 @@ internal class GitInbox(root: Path, private val modelFile: String) {
         if (head.code != 0 || !gitObjectId.matches(head.text.trim())) invalid("The bound Git ref is unavailable.")
         if (git("merge-base", "--is-ancestor", oid, head.text.trim()).code != 0)
             invalid("The commit is outside the bound Git ref.")
-        if (expectedParent != null) {
+        if (matchesParent != null) {
             val parents = git("rev-list", "--parents", "--max-count=1", oid, "--")
-            if (parents.code != 0 || parents.text.trim().split(' ') != listOf(oid, expectedParent))
+            val lineage = parents.text.trim().split(' ')
+            if (parents.code != 0 || lineage.size != 2 || lineage.first() != oid || !matchesParent(lineage[1]))
                 invalid("The Git commit must follow the base version's Git commit.")
         }
         val blob = "$oid:$modelFile"

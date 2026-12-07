@@ -1,0 +1,194 @@
+package org.linkedarchi.platform.hosted
+
+import com.nimbusds.jose.JOSEObjectType
+import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.JWSHeader
+import com.nimbusds.jose.crypto.RSASSASigner
+import com.nimbusds.jose.jwk.JWKSet
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
+import com.nimbusds.jwt.JWTClaimsSet
+import com.nimbusds.jwt.SignedJWT
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets.UTF_8
+import java.security.MessageDigest
+import java.time.Instant
+import java.util.Base64
+import java.util.Date
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+import tools.jackson.databind.json.JsonMapper
+
+/** Loopback OIDC server for exercising the hosted application's actual browser login. */
+internal class SyntheticOidcIssuer : AutoCloseable {
+    val clientId = "linked-archi-test"
+    val clientSecret = "synthetic-client-secret"
+
+    private val key = RSAKeyGenerator(2048).keyID(UUID.randomUUID().toString()).generate()
+    private val json = JsonMapper.builder().build()
+    private val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 8)
+    private val executor = Executors.newVirtualThreadPerTaskExecutor()
+    val issuerUri = "http://127.0.0.1:${server.address.port}"
+
+    private data class Login(val subject: String, val issuer: String, val audience: String)
+
+    private data class Authorization(
+        val login: Login, val redirect: String, val nonce: String, val scope: String,
+        val challenge: String?, val expires: Instant,
+    )
+
+    private val allowedRedirect = AtomicReference<String>()
+    private val nextLogin = AtomicReference<Login>()
+    private val codes = ConcurrentHashMap<String, Authorization>()
+
+    init {
+        server.executor = executor
+        server.createContext("/", ::handle)
+        server.start()
+    }
+
+    fun allowRedirect(port: Int) {
+        require(port in 1..65535)
+        allowedRedirect.set("http://127.0.0.1:$port/login/oauth2/code/platform")
+    }
+
+    fun selectUser(subject: String, issuer: String = issuerUri, audience: String = clientId) {
+        require(subject in setOf("viewer", "editor", "curator", "admin", "outsider"))
+        nextLogin.set(Login(subject, issuer, audience))
+    }
+
+    private fun handle(exchange: HttpExchange) = exchange.use {
+        try {
+            when (exchange.requestMethod to exchange.requestURI.rawPath) {
+                "GET" to "/.well-known/openid-configuration" -> discovery(exchange)
+                "GET" to "/jwks" -> send(exchange, 200, JWKSet(key.toPublicJWK()).toJSONObject())
+                "GET" to "/authorize" -> authorize(exchange)
+                "POST" to "/token" -> token(exchange)
+                else -> send(exchange, 404, mapOf("error" to "not_found"))
+            }
+        } catch (_: IllegalArgumentException) {
+            send(exchange, 400, mapOf("error" to "invalid_request"))
+        }
+    }
+
+    private fun discovery(exchange: HttpExchange) = send(exchange, 200, mapOf(
+        "issuer" to issuerUri,
+        "authorization_endpoint" to "$issuerUri/authorize",
+        "token_endpoint" to "$issuerUri/token",
+        "jwks_uri" to "$issuerUri/jwks",
+        "response_types_supported" to listOf("code"),
+        "subject_types_supported" to listOf("public"),
+        "id_token_signing_alg_values_supported" to listOf("RS256"),
+        "token_endpoint_auth_methods_supported" to listOf("client_secret_basic", "client_secret_post"),
+        "code_challenge_methods_supported" to listOf("S256"),
+        "scopes_supported" to listOf("openid", "profile"),
+    ))
+
+    private fun authorize(exchange: HttpExchange) {
+        val query = parameters(exchange.requestURI.rawQuery.orEmpty())
+        val redirect = requireNotNull(allowedRedirect.get())
+        require(query["redirect_uri"] == redirect && query["client_id"] == clientId && query["response_type"] == "code")
+        val scope = required(query, "scope")
+        require("openid" in scope.split(' '))
+        val nonce = required(query, "nonce")
+        val state = required(query, "state")
+        val challenge = query["code_challenge"]
+        if (challenge != null) require(query["code_challenge_method"] == "S256" && pkceChallenge.matches(challenge))
+        else require(query["code_challenge_method"] == null)
+        val login = requireNotNull(nextLogin.getAndSet(null))
+        val now = Instant.now()
+        codes.entries.removeIf { it.value.expires.isBefore(now) }
+        val code = UUID.randomUUID().toString()
+        codes[code] = Authorization(login, redirect, nonce, scope, challenge, now.plusSeconds(60))
+        exchange.responseHeaders.set("Cache-Control", "no-store")
+        exchange.responseHeaders.set("Location", "$redirect?code=$code&state=${URLEncoder.encode(state, UTF_8)}")
+        exchange.sendResponseHeaders(302, -1)
+    }
+
+    private fun token(exchange: HttpExchange) {
+        require(exchange.requestHeaders.getFirst("Content-Type")?.substringBefore(';') == "application/x-www-form-urlencoded")
+        val body = exchange.requestBody.readNBytes(16_385)
+        require(body.size <= 16_384)
+        val form = parameters(body.toString(UTF_8))
+        val authentication = exchange.requestHeaders.getFirst("Authorization")
+        val authenticated = if (authentication == null) {
+            form["client_id"] == clientId && form["client_secret"] == clientSecret
+        } else {
+            val encoded = Base64.getEncoder().encodeToString("$clientId:$clientSecret".toByteArray(UTF_8))
+            authentication == "Basic $encoded"
+        }
+        if (!authenticated) {
+            send(exchange, 401, mapOf("error" to "invalid_client"))
+            return
+        }
+        require(form["grant_type"] == "authorization_code")
+        val authorization = codes.remove(required(form, "code"))
+        if (authorization == null || !Instant.now().isBefore(authorization.expires) ||
+            form["redirect_uri"] != authorization.redirect || !validProof(form["code_verifier"], authorization.challenge)) {
+            send(exchange, 400, mapOf("error" to "invalid_grant"))
+            return
+        }
+        send(exchange, 200, mapOf(
+            "access_token" to UUID.randomUUID().toString(),
+            "token_type" to "Bearer",
+            "expires_in" to 300,
+            "scope" to authorization.scope,
+            "id_token" to idToken(authorization),
+        ))
+    }
+
+    private fun idToken(authorization: Authorization): String {
+        val login = authorization.login
+        val now = Instant.now()
+        val jwt = SignedJWT(
+            JWSHeader.Builder(JWSAlgorithm.RS256).type(JOSEObjectType.JWT).keyID(key.keyID).build(),
+            JWTClaimsSet.Builder().issuer(login.issuer).subject(login.subject).audience(login.audience)
+                .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(300)))
+                .claim("nonce", authorization.nonce).build(),
+        )
+        jwt.sign(RSASSASigner(key))
+        return jwt.serialize()
+    }
+
+    private fun send(exchange: HttpExchange, status: Int, response: Map<String, Any>) {
+        val content = json.writeValueAsBytes(response)
+        exchange.responseHeaders.set("Cache-Control", "no-store")
+        exchange.responseHeaders.set("Content-Type", "application/json")
+        exchange.sendResponseHeaders(status, content.size.toLong())
+        exchange.responseBody.use { it.write(content) }
+    }
+
+    override fun close() {
+        server.stop(0)
+        executor.close()
+    }
+
+    private companion object {
+        val pkceChallenge = Regex("[A-Za-z0-9_-]{43}")
+        val pkceVerifier = Regex("[A-Za-z0-9._~-]{43,128}")
+
+        fun validProof(verifier: String?, challenge: String?): Boolean {
+            if (challenge == null) return true
+            if (verifier == null || !pkceVerifier.matches(verifier)) return false
+            val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(UTF_8))
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest) == challenge
+        }
+
+        fun required(parameters: Map<String, String>, key: String): String =
+            requireNotNull(parameters[key]?.takeIf(String::isNotEmpty))
+
+        fun parameters(raw: String): Map<String, String> = buildMap {
+            if (raw.isEmpty()) return@buildMap
+            for (entry in raw.split('&')) {
+                val (key, value) = entry.split('=', limit = 2).also { require(it.size == 2) }
+                require(put(URLDecoder.decode(key, UTF_8), URLDecoder.decode(value, UTF_8)) == null)
+            }
+        }
+    }
+}

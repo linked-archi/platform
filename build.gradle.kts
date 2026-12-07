@@ -14,12 +14,14 @@ subprojects {
         group = "org.linkedarchi.platform"
         version = "0.1.0-SNAPSHOT"
         extensions.configure<KotlinJvmProjectExtension> { jvmToolchain(25) }
-        dependencies {
-            "implementation"(platform("org.eclipse.rdf4j:rdf4j-bom:${property("rdf4jVersion")}"))
-            "runtimeOnly"("org.slf4j:slf4j-simple:2.0.17")
-            "testImplementation"(platform("org.junit:junit-bom:5.11.4"))
-            "testImplementation"("org.junit.jupiter:junit-jupiter")
-            "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
+        if (path != ":hosted") {
+            dependencies {
+                "implementation"(platform("org.eclipse.rdf4j:rdf4j-bom:${property("rdf4jVersion")}"))
+                "runtimeOnly"("org.slf4j:slf4j-simple:2.0.17")
+                "testImplementation"(platform("org.junit:junit-bom:5.11.4"))
+                "testImplementation"("org.junit.jupiter:junit-jupiter")
+                "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
+            }
         }
         tasks.withType<Test>().configureEach {
             useJUnitPlatform()
@@ -36,4 +38,4 @@ subprojects {
     }
 }
 tasks.named("check") { dependsOn(":app:check", ":integration:check", ":qualification:rules:check") }
-tasks.named("assemble") { dependsOn(":app:assemble", ":integration:assemble", ":qualification:rules:assemble") }
+tasks.named("assemble") { dependsOn(":app:assemble", ":hosted:assemble", ":integration:assemble", ":qualification:rules:assemble") }

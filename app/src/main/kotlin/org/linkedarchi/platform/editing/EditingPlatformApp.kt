@@ -138,6 +138,13 @@ internal class EditingPlatformApp(
                 val review = service.ingestGit(key, editor, branch.id, body.id("expectedHeadVersion"), body.text("gitCommit"), inbox)
                 sendJson(exchange, 201, review.json(key))
             }
+            path.size == 5 && path[0] == "models" && path[2] == "branches" && path[4] == "git-publication" &&
+                exchange.requestMethod == "POST" -> {
+                val body = body(exchange, setOf("expectedHeadVersion"))
+                val key = ModelKey(editor.tenantId, path[1])
+                val publication = serviceFor(key).publishGit(key, editor, path[3], body.id("expectedHeadVersion"))
+                sendJson(exchange, 200, publication.json())
+            }
             else -> missing()
         }
     }
@@ -192,11 +199,12 @@ internal class EditingPlatformApp(
                 val write = EditingRecords.strings(actor.path("write")).toSet()
                 val privileges = EditingRecords.strings(actor.path("privileges")).toSet()
                 require(read.all { it in roles } && write.all { it in read } &&
-                    privileges.all { it in setOf("provision", "edit", "publish", "ingest") })
+                    privileges.all { it in setOf("provision", "edit", "publish", "ingest", "export") })
                 actor.digest("tokenSha256") to Editor(actor.id("id"), actor.id("tenantId"), privileges, read, write)
             }
             require(actors.isNotEmpty() && actors.size == config.path("principals").size())
-            val inbox = config.optionalText("gitInbox")?.let { GitInbox(Path.of(it), config.text("gitModelFile")) }
+            val inboxRoot = config.optionalText("gitInbox")?.let { Path.of(it).toRealPath() }
+            val inbox = inboxRoot?.let { GitInbox(it, config.text("gitModelFile")) }
             val defaultBackend = config.text("backend")
             val routes = if (config.has("modelRoutes")) EditingRecords.stringMap(config.path("modelRoutes")) else emptyMap()
             require(routes.keys.all { route ->
@@ -205,12 +213,24 @@ internal class EditingPlatformApp(
             })
             val backends = routes.values.toSet() + defaultBackend
             require(backends.all { it in setOf("git", "rdf4j") }) { "Use the git or rdf4j editing backend." }
+            val gitRoot = if ("git" in backends) Path.of(config.text("gitRoot")).toAbsolutePath().normalize() else null
+            val outbox = config.optionalText("gitOutbox")?.let { path ->
+                val root = Path.of(path).toRealPath()
+                val otherRoots = listOfNotNull(inboxRoot, gitRoot).map { configured ->
+                    val existing = generateSequence(configured, Path::getParent).first { Files.exists(it) }
+                    existing.toRealPath().resolve(existing.relativize(configured))
+                }
+                require(otherRoots.none { root.startsWith(it) || it.startsWith(root) }) {
+                    "Use separate directories for Git publication, ingress and the private editing store."
+                }
+                GitOutbox(root, config.text("gitModelFile"))
+            }
             val services = backends.associateWith { backend ->
                 val store = when (backend) {
-                    "git" -> GitEditingStore(Path.of(config.text("gitRoot")))
+                    "git" -> GitEditingStore(checkNotNull(gitRoot))
                     else -> Rdf4jEditingStore(config.text("rdf4jServer"), config.text("rdf4jRepository"))
                 }
-                EditingService(store, rdf)
+                EditingService(store, rdf, outbox)
             }
             val app = EditingPlatformApp(services, defaultBackend, routes, actors, rdf.assetBundle, inbox)
             System.setProperty("sun.net.httpserver.maxReqTime", "45")

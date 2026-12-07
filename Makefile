@@ -70,6 +70,10 @@ verify-contracts: contracts-setup
 verify-api-contracts: contracts-setup check-docker
 	$(CONTRACTS_VENV)/bin/python scripts/verify-api-contracts.py
 
+.PHONY: qualify-hosted-foundation
+qualify-hosted-foundation: check-docker
+	./gradlew --no-daemon --console=plain :hosted:test :hosted:bootJar
+
 QUALIFICATION_VENV ?= .local/qualification-venv
 .PHONY: qualification-setup qualify-converters lock-converter-qualification record-converter-qualification
 $(QUALIFICATION_VENV)/.ready: requirements-qualification.txt
@@ -89,6 +93,15 @@ qualify-editing-backends: qualification-setup check-docker
 	@test -n "$(LA_GRAM_GIT_CLI)" || { echo "Set LA_GRAM_GIT_CLI to the built la-gram-git entry point."; exit 2; }
 	./gradlew --no-daemon --console=plain :app:shadowJar
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-editing-backends.py --la-gram-cli "$(LA_GRAM_GIT_CLI)"
+
+.PHONY: qualify-git-browser
+qualify-git-browser: qualification-setup check-docker
+	@test -n "$(WORKSPACE_CHECKOUT)" && test -n "$(LA_GRAM_DIST)" && test -n "$(LA_GRAM_GIT_CLI)" || { \
+		echo "Set WORKSPACE_CHECKOUT, LA_GRAM_DIST and LA_GRAM_GIT_CLI for the browser round trip."; exit 2; \
+	}
+	./gradlew --no-daemon --console=plain :app:shadowJar
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-git-browser.py --workspace "$(WORKSPACE_CHECKOUT)" \
+		--la-gram-web "$(LA_GRAM_DIST)" --la-gram-cli "$(LA_GRAM_GIT_CLI)"
 
 qualify-converters: qualification-setup
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-converters.py

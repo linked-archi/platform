@@ -1,10 +1,13 @@
 ARG BUILD_JDK_IMAGE
 ARG TOMCAT_IMAGE
 FROM ${BUILD_JDK_IMAGE} AS build
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties ./
 COPY gradle gradle
 COPY app/build.gradle.kts app/
+COPY hosted/build.gradle.kts hosted/
 COPY integration/build.gradle.kts integration/
 COPY qualification/rules/build.gradle.kts qualification/rules/
 COPY app/src app/src

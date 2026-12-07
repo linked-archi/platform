@@ -60,6 +60,12 @@ The completed run preserved 151 canonical statements plus seven probe/state stat
 
 Stop the development service while retaining its data with `make stop`. The first builds download the checksum-pinned RDF4J WAR and digest-pinned Tomcat/JDK images, plus Ubuntu packages for `curl` and certificates. See [local development](docs/local-development.md) for prerequisites, overrides, proof stages and retained evidence.
 
+## Hosted identity and workspaces
+
+The Spring Boot `hosted/` service signs users in through OIDC and authorizes workspace metadata with
+PostgreSQL memberships. Run `make qualify-hosted-foundation` with Java 25 and Docker to exercise the
+authorization-code flow, role checks and durable audit. See [Hosted foundation](docs/hosted-foundation.md).
+
 ## Documentation site
 
 ```sh

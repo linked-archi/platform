@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { mavenCentral() }
 }
 rootProject.name = "linked-archi-platform"
-include("app", "integration", "qualification:rules")
+include("app", "hosted", "integration", "qualification:rules")

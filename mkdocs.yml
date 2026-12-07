@@ -55,6 +55,7 @@ nav:
       - Verification evidence: discovery.md
       - Contracts and compatibility: contracts.md
       - Branch interoperability: branch-interoperability.md
+      - Hosted foundation: hosted-foundation.md
       - Converter qualification: converter-qualification.md
       - RDF dataset compatibility: rdf-compatibility.md
       - Validation and derivation qualification: rule-qualification.md

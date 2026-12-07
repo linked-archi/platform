@@ -15,7 +15,8 @@ RDF at an immutable version. [PD-20](decisions.md#pd-20) proposes branch identit
 
 Hosted version IDs are opaque and distinct from Git object IDs. Git ingress checks the repository and ref
 binding and records the originating Git commit. It submits a review before the hosted head advances.
-F04 must also qualify the published export back to Git and define how protected refs are managed.
+The loopback service also delivers published versions to protected Git refs using the
+[Git publication control](#publish-reviewed-versions-to-git).
 
 The manifest includes the `model`, `semantic`, `views` and `provenance` graph roles. A restricted reader
 receives a scoped manifest and digest for its filtered RDF, with `complete: false`. An edit that
@@ -65,16 +66,70 @@ bundled assets. The asset pin hashes the sorted relative asset paths and file di
 
 Each entry in `principals` supplies `id`, `tenantId`, `tokenSha256`, `privileges`, `read` and `write`.
 The token hash is the SHA-256 of a generated bearer secret. `read` and `write` list graph roles.
-Privileges are drawn from `provision`, `edit`, `publish`, and `ingest`. A separate curator publishes
+Privileges are drawn from `provision`, `edit`, `publish`, `ingest` and `export`. A separate curator publishes
 each review. The loopback service uses these principals for qualification. The F01 hosted
 identity provider and tenant administration are future work.
 
 Optional Git ingress uses `gitInbox` and a relative `gitModelFile` ending in `.trig`. An operator
 places a trusted source checkout under `{gitInbox}/{tenantId}/{modelId}`. Provisioning can tie the
 exact `main` seed to a Git commit. Ingress checks the requested commit against the bound ref and
-the current version's Git parent before staging the review. The control endpoints under
+the current version's Git parent before staging the review. The parent can be the incoming commit
+recorded on the version or the published Git commit for that same immutable version. The control endpoints under
 `/api/v1/tenants/{tenantId}/editing` supply asset pin, model provisioning and Git ingestion for the
 test driver. See `scripts/qualify-editing-backends.py` for the HTTP requests.
+
+### Publish reviewed versions to Git
+
+Set `gitOutbox` to an existing operator-managed directory outside the ingress and private Git store
+directories. Set `gitModelFile` to the relative `.trig` path to serve, shared with ingress when enabled.
+Keep filesystem write access to the outbox with the platform service. Git readers of an outbox repository
+must be authorized to read the entire model, including its provenance and version history.
+
+After the curator publishes the review, an `export` principal with all four graph read scopes can deliver
+the current branch head using the loopback control endpoint.
+
+```http
+POST /api/v1/tenants/{tenantId}/editing/models/{modelId}/branches/{branchId}/git-publication
+Content-Type: application/json
+
+{"expectedHeadVersion":"version-…"}
+```
+
+The response contains the `versionId`, `gitRepository` (the bare repository name under `gitOutbox`),
+`gitRef` and `gitCommit`. The platform derives the repository and ref from the model and branch. The commit
+contains the exact UTF-8 bytes served by the full RDF version endpoint and `linked-archi-version.json`,
+the corresponding complete version manifest. The manifest includes the RDF checksum, graph IRIs, asset
+pin and version parents. The Git commit's ordered parents represent those same versions. Ingress origin
+remains the `gitCommit` on the API version manifest. The outbound commit is recorded separately in the outbox.
+
+Publishing the RDF version and delivering it to Git are separate operations. Retry delivery for the same
+head after interruption. Delivery reuses the saved commit and advances the ref only by conditional
+fast-forward. It backfills the published ancestry when a branch is first delivered. If the expected API head
+is stale at the start of the request, the server returns `head_changed`. If the Git ref changes during delivery
+or diverges from the published history, it returns `git_reference_changed`.
+Git push to the outbox is refused by its receive hook. To send changes back for review, start a work
+branch from the export and put its new commit in the operator-managed inbox under the hosted branch name.
+
+The outbox and its receive hook qualify local delivery. Hosted forge credentials, repository access and
+provider-specific branch protection are part of the hosted E2/B qualification.
+
+### Run the browser round trip
+
+Build the workspace checkout with its locked dependencies and browser installed. Point the browser
+qualification at that checkout, the unpacked la-gram `0.6.0` web release and the installed
+`@linked.archi/la-gram-git@0.1.2` entry point.
+
+```sh
+make qualify-git-browser \
+  WORKSPACE_CHECKOUT=/path/to/built/linked-archi-workspace \
+  LA_GRAM_DIST=/path/to/la-gram-0.6.0-web \
+  LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
+```
+
+The runner serves both applications locally. la-gram uses its browser Git workflow through a test
+Git provider endpoint backed by real disposable repositories. Both runs use the same editing API
+and real stores as the HTTP qualification. The test provider gives the working ref write access
+and serves the publication ref read-only.
 
 ## Run the Shop scenario
 
@@ -123,8 +178,9 @@ Map `workspace-editor` to an editor with access to all four graphs, `reviewer` t
 access to the provenance graph. The driver should perform the operations and report the candidate's
 responses. The script owns the reference datasets and the assertions.
 
-The local Git check verifies merge and RDF behavior. The loopback HTTP qualification adds
-readable review candidates, SHACL blocking, scoped delta handling, and concurrent publication
-with recovery by retry. Phase B still requires hosted identity and workspace and la-gram editing
-and reload checks, Git publication, and the remaining [E2 exit checks](plan.md#e2-server-editing-contract).
-Use the hosted scenario to evaluate Flexo and other backend candidates against the same contract.
+The loopback HTTP and browser suites pass on Git and RDF4J with la-gram `0.6.0` and la-gram-git `0.1.2`.
+The HTTP suite verifies exact reviewed TriG, protected-ref delivery, retry after restart, return edits and
+merge conflicts. The browser suite verifies that la-gram pulls the merged RDF and the workspace refreshes to
+the same model and diagram. Phase B still needs the two-tool journey on a hosted identity and Git provider
+and the remaining [E2 exit checks](plan.md#e2-server-editing-contract). The hosted scenario can also evaluate
+Flexo and other backend candidates against the same contract.

@@ -11,6 +11,8 @@
 !app/build.gradle.kts
 !app/src/
 !app/src/**
+!hosted/
+!hosted/build.gradle.kts
 !.local/
 !.local/runtime/
 !.local/runtime/**

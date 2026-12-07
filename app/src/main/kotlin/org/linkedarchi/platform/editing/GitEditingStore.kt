@@ -19,7 +19,7 @@ internal class GitEditingStore(root: Path) : EditingStore {
 
     override fun model(key: ModelKey): ModelDefinition? {
         val repo = repository(key) ?: return null
-        val oid = readRef(repo, MODEL_REF) ?: throw IOException("Editing repository is missing its model definition")
+        val oid = readGitRef(repo, MODEL_REF) ?: throw IOException("Editing repository is missing its model definition")
         return EditingRecords.decodeModel(readBlob(repo, oid))
     }
 
@@ -32,9 +32,9 @@ internal class GitEditingStore(root: Path) : EditingStore {
         try {
             runGit(staged, listOf("init", "--bare", "--template=", "--quiet")).checked()
             val seedCommit = writeVersion(staged, seed, emptyList())
-            val modelBlob = writeBlob(staged, EditingRecords.encodeModel(definition))
-            val branchBlob = writeBlob(staged, EditingRecords.encodeBranch(main))
-            updateRefs(staged, listOf(
+            val modelBlob = writeGitBlob(staged, EditingRecords.encodeModel(definition))
+            val branchBlob = writeGitBlob(staged, EditingRecords.encodeBranch(main))
+            updateGitRefs(staged, listOf(
                 "create $MODEL_REF $modelBlob",
                 "create ${versionRef(seed.id)} $seedCommit",
                 "create ${branchRecordRef(main.id)} $branchBlob",
@@ -63,7 +63,7 @@ internal class GitEditingStore(root: Path) : EditingStore {
         return refs.lineSequence().filter(String::isNotEmpty).map { line ->
             val (ref, oid) = line.split(' ', limit = 2)
             val recordRef = "$BRANCH_RECORDS/${ref.substringAfterLast('/')}"
-            val recordOid = readRef(repo, recordRef) ?: throw IOException("Editing branch is missing its definition")
+            val recordOid = readGitRef(repo, recordRef) ?: throw IOException("Editing branch is missing its definition")
             val branch = EditingRecords.decodeBranch(readBlob(repo, recordOid))
             branch.copy(headVersion = versionId(repo, oid))
         }.sortedBy(Branch::name).toList()
@@ -82,26 +82,26 @@ internal class GitEditingStore(root: Path) : EditingStore {
         val head = publishedCommit(repo, branch.headVersion) ?: return false
         val ref = branchRef(branch.id)
         val name = branchNameRef(branch.name)
-        if (readRef(repo, ref) != null || readRef(repo, name) != null) return false
-        val record = writeBlob(repo, EditingRecords.encodeBranch(branch))
+        if (readGitRef(repo, ref) != null || readGitRef(repo, name) != null) return false
+        val record = writeGitBlob(repo, EditingRecords.encodeBranch(branch))
         // A visible branch always has its definition, even during concurrent ref reads.
         if (!saveImmutableRef(repo, branchRecordRef(branch.id), record)) return false
-        val result = updateRefs(repo, listOf("create $name $record", "create $ref $head"))
+        val result = updateGitRefs(repo, listOf("create $name $record", "create $ref $head"))
         if (result.code == 0) return true
-        if (readRef(repo, ref) != null || readRef(repo, name) != null) return false
+        if (readGitRef(repo, ref) != null || readGitRef(repo, name) != null) return false
         result.checked()
         return false
     }
 
     override fun review(key: ModelKey, id: String): Review? {
         val repo = repository(key) ?: return null
-        val oid = readRef(repo, reviewRef(id)) ?: return null
+        val oid = readGitRef(repo, reviewRef(id)) ?: return null
         return EditingRecords.decodeReview(readBlob(repo, oid))
     }
 
     override fun saveReview(key: ModelKey, review: Review) {
         val repo = repository(key) ?: throw IOException("Editing model does not exist")
-        val blob = writeBlob(repo, EditingRecords.encodeReview(review))
+        val blob = writeGitBlob(repo, EditingRecords.encodeReview(review))
         if (!saveImmutableRef(repo, reviewRef(review.id), blob)) {
             throw IOException("A different review already has this identifier")
         }
@@ -112,25 +112,25 @@ internal class GitEditingStore(root: Path) : EditingStore {
         require(version.parents.distinct().size == version.parents.size) { "Duplicate publication parents" }
         val repo = repository(key) ?: return false
         val branch = branchRef(branchId)
-        val oldHead = readRef(repo, branch) ?: return false
+        val oldHead = readGitRef(repo, branch) ?: return false
         val versionRef = versionRef(version.id)
         if (versionId(repo, oldHead) != expectedHead) return false
         val parents = mutableListOf(oldHead)
         version.parents.drop(1).forEach { id ->
             parents += publishedCommit(repo, id) ?: throw IOException("Publication parent is not visible")
         }
-        var prepared = readRef(repo, versionRef)
+        var prepared = readGitRef(repo, versionRef)
         if (prepared == null) {
             val commit = writeVersion(repo, version, parents)
-            prepared = if (saveImmutableRef(repo, versionRef, commit)) commit else readRef(repo, versionRef)
+            prepared = if (saveImmutableRef(repo, versionRef, commit)) commit else readGitRef(repo, versionRef)
         }
         val next = checkNotNull(prepared)
         val saved = EditingRecords.decodeVersion(readTreeBlob(repo, next, VERSION_METADATA), readTreeBlob(repo, next, VERSION_RDF))
         // A prepared version survives interruption. Only a branch ref makes it public.
         check(saved.copy(reviewerId = version.reviewerId) == version) { "Prepared publication differs from its review" }
-        val result = updateRefs(repo, listOf("update $branch $next $oldHead"))
+        val result = updateGitRefs(repo, listOf("update $branch $next $oldHead"))
         if (result.code == 0) return true
-        if (readRef(repo, branch) != oldHead) return false
+        if (readGitRef(repo, branch) != oldHead) return false
         result.checked()
         return false
     }
@@ -142,7 +142,7 @@ internal class GitEditingStore(root: Path) : EditingStore {
         repositoryPath(key).takeIf { Files.isDirectory(it, NOFOLLOW_LINKS) }
 
     private fun publishedCommit(repo: Path, id: String): String? {
-        val index = readRef(repo, versionRef(id))
+        val index = readGitRef(repo, versionRef(id))
         if (index != null) {
             val containing = runGit(repo, listOf(
                 "for-each-ref", "--count=1", "--contains=$index", "--format=%(objectname)", BRANCHES,
@@ -153,51 +153,39 @@ internal class GitEditingStore(root: Path) : EditingStore {
         val history = runGit(repo, listOf(
             "log", "--format=%H", "--max-count=1", "--grep=^version $id$", "--glob=$BRANCHES/*", "--",
         )).checked()
-        return history.takeIf(String::isNotEmpty)?.let(::objectId)
+        return history.takeIf(String::isNotEmpty)?.let(::gitOid)
     }
 
     private fun versionId(repo: Path, oid: String): String {
-        val subject = runGit(repo, listOf("show", "-s", "--format=%s", objectId(oid), "--")).checked()
+        val subject = runGit(repo, listOf("show", "-s", "--format=%s", gitOid(oid), "--")).checked()
         if (!subject.startsWith("version ")) throw IOException("Editing branch does not point to a model version")
         return subject.removePrefix("version ").also(::safeId)
     }
 
     private fun writeVersion(repo: Path, version: Version, parents: List<String>): String {
-        val metadata = writeBlob(repo, EditingRecords.encodeVersion(version))
-        val rdf = writeBlob(repo, version.trig)
-        val tree = objectId(runGit(repo, listOf("mktree"), utf8(
+        val metadata = writeGitBlob(repo, EditingRecords.encodeVersion(version))
+        val rdf = writeGitBlob(repo, version.trig)
+        val tree = gitOid(runGit(repo, listOf("mktree"), utf8(
             "100644 blob $rdf\t$VERSION_RDF\n100644 blob $metadata\t$VERSION_METADATA\n",
         )).checked())
         val args = mutableListOf("commit-tree", tree)
-        parents.forEach { args.addAll(listOf("-p", objectId(it))) }
+        parents.forEach { args.addAll(listOf("-p", gitOid(it))) }
         safeId(version.id)
         args.addAll(listOf("-m", "version ${version.id}"))
-        return objectId(runGit(repo, args).checked())
+        return gitOid(runGit(repo, args).checked())
     }
-
-    private fun writeBlob(repo: Path, text: String): String =
-        objectId(runGit(repo, listOf("hash-object", "-w", "--stdin"), utf8(text)).checked())
 
     private fun readBlob(repo: Path, oid: String): String =
-        runGit(repo, listOf("cat-file", "blob", objectId(oid)), outputLimit = BLOB_LIMIT).text()
+        runGit(repo, listOf("cat-file", "blob", gitOid(oid)), outputLimit = BLOB_LIMIT).text()
 
     private fun readTreeBlob(repo: Path, oid: String, file: String): String =
-        runGit(repo, listOf("cat-file", "blob", "${objectId(oid)}:$file"), outputLimit = BLOB_LIMIT).text()
-
-    private fun readRef(repo: Path, ref: String): String? {
-        val result = runGit(repo, listOf("rev-parse", "--verify", "--quiet", "--end-of-options", ref))
-        if (result.code == 1) return null
-        return objectId(result.checked())
-    }
-
-    private fun updateRefs(repo: Path, commands: List<String>): GitResult =
-        runGit(repo, listOf("update-ref", "--no-deref", "--stdin"), utf8(commands.joinToString("\n", postfix = "\n")))
+        runGit(repo, listOf("cat-file", "blob", "${gitOid(oid)}:$file"), outputLimit = BLOB_LIMIT).text()
 
     private fun saveImmutableRef(repo: Path, ref: String, oid: String): Boolean {
-        readRef(repo, ref)?.let { return it == oid }
-        val result = updateRefs(repo, listOf("create $ref $oid"))
+        readGitRef(repo, ref)?.let { return it == oid }
+        val result = updateGitRefs(repo, listOf("create $ref $oid"))
         if (result.code == 0) return true
-        readRef(repo, ref)?.let { return it == oid }
+        readGitRef(repo, ref)?.let { return it == oid }
         result.checked()
         return false
     }
@@ -209,10 +197,7 @@ internal class GitEditingStore(root: Path) : EditingStore {
         const val BRANCH_RECORDS = "$PREFIX/branch-records"
         const val VERSION_METADATA = "version.json"
         const val VERSION_RDF = "model.trig"
-        const val BLOB_LIMIT = 64 * 1024 * 1024
-        const val OUTPUT_LIMIT = 1024 * 1024
         val ID = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
-        val OBJECT_ID = Regex("(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
         fun branchRef(id: String) = "$BRANCHES/${safeId(id)}"
         fun branchRecordRef(id: String) = "$BRANCH_RECORDS/${safeId(id)}"
@@ -225,68 +210,83 @@ internal class GitEditingStore(root: Path) : EditingStore {
             return digest(id)
         }
 
-        fun objectId(oid: String): String {
-            if (!OBJECT_ID.matches(oid)) throw IOException("Git did not return an object identifier")
-            return oid
-        }
-
         fun digest(text: String): String =
             HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(utf8(text)))
 
         fun utf8(text: String): ByteArray = text.toByteArray(Charsets.UTF_8)
+    }
+}
 
-        fun runGit(repo: Path, args: List<String>, input: ByteArray = byteArrayOf(), outputLimit: Int = OUTPUT_LIMIT): GitResult {
-            require(input.size <= BLOB_LIMIT) { "Editing object exceeds the storage limit" }
-            val command = listOf(
-                "git", "--no-replace-objects", "--git-dir=$repo",
-                "-c", "core.hooksPath=/dev/null", "-c", "core.filesRefLockTimeout=5000",
-                "-c", "gc.auto=0", "-c", "maintenance.auto=false",
-                "-c", "user.name=Linked.Archi", "-c", "user.email=editing@linked.archi",
-            ) + args
-            val process = ProcessBuilder(command).apply {
-                environment().apply {
-                    keys.removeIf { it.startsWith("GIT_") }
-                    put("GIT_CONFIG_NOSYSTEM", "1")
-                    put("GIT_CONFIG_GLOBAL", "/dev/null")
-                    put("GIT_TERMINAL_PROMPT", "0")
-                    put("LC_ALL", "C")
-                }
-            }.start()
-            Executors.newVirtualThreadPerTaskExecutor().use { io ->
-                val output = io.submit<ByteArray> { readBounded(process.inputStream, outputLimit) }
-                val error = io.submit<ByteArray> { readBounded(process.errorStream, OUTPUT_LIMIT) }
-                val write = io.submit<Unit> { process.outputStream.use { it.write(input) } }
-                try {
-                    if (!process.waitFor(30, TimeUnit.SECONDS)) throw IOException("Git ${args.first()} timed out")
-                    val code = process.exitValue()
-                    if (code == 0) write.get(2, TimeUnit.SECONDS)
-                    return GitResult(args.first(), code, output.get(2, TimeUnit.SECONDS), error.get(2, TimeUnit.SECONDS))
-                } catch (failure: ExecutionException) {
-                    throw IOException("Git ${args.first()} I/O failed", failure.cause)
-                } catch (failure: TimeoutException) {
-                    throw IOException("Git ${args.first()} output stream timed out", failure)
-                } finally {
-                    if (process.isAlive) {
-                        process.descendants().use { children -> children.forEach { it.destroyForcibly() } }
-                        process.destroyForcibly()
-                    }
-                }
+internal fun writeGitBlob(repo: Path, text: String): String =
+    gitOid(runGit(repo, listOf("hash-object", "-w", "--stdin"), text.toByteArray(Charsets.UTF_8)).checked())
+
+internal fun readGitRef(repo: Path, ref: String): String? {
+    val result = runGit(repo, listOf("rev-parse", "--verify", "--quiet", "--end-of-options", ref))
+    if (result.code == 1) return null
+    return gitOid(result.checked())
+}
+
+internal fun updateGitRefs(repo: Path, commands: List<String>): GitResult =
+    runGit(repo, listOf("update-ref", "--no-deref", "--stdin"), commands.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8))
+
+internal fun gitOid(oid: String): String {
+    if (!gitObjectId.matches(oid)) throw IOException("Git did not return an object identifier")
+    return oid
+}
+
+private const val BLOB_LIMIT = 64 * 1024 * 1024
+private const val OUTPUT_LIMIT = 1024 * 1024
+
+internal fun runGit(repo: Path, args: List<String>, input: ByteArray = byteArrayOf(), outputLimit: Int = OUTPUT_LIMIT): GitResult {
+    require(input.size <= BLOB_LIMIT) { "Editing object exceeds the storage limit" }
+    val command = listOf(
+        "git", "--no-replace-objects", "--git-dir=$repo",
+        "-c", "core.hooksPath=/dev/null", "-c", "core.filesRefLockTimeout=5000",
+        "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+        "-c", "user.name=Linked.Archi", "-c", "user.email=editing@linked.archi",
+    ) + args
+    val process = ProcessBuilder(command).apply {
+        environment().apply {
+            keys.removeIf { it.startsWith("GIT_") }
+            put("GIT_CONFIG_NOSYSTEM", "1")
+            put("GIT_CONFIG_GLOBAL", "/dev/null")
+            put("GIT_TERMINAL_PROMPT", "0")
+            put("LC_ALL", "C")
+        }
+    }.start()
+    Executors.newVirtualThreadPerTaskExecutor().use { io ->
+        val output = io.submit<ByteArray> { readBounded(process.inputStream, outputLimit) }
+        val error = io.submit<ByteArray> { readBounded(process.errorStream, OUTPUT_LIMIT) }
+        val write = io.submit<Unit> { process.outputStream.use { it.write(input) } }
+        try {
+            if (!process.waitFor(30, TimeUnit.SECONDS)) throw IOException("Git ${args.first()} timed out")
+            val code = process.exitValue()
+            if (code == 0) write.get(2, TimeUnit.SECONDS)
+            return GitResult(args.first(), code, output.get(2, TimeUnit.SECONDS), error.get(2, TimeUnit.SECONDS))
+        } catch (failure: ExecutionException) {
+            throw IOException("Git ${args.first()} I/O failed", failure.cause)
+        } catch (failure: TimeoutException) {
+            throw IOException("Git ${args.first()} output stream timed out", failure)
+        } finally {
+            if (process.isAlive) {
+                process.descendants().use { children -> children.forEach { it.destroyForcibly() } }
+                process.destroyForcibly()
             }
         }
+    }
+}
 
-        fun readBounded(stream: InputStream, limit: Int): ByteArray = stream.use {
-            val bytes = it.readNBytes(limit + 1)
-            if (bytes.size > limit) throw IOException("Git output exceeds the storage limit")
-            bytes
-        }
+private fun readBounded(stream: InputStream, limit: Int): ByteArray = stream.use {
+    val bytes = it.readNBytes(limit + 1)
+    if (bytes.size > limit) throw IOException("Git output exceeds the storage limit")
+    bytes
+}
+
+internal data class GitResult(val operation: String, val code: Int, val output: ByteArray, val error: ByteArray) {
+    fun text(): String {
+        if (code != 0) throw IOException("Git $operation failed ($code): ${error.toString(Charsets.UTF_8).trim().take(500)}")
+        return output.toString(Charsets.UTF_8)
     }
 
-    private data class GitResult(val operation: String, val code: Int, val output: ByteArray, val error: ByteArray) {
-        fun text(): String {
-            if (code != 0) throw IOException("Git $operation failed ($code): ${error.toString(Charsets.UTF_8).trim().take(500)}")
-            return output.toString(Charsets.UTF_8)
-        }
-
-        fun checked(): String = text().trimEnd()
-    }
+    fun checked(): String = text().trimEnd()
 }

@@ -41,10 +41,14 @@ and la-gram-git each contain the same 272 bundled asset files and match the W05 
 
 ## GitHub migration
 
-Move the workspace and platform source repositories to the `linked-archi` GitHub organisation.
-Proposed private destinations are `linked-archi/workspace` and `linked-archi/platform`. Workspace `c162fd8`
-and platform `fd2db68` are the reviewed release baseline references. The local platform source has since
-advanced to `10877bd` with the updated plan. The initial commits use the approved preparation trees.
+The workspace and platform source repositories moved to private repositories in the `linked-archi`
+GitHub organisation. The approved preparation trees include the migration changes on top of the recorded
+source checkout commits.
+
+| Repository | GitLab main | Source checkout | Imported GitHub main | Approved tree | GitHub Actions |
+| --- | --- | --- | --- | --- | --- |
+| [Platform](https://github.com/linked-archi/platform) | `fd2db68` | `10877bd` | `19b5006` | `7adb1a0bf75b43cd2f82494b1a5780338d843927` | [Passed](https://github.com/linked-archi/platform/actions/runs/47681413024) |
+| [Workspace](https://github.com/linked-archi/workspace) | `c162fd8` | `c162fd8` | `9e1cc78` | `e8c5011ed2a0b28aca0838280d931be71be758e1` | [Passed](https://github.com/linked-archi/workspace/actions/runs/47681419141) |
 
 - [x] Apply PD-04 to the platform root `LICENSE` and `NOTICE`. Remove the tracked `.DS_Store` and Python
   bytecode and ignore their regeneration. Prepare workspace install, build, unit and host checks and
@@ -53,20 +57,15 @@ advanced to `10877bd` with the updated plan. The initial commits use the approve
   application JAR build, 20 contract tests, strict MkDocs and `make qualify-editing-backends` on Git and RDF4J.
   The workspace browser passes review, publication, version reload and stale draft retention on both backends
   with npm la-gram-git `0.1.2` and the bundle `5bfcc619…`. Both workflow files pass `actionlint`.
-- [ ] Approve the repository names, visibility and the two prepared trees before creating the import commits.
-- [ ] Create one initial GitHub `main` commit per repository. This is the proposed clean-history approach.
-  Keep the existing GitLab histories available for old commit links, release provenance and rollback.
-  Record the source commit, reviewed tree and new initial commit. Keep the workspace's local rebase
-  backup outside the import.
-- [ ] Set `git config --local user.email k@apptik.io` in both import repositories and development clones.
-  Verify the initial commits' author and committer emails and the verified email on the destination
-  account. [GitHub commit email setup](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)
-- [ ] Run both workflows on GitHub and qualify the fresh clones. Protect `main` and gate release workflows
-  before switching the daily remotes. The organisation currently uses GitHub Free. Enforcing `main` protection
-  on private repositories requires an eligible paid organisation plan.
+- [x] Import each approved tree as one root commit on a private GitHub `main`. Verify author, committer and
+  development checkout email `k@apptik.io`. GitHub attributes both import commits to `linked-k`.
+- [x] Pass both GitHub workflows and fresh-clone checks. The workspace passed 109 unit tests, 29 host checks,
+  56 interoperability scenarios with released la-gram and Studio, and W05 on Git and RDF4J. Switch the daily
+  paths after the checks and retain the original `.gitlab` checkouts, local edits and workspace rebase backup.
+- [ ] Enforce `main` protection and gate future release workflows. The repositories are private and the
+  organisation is on GitHub Free. Enforcing `main` protection requires an eligible paid organisation plan.
   [GitHub branch protection availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
-- [ ] Verify a clean clone of each GitHub repo, the approved tree, its public links and dependency pins.
-  Update package source metadata and trusted publishers when preparing the next release where applicable.
+- [ ] Update package source metadata and trusted publishers when preparing the next release where applicable.
   Retain the published packages and their existing provenance records.
 
 This migration applies to source repositories. F04 below delivers RDF model history through Git.
@@ -160,6 +159,17 @@ The work spans six repositories. E0 and E1 have executable local editing evidenc
 **Exit:** a signed-in user sees only the workspaces they belong to. An anonymous request and a write by a viewer are refused by the server. Metadata survives a restart.
 
 **Requirements:** first slices of TEN-01–TEN-03, TEN-05 and OPS-05. Two-tenant isolation, credential management, tenant administration and tenant routes (TEN-01, TEN-04, TEN-06, TEN-07) complete in M1.
+
+**F01 qualification, 2026-12-07.** The Spring Boot service passes the local 1a workspace metadata exit
+against PostgreSQL `18.7` and a synthetic OIDC issuer. The authorization-code flow verifies issuer and
+audience and establishes a server-side session. The qualification covers filtered workspace lists, guessed
+IDs across workspaces and tenants, viewer/editor write denial, CSRF, logout and membership revocation on
+the next request. An administrator rename and its audit event both survive service restart. GitHub CI is
+configured to run the same target. [Run the hosted foundation](hosted-foundation.md#run-the-qualification)
+
+Adding the Gradle module changed two build fingerprints in the rule qualification lock. Replaying all
+37 checks against the same 14 pinned semantic assets refreshed the evidence without changing the rule
+or metamodel pins. [Rule qualification](rule-qualification.md#run-and-maintain-the-proof)
 
 ### 2a Model registry and versions
 
@@ -260,14 +270,22 @@ candidate exports, two-parent and repeated merges, SHACL blocking, scoped reads 
 concurrent publication, retry and editing-service restart. The RDF4J run also verifies that a
 Git-backed model can coexist on the same listener. The test uses la-gram-git 0.1.1 and the pinned
 bundled assets. [Run both backends](branch-interoperability.md#run-the-two-editing-backends).
-F01 hosted identity and F04 outbound Git publication are still open.
+F01 hosted identity and hosted Git delivery remain open.
 
 **W05 browser integration, 2026-12-05 and 2026-12-06.** The workspace opened and verified the pinned model on both stores
 under its host CSP. An editor proposed a change, a separate curator verified and published the candidate,
 and readers reloaded the exact version. A stale submission preserved the creator's draft. The repeat
 used the registry kernel `0.1.8`, la-gram canvas/session `0.6.0` and la-gram-git `0.1.2`, with server
-bundle digest `5bfcc619…`. Hosted identity and the la-gram Git delivery and reload checks remain in
-E2/B. [Workspace W05 evidence](https://github.com/linked-archi/workspace/blob/main/.agents/specs/workspace/tasks.md#w05-platform-source)
+bundle digest `5bfcc619…`. [Workspace W05 evidence](https://github.com/linked-archi/workspace/blob/main/.agents/specs/workspace/tasks.md#w05-platform-source)
+
+**F04 loopback delivery.** Both backends export protected Git refs with the exact reviewed TriG and version
+manifest. The HTTP run covers nine version blobs per backend, ordered merge parents, safe retry after restart,
+ref divergence, return edits based on the exported commit and overlapping and delete-versus-edit conflicts.
+The browser run uses la-gram `0.6.0`, npm la-gram-git `0.1.2` and the released workspace component pins. On
+each backend, the workspace edit and la-gram diagram edit merge via review, and both editors reload the
+result. The import activity, all four graph identities, geometry and asset pin survive. The browser's Git
+provider uses real disposable repositories. Hosted identity, forge binding and provider-side protection remain
+E2/B work. [Run F04 qualification](branch-interoperability.md#run-the-browser-round-trip)
 
 **Implement:**
 
@@ -537,20 +555,16 @@ Prefixes name where the work happens:
 
 ### Next editing-track work
 
-1. **Move the two source repositories.** Use the [GitHub migration checklist](#github-migration) to
-   establish a clean CI baseline before the next release. Carry forward the verified npm pins and W05
-   evidence.
-2. **Finish F04 outbound Git publication.** On each backend, publish the exact reviewed TriG with its
-   version and asset pin to a protected Git ref. Track the commit-to-version mapping and test retries.
-   Record one browser-to-Git round trip per backend using released la-gram `0.6.0` and la-gram-git
-   `0.1.2`. Edit a fact sheet and diagram on independent branches, review and merge, pull the Git
-   publication into la-gram, and refresh the workspace. Check the same four graph identities,
-   geometry, provenance and pinned metamodel bytes in both tools. Exercise a second merge and an
-   overlapping and delete-versus-edit conflict.
-3. **Qualify hosted E2/B.** Finish F01 sign-in, tenant and workspace roles and audit. Complete F02/F03
-   manifest and provenance trust, conflict resolution and graph-scope checks, plus W05 scoped opening
-   and pinned host delivery. Check source refresh against approved edits and repeat the two-tool
-   publication journey against hosted identity and both stores. Use the existing [E2 exit](#e2-server-editing-contract).
+1. **GitHub source migration complete.** The [GitHub migration checklist](#github-migration) records the
+   import commits and CI. The tests use the published package baseline and carry forward the W05 evidence.
+2. **Local F04 qualified on Git and RDF4J.** The HTTP and browser runs exercise outbound Git publication,
+   independent branch review, merge, reload and repeat delivery on the released pins.
+3. **Qualify hosted E2/B.** Connect the F01 identity, roles and audit to model-to-workspace ownership in
+   F02 and editing authorization in F03. Complete manifest and provenance trust, conflict resolution and
+   graph-scope checks, plus W05 scoped opening
+   and pinned host delivery. Bind the hosted Git forge with authenticated working refs and service-only
+   publication refs. Check source refresh against approved edits and repeat the two-tool publication journey
+   against hosted identity and both stores. Use the existing [E2 exit](#e2-server-editing-contract).
 4. **Complete hosted Phase C.** W05/F05 supply hosted diagram saves, shared reports, reviewed import
    publication and versioned Studio asset serving. Exercise an authored extension in both tools and
    preserve the workspace-first delivery order for follow-up Studio work.

@@ -18,6 +18,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from qualify_git_publication import (
+    BRANCH_REF, GitPublication, catalog_conflict_deltas, git, inbox_checkout, inbox_refs, prepare_follow_up,
+)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER_CONFIG = "LINKED_ARCHI_EDITING_DRIVER_CONFIG"
@@ -113,16 +117,159 @@ def service(java, jar, config_file, log):
                     process.wait(timeout=10)
 
 
+def expect(response, status, operation, code=None):
+    body = response["body"]
+    if response["status"] != status or (
+        code is not None and (not isinstance(body, dict) or body.get("code") != code)
+    ):
+        received_code = body.get("code") if isinstance(body, dict) else None
+        raise RuntimeError(f"{operation}: expected {status} {code or ''}, got {response['status']} {received_code or ''}")
+    return body
+
+
+def publish_git(base, tokens, model, branch, version, *, actor="git-publisher", status=200, code=None):
+    return expect(http(
+        f"{base}/editing/models/{model}/branches/{branch}/git-publication", "POST", tokens[actor],
+        {"expectedHeadVersion": version},
+    ), status, f"Git publication as {actor}", code)
+
+
+def verify_git_output(base, tokens, evidence, outbox, inbox, clone):
+    model = evidence["modelId"]
+    model_url = f"{base}/models/{model}"
+    published = evidence["mainHead"]
+    branches = expect(http(model_url + "/branches", token=tokens["reader"]), 200, "Read branch list")
+    branch = next(item["id"] for item in branches["branches"] if item["name"] == "main")
+    previous_refs = inbox_refs(inbox)
+    previous_checkout = inbox_checkout(inbox)
+    outbox_contents = set(outbox.iterdir())
+    publish_git(base, tokens, model, branch, published, actor="reader", status=403, code="forbidden")
+    publish_git(base, tokens, model, branch, published, actor="scoped-git-publisher", status=403, code="forbidden_graph")
+    publish_git(base, tokens, model, branch, evidence["secondMerge"], status=409, code="head_changed")
+    if set(outbox.iterdir()) != outbox_contents:
+        raise RuntimeError("Denied or stale requests created a Git publication.")
+
+    receipt = publish_git(base, tokens, model, branch, published)
+    if set(receipt) != {"versionId", "gitRef", "gitCommit", "gitRepository"} or receipt["versionId"] != published:
+        raise RuntimeError("The Git publication receipt did not identify the requested version.")
+    publication = GitPublication(outbox, receipt)
+    history = publication.history((evidence["firstMerge"], evidence["secondMerge"]))
+    published_rdf = None
+    for commit, manifest in history.items():
+        version_url = model_url + f"/versions/{manifest['id']}"
+        version = expect(http(version_url, token=tokens["reader"]), 200, "Read exported version manifest")
+        artifact = expect(http(version_url + "/rdf", token=tokens["reader"]), 200, "Read exported version RDF")
+        if version["assetBundle"] != evidence["assetBundle"] or sha256(artifact) != version["sha256"]:
+            raise RuntimeError("An exported version did not retain the reviewed RDF digest and asset pin.")
+        publication.assert_artifact(commit, version, artifact)
+        if commit == publication.commit:
+            if version["id"] != published or "gitCommit" in version:
+                raise RuntimeError("The return journey requires an exported version without an original Git commit.")
+            published_rdf = artifact
+    if published_rdf is None:
+        raise RuntimeError("The Git publication history does not contain its advertised head.")
+    if publish_git(base, tokens, model, branch, published) != receipt:
+        raise RuntimeError("Retrying the same Git publication produced a different commit.")
+    publication.clone(clone)
+    git_commit, trig = prepare_follow_up(clone, published_rdf)
+    publication.refuse_client_push(clone)
+    if inbox_refs(inbox) != previous_refs or inbox_checkout(inbox) != previous_checkout:
+        raise RuntimeError("Export or clone changed the existing Git ingress repository.")
+    print(f"Verified {len(history)} published Git commits against their version manifests and RDF bytes.", flush=True)
+    return receipt, branch, publication, git_commit, trig
+
+
+def verify_git_return(base, tokens, evidence, inbox, clone, git_commit, trig):
+    model = evidence["modelId"]
+    model_url = f"{base}/models/{model}"
+    version_id = evidence["mainHead"]
+    original_refs = inbox_refs(inbox)
+    original_checkout = inbox_checkout(inbox)
+    branch_name = "f04-return"
+    branch_ref = BRANCH_REF + branch_name
+    branch = expect(http(model_url + "/branches", "POST", tokens["workspace-editor"], {
+        "name": branch_name, "fromVersion": version_id,
+    }), 201, "Fork the published version")
+    git(clone, "push", str(inbox), f"HEAD:{branch_ref}")
+    if inbox_refs(inbox) != {**original_refs, branch_ref: git_commit} or inbox_checkout(inbox) != original_checkout:
+        raise RuntimeError("Returning the Git edit should add only its working ref to the inbox.")
+    review = expect(http(
+        f"{base}/editing/models/{model}/branches/{branch['id']}/git", "POST", tokens["git-ingress"],
+        {"gitRef": branch_ref, "gitCommit": git_commit, "expectedHeadVersion": version_id},
+    ), 201, "Review the Git edit based on the outbound publication")
+    if (review["baseVersion"], review["targetVersion"], review["state"], review["origin"], review["candidateSha256"]) != (
+        version_id, version_id, "ready", "la-gram", sha256(trig),
+    ):
+        raise RuntimeError("The returned Git edit was not reviewed against the exported version.")
+    review_url = f"{model_url}/reviews/{review['id']}"
+    candidate = expect(http(review_url + "/rdf", token=tokens["reviewer"]), 200, "Read the returned Git candidate")
+    if candidate != trig:
+        raise RuntimeError("The review changed the exact bytes of the returned Git edit.")
+    returned = expect(http(review_url + "/publish", "POST", tokens["reviewer"], {
+        "expectedHeadVersion": version_id, "candidateSha256": sha256(trig),
+    }), 201, "Publish the returned Git edit")
+    if returned["parents"] != [version_id] or returned.get("gitCommit") != git_commit:
+        raise RuntimeError("The returned version did not record its parent version and incoming Git commit.")
+    artifact = expect(http(f"{model_url}/versions/{returned['id']}/rdf", token=tokens["reader"]),
+                      200, "Read the returned Git version")
+    if artifact != trig:
+        raise RuntimeError("Publication changed the returned Git model.")
+    branches = expect(http(model_url + "/branches", token=tokens["reader"]), 200, "Read returned branch heads")
+    heads = {item["name"]: item["headVersion"] for item in branches["branches"]}
+    if heads != {"main": version_id, "target-state": evidence["sourceHead"], branch_name: returned["id"]}:
+        raise RuntimeError("Publishing the returned Git edit moved another branch.")
+
+
+def verify_delete_conflict(model_url, tokens, base_version, trig):
+    catalog, graph, deltas = catalog_conflict_deltas(trig)
+    published = []
+    for name, removed, added in deltas:
+        branch = expect(http(model_url + "/branches", "POST", tokens["workspace-editor"], {
+            "name": name, "fromVersion": base_version,
+        }), 201, "Fork the delete-versus-edit branches")
+        branch_id = branch["id"]
+        review = expect(http(f"{model_url}/branches/{branch_id}/change-sets", "POST", tokens["workspace-editor"], {
+            "baseVersion": base_version,
+            "removed": {"trig": removed, "sha256": sha256(removed)},
+            "added": {"trig": added, "sha256": sha256(added)},
+        }), 201, f"Review {name}")
+        if review["state"] != "ready":
+            raise RuntimeError("Each side of the delete-versus-edit fixture must pass validation independently.")
+        version = expect(http(f"{model_url}/reviews/{review['id']}/publish", "POST", tokens["reviewer"], {
+            "expectedHeadVersion": base_version, "candidateSha256": review["candidateSha256"],
+        }), 201, f"Publish {name}")
+        published.append((branch_id, version))
+    (target, deleted), (source, renamed) = published
+    review = expect(http(f"{model_url}/branches/{target}/merges", "POST", tokens["workspace-editor"], {
+        "expectedHeadVersion": deleted["id"], "sourceBranchId": source, "sourceVersion": renamed["id"],
+    }), 201, "Review the delete-versus-edit conflict")
+    if review["state"] != "conflicted" or review["baseVersion"] != base_version or not any(
+        entry["subject"] == catalog and entry["graph"] == graph for entry in review["conflicts"]
+    ):
+        raise RuntimeError("Renaming the deleted catalog must produce a graph-aware merge conflict.")
+    expect(http(f"{model_url}/reviews/{review['id']}/publish", "POST", tokens["reviewer"], {
+        "expectedHeadVersion": deleted["id"], "candidateSha256": deleted["sha256"],
+    }), 409, "Refuse to publish an unresolved delete-versus-edit conflict", "merge_conflict")
+    for branch, version in published:
+        actual = expect(http(f"{model_url}/branches/{branch}", token=tokens["reader"]), 200, "Read head after conflict")
+        if actual["headVersion"] != version["id"]:
+            raise RuntimeError("Delete-versus-edit conflict moved a branch head.")
+
+
 def qualify(backend, args, folder, store):
     folder.mkdir()
     inbox = folder / "inbox"
     inbox.mkdir()
+    outbox = folder / "outbox"
+    outbox.mkdir()
     tenant = "qualification"
     model = f"shop-{uuid4().hex}"
     grants = {
         "fixture": (["provision"], ROLES, []),
         "workspace-editor": (["edit"], ROLES, ROLES),
         "git-ingress": (["ingest"], ROLES, ROLES),
+        "git-publisher": (["export"], ROLES, []),
+        "scoped-git-publisher": (["export"], ROLES[:-1], []),
         "reviewer": (["publish"], ROLES, ROLES),
         "reader": ([], ROLES, []),
         "scoped-reader": ([], ROLES[:-1], []),
@@ -135,7 +282,7 @@ def qualify(backend, args, folder, store):
     config.write_text(json.dumps({
         "backend": "git", "gitRoot": str(git_root), "modelRoutes": routes,
         "port": 0, "laGramGitCli": str(args.la_gram_cli), "gitInbox": str(inbox),
-        "gitModelFile": "shop.trig", **store,
+        "gitModelFile": "shop.trig", "gitOutbox": str(outbox), **store,
         "principals": [{"id": name, "tenantId": tenant, "tokenSha256": sha256(tokens[name]),
                         "privileges": privileges, "read": read, "write": write}
                        for name, (privileges, read, write) in grants.items()],
@@ -165,19 +312,25 @@ def qualify(backend, args, folder, store):
             line.removeprefix("PASS hosted candidate scenario ") for line in result.stdout.splitlines()
             if line.startswith("PASS hosted candidate scenario ")
         ))
+        registered = inbox / tenant / model
+        clone = folder / "git-client"
+        receipt, branch, publication, git_commit, returned_trig = verify_git_output(
+            base, tokens, evidence, outbox, registered, clone,
+        )
         if backend == "rdf4j":
             if git_root.exists():
                 raise RuntimeError("The RDF4J model was also written to Git.")
-            trig = (ROOT / "contracts/qualification/branch-interop/shop.trig").read_text(encoding="utf-8")
+            seed_trig = (ROOT / "contracts/qualification/branch-interop/shop.trig").read_text(encoding="utf-8")
             other = http(base + "/editing/models", "POST", tokens["fixture"], {
                 "modelId": "git-default", "modelIri": "https://example.org/acme/shop/model",
-                "trig": trig, "sha256": sha256(trig), "assetBundle": bundle["body"],
+                "trig": seed_trig, "sha256": sha256(seed_trig), "assetBundle": bundle["body"],
             })
             if other["status"] != 201 or not git_root.is_dir():
                 raise RuntimeError("The default Git model could not coexist with the routed RDF4J model.")
 
     with service(args.java, args.jar, config, folder / "restart.log") as url:
-        model_url = f"{url}/api/v1/tenants/{tenant}/models/{evidence['modelId']}"
+        base = f"{url}/api/v1/tenants/{tenant}"
+        model_url = f"{base}/models/{evidence['modelId']}"
         branches = http(model_url + "/branches", token=tokens["reader"])
         expected = {"main": evidence["mainHead"], "target-state": evidence["sourceHead"]}
         if branches["status"] != 200 or {b["name"]: b["headVersion"] for b in branches["body"]["branches"]} != expected:
@@ -189,7 +342,18 @@ def qualify(backend, args, folder, store):
             raise RuntimeError("The published RDF and digest did not survive service restart.")
         if http(model_url + "/branches")["status"] != 401:
             raise RuntimeError("A model was readable without authentication.")
-    print(f"PASS {backend} HTTP qualification and restart", flush=True)
+        if publish_git(base, tokens, model, branch, evidence["mainHead"]) != receipt:
+            raise RuntimeError("Git publication identity changed after service restart.")
+        publication.assert_head(receipt["gitCommit"])
+        verify_git_return(base, tokens, evidence, registered, clone, git_commit, returned_trig)
+        verify_delete_conflict(model_url, tokens, evidence["mainHead"], artifact["body"])
+        divergent_ref = publication.diverge_from_publication()
+        publish_git(base, tokens, model, branch, evidence["mainHead"], status=409, code="git_reference_changed")
+        publication.assert_head(divergent_ref)
+        current_main = expect(http(f"{model_url}/branches/{branch}", token=tokens["reader"]), 200, "Read main after divergence")
+        if current_main["headVersion"] != evidence["mainHead"]:
+            raise RuntimeError("A divergent Git ref changed the authoritative branch head.")
+    print(f"PASS {backend} HTTP qualification, Git export, protected ref, return edit, delete-versus-edit and restart", flush=True)
 
 
 def main():

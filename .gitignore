@@ -20,8 +20,10 @@ qualification/rules/target/
 .kotlin/
 /build/
 /app/build/
+/hosted/build/
 /integration/build/
 /qualification/rules/build/
 /app/bin/
+/hosted/bin/
 /integration/bin/
 /qualification/rules/bin/

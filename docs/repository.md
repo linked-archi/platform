@@ -214,4 +214,6 @@ The default repository is `linked-archi`. Stored contexts use `https://model.loc
 
 The snapshot reader accepts up to 100,000 elements and 300,000 relationships with a 64 MiB limit per JSON file. Drawing starts at 100 elements and is capped at 500 elements/occurrences and 1,000 edges. Server neighbourhood/capability responses are separately capped at 500 nodes and 1,500 edges; import search returns up to 25 matches. These are different limits: a bounded drawing does not mean only 100 entities were imported.
 
-Conversion and offline validation are implemented. Tenant authentication, PostgreSQL metadata, shared catalogs, direct RDF acquisition and hosted MCP are still planned. The existing MCP draft, converters, semantic assets and generator reference implementations live in separate sibling repositories; they are not services automatically started by this Compose file.
+Conversion and offline validation are implemented. The separate [hosted foundation](hosted-foundation.md)
+provides OIDC sessions and PostgreSQL workspace metadata. Model and import authorization, shared catalogs,
+direct RDF acquisition and hosted MCP remain planned. This Compose file runs the upload prototype and RDF4J.

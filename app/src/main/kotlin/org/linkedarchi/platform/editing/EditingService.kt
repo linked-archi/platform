@@ -14,7 +14,9 @@ internal data class Editor(
     }
 }
 
-internal class EditingService(private val store: EditingStore, private val rdf: EditingRdf) : AutoCloseable {
+internal class EditingService(
+    private val store: EditingStore, private val rdf: EditingRdf, private val gitOutbox: GitOutbox? = null,
+) : AutoCloseable {
     fun bootstrap(key: ModelKey, editor: Editor, modelIri: String, trig: String, sha: String, gitSeed: String?): Branch {
         editor.requirePrivilege("provision")
         verifyDigest(trig, sha)
@@ -55,20 +57,22 @@ internal class EditingService(private val store: EditingStore, private val rdf: 
         val definition = definition(key, editor)
         val version = version(key, id)
         val visible = definition.graphs.filterKeys { it in editor.read }
-        val complete = visible.size == definition.graphs.size
-        val trig = if (complete) version.trig else scopedRdf(version.trig, definition, visible.values)
-        val payload = buildMap {
-            put("id", version.id)
-            put("modelId", key.modelId)
-            put("modelIri", definition.modelIri)
-            put("parents", version.parents)
-            put("assetBundle", definition.assetBundle.json())
-            put("graphs", visible.map { (role, graph) -> mapOf("role" to role, "iri" to graph) })
-            put("sha256", sha256(trig))
-            put("complete", complete)
-            version.gitCommit?.takeIf { complete }?.let { put("gitCommit", it) }
-        }
-        return payload to trig
+        val trig = if (visible == definition.graphs) version.trig else scopedRdf(version.trig, definition, visible.values)
+        return manifest(key, definition, version, visible, trig) to trig
+    }
+
+    private fun manifest(key: ModelKey, definition: ModelDefinition, version: Version,
+                         visible: Map<String, String>, trig: String): Map<String, Any> = buildMap {
+        val complete = visible == definition.graphs
+        put("id", version.id)
+        put("modelId", key.modelId)
+        put("modelIri", definition.modelIri)
+        put("parents", version.parents)
+        put("assetBundle", definition.assetBundle.json())
+        put("graphs", visible.map { (role, graph) -> mapOf("role" to role, "iri" to graph) })
+        put("sha256", sha256(trig))
+        put("complete", complete)
+        version.gitCommit?.takeIf { complete }?.let { put("gitCommit", it) }
     }
 
     fun submit(key: ModelKey, editor: Editor, branchId: String, base: String, removed: String, removedSha: String,
@@ -119,9 +123,11 @@ internal class EditingService(private val store: EditingStore, private val rdf: 
         checkWrite(editor, definition, definition.graphs.values)
         val branch = branch(key, editor, branchId)
         requireHead(branch, expected)
-        val parent = version(key, expected).gitCommit
-            ?: throw EditingFailure(422, "invalid_change_set", "The branch base is missing its Git binding.")
-        val trig = git.read(key, branch.name, commit, parent)
+        val base = version(key, expected)
+        val publishedParent by lazy { gitOutbox?.publishedCommit(key, base.id) }
+        if (base.gitCommit == null && publishedParent == null)
+            throw EditingFailure(422, "invalid_change_set", "The branch base is missing its Git binding.")
+        val trig = git.read(key, branch.name, commit) { parent -> parent == base.gitCommit || parent == publishedParent }
         rdf.read(trig, definition.graphs.values)
         return saveCandidate(key, editor, definition, branch, expected, null, trig, "la-gram", commit)
     }
@@ -171,6 +177,19 @@ internal class EditingService(private val store: EditingStore, private val rdf: 
                 headChanged()
         }
         return snapshot(key, editor, versionId).first
+    }
+
+    fun publishGit(key: ModelKey, editor: Editor, branchId: String, expected: String): GitPublication {
+        val outbox = gitOutbox ?: missing()
+        editor.requirePrivilege("export")
+        val definition = definition(key, editor)
+        if (!editor.read.containsAll(definition.graphs.keys))
+            throw EditingFailure(403, "forbidden_graph", "Git publication requires read access to all model graphs.")
+        val branch = branch(key, editor, branchId)
+        requireHead(branch, expected)
+        return outbox.publish(key, branch, { version(key, it) }) {
+            manifest(key, definition, it, definition.graphs, it.trig)
+        }
     }
 
     private fun saveCandidate(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, base: String,
