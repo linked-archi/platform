@@ -8,7 +8,7 @@ import tools.jackson.core.StreamReadFeature
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 
-internal class EditingFailure(val status: Int, val code: String, message: String) : RuntimeException(message)
+class EditingFailure(val status: Int, val code: String, message: String) : RuntimeException(message)
 
 internal val editingId = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 internal val sha256Pattern = Regex("[a-f0-9]{64}")

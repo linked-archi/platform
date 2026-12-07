@@ -12,7 +12,11 @@ import java.nio.file.Path
 import org.linkedarchi.platform.Json
 import org.linkedarchi.platform.RdfStore
 
-internal data class CanonicalModel(val definition: ModelDefinition, val rdf: String)
+internal data class CanonicalModel(
+    val definition: ModelDefinition, val rdf: String, val validation: Validation? = null,
+    val conflicts: List<Map<String, String>> = emptyList(),
+)
+internal data class MergeInputs(val base: String, val source: String)
 
 /** Invokes a locally installed, version-pinned kernel codec with operator-managed assets. */
 class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null) {
@@ -22,25 +26,23 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null) {
     }
 
     internal fun convert(input: String, inputFormat: String, outputFormat: String, bundleId: String,
-                         expectedBundleSha256: String?, validate: Boolean): CanonicalModel {
+                         expectedBundleSha256: String?, validate: Boolean,
+                         reportValidation: Boolean = false, baseline: String? = null,
+                         merge: MergeInputs? = null): CanonicalModel {
         require(inputFormat in formats && outputFormat in formats) { "Use the turtle or trig model format." }
         require(editingId.matches(bundleId)) { "Invalid asset bundle identifier." }
         require(expectedBundleSha256 == null || sha256Pattern.matches(expectedBundleSha256)) { "Invalid asset bundle digest." }
-        if (input.length > RdfStore.MAX_RDF_BYTES) invalidSize()
-        val inputBytes = try {
-            UTF_8.newEncoder().encode(CharBuffer.wrap(input)).let { buffer ->
-                if (buffer.remaining() > RdfStore.MAX_RDF_BYTES) invalidSize()
-                ByteArray(buffer.remaining()).also { buffer.get(it) }
-            }
-        } catch (_: CharacterCodingException) {
-            throw EditingFailure(422, "invalid_rdf", "The RDF is not valid UTF-8.")
-        }
 
         return scratch { directory ->
             val inputFile = directory.resolve("input.${extension(inputFormat)}")
             val outputFile = directory.resolve("output.${extension(outputFormat)}")
             val requestFile = directory.resolve("request.json")
-            Files.write(inputFile, inputBytes)
+            Files.write(inputFile, encodeRdf(input))
+            baseline?.let { Files.write(directory.resolve("baseline.trig"), encodeRdf(it)) }
+            if (merge != null) {
+                Files.write(directory.resolve("base.trig"), encodeRdf(merge.base))
+                Files.write(directory.resolve("source.trig"), encodeRdf(merge.source))
+            }
             Files.writeString(requestFile, Json.encode(buildMap {
                 put("input", inputFile.fileName.toString())
                 put("output", outputFile.fileName.toString())
@@ -50,6 +52,9 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null) {
                 put("bundleDirectory", bundleDirectory?.toString())
                 expectedBundleSha256?.let { put("expectedBundleSha256", it) }
                 put("validate", validate)
+                if (reportValidation) put("reportValidation", true)
+                if (baseline != null) put("baseline", "baseline.trig")
+                if (merge != null) put("merge", mapOf("base" to "base.trig", "source" to "source.trig"))
             }))
 
             val result = tool(directory, listOf("node", entry.toString(), requestFile.fileName.toString()),
@@ -68,8 +73,25 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null) {
                 !graphs.values.all(::absolute))
                 throw IOException("The model codec returned invalid logical graph metadata.")
             val definition = ModelDefinition(modelIri, bundle, graphRoles.associateWith(graphs::getValue))
+            if (merge != null && response.hasNonNull("conflicts")) {
+                val conflicts = response.path("conflicts")
+                if (!conflicts.isArray || conflicts.isEmpty) throw IOException("The model codec returned invalid conflicts.")
+                val details = conflicts.values().map(EditingRecords::stringMap)
+                if (details.any { it["kind"].isNullOrBlank() || it["subject"]?.let(::absolute) != true ||
+                        it["graph"] !in graphs.values || it["predicate"]?.let(::absolute) == false })
+                    throw IOException("The model codec returned conflicts outside the published model.")
+                return@scratch CanonicalModel(definition, "", conflicts = details)
+            }
             val output = readUtf8File(outputFile, RdfStore.MAX_RDF_BYTES.toInt())
-            CanonicalModel(definition, output)
+            val validation = if (reportValidation) {
+                val report = response.path("validation")
+                val blocked = report.path("blocked")
+                val findings = report.path("findings")
+                if (!blocked.isBoolean || !findings.isArray || findings.size() > 41)
+                    throw IOException("The model codec returned an invalid validation report.")
+                Validation(blocked.asBoolean(), findings.values().map(EditingRecords::stringMap), output)
+            } else null
+            CanonicalModel(definition, output, validation)
         }
     }
 
@@ -78,6 +100,17 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null) {
         fun extension(format: String) = if (format == "turtle") "ttl" else "trig"
         fun absolute(value: String) = runCatching { URI.create(value).isAbsolute }.getOrDefault(false)
         fun invalidSize(): Nothing = throw EditingFailure(422, "invalid_rdf", "The RDF size limit was exceeded.")
+        fun encodeRdf(text: String): ByteArray {
+            if (text.length > RdfStore.MAX_RDF_BYTES) invalidSize()
+            return try {
+                UTF_8.newEncoder().encode(CharBuffer.wrap(text)).let { buffer ->
+                    if (buffer.remaining() > RdfStore.MAX_RDF_BYTES) invalidSize()
+                    ByteArray(buffer.remaining()).also { buffer.get(it) }
+                }
+            } catch (_: CharacterCodingException) {
+                throw EditingFailure(422, "invalid_rdf", "The RDF is not valid UTF-8.")
+            }
+        }
     }
 }
 

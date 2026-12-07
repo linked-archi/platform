@@ -36,11 +36,11 @@ internal class HostedModelApi(
 
     @GetMapping("/models/{modelId}/branches")
     fun branches(@PathVariable tenantId: String, @PathVariable modelId: String, @AuthenticationPrincipal user: OidcUser) =
-        withModel(tenantId, modelId, user) { store -> mapOf("branches" to store.branches(tenantId, modelId)) }
+        withModel(tenantId, modelId, user) { store, _ -> mapOf("branches" to store.branches(tenantId, modelId)) }
 
     @GetMapping("/models/{modelId}/branches/{branchId}")
     fun branch(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
-               @AuthenticationPrincipal user: OidcUser) = withModel(tenantId, modelId, user) { store ->
+               @AuthenticationPrincipal user: OidcUser) = withModel(tenantId, modelId, user) { store, _ ->
         store.branches(tenantId, modelId).firstOrNull { it["id"] == branchId } ?: missing()
     }
 
@@ -57,7 +57,8 @@ internal class HostedModelApi(
     @GetMapping("/models/{modelId}/versions/{versionId}/turtle", produces = ["text/turtle"])
     fun turtle(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
                @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> =
-        withModel(tenantId, modelId, user) { store ->
+        withModel(tenantId, modelId, user) { store, binding ->
+            requireCompleteScope(binding)
             val codec = backends.codec ?: throw unavailable()
             if (!turtleExportSlots.tryAcquire())
                 throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Turtle export is busy. Retry shortly.")
@@ -72,7 +73,10 @@ internal class HostedModelApi(
 
     @GetMapping("/models/{modelId}/versions/{versionId}/storage-manifest")
     fun storageManifest(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
-                        @AuthenticationPrincipal user: OidcUser) = withModel(tenantId, modelId, user, requireAdministrator = true) { store ->
+                        @AuthenticationPrincipal user: OidcUser) = withModel(tenantId, modelId, user) { store, binding ->
+        if (binding.role != "administrator")
+            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Storage manifests require a workspace administrator.")
+        requireCompleteScope(binding)
         store.storageManifest(tenantId, modelId, versionId) ?: missing()
     }
 
@@ -89,17 +93,15 @@ internal class HostedModelApi(
     }
 
     private fun publishedVersion(tenantId: String, modelId: String, versionId: String, user: OidcUser): PublishedModelVersion =
-        withModel(tenantId, modelId, user) { store -> store.version(tenantId, modelId, versionId) ?: missing() }
+        withModel(tenantId, modelId, user) { store, binding -> store.version(tenantId, modelId, versionId, binding.readRoles) ?: missing() }
 
-    private fun <T> withModel(tenantId: String, modelId: String, user: OidcUser, requireAdministrator: Boolean = false,
-                              read: (PublishedModelStore) -> T): T {
+    private fun <T> withModel(tenantId: String, modelId: String, user: OidcUser,
+                              read: (PublishedModelStore, HostedModelBinding) -> T): T {
         val binding = registry.find(tenantId, modelId, user.hostedPrincipal()) ?: missing()
-        if (requireAdministrator && binding.role != "administrator")
-            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Storage manifests require a workspace administrator.")
         val store = backends.store(binding.backend) ?: throw unavailable()
         return try {
             if (store.modelIri(tenantId, modelId) != binding.modelIri) throw unavailable()
-            read(store)
+            read(store, binding)
         } catch (failure: ResponseStatusException) {
             throw failure
         } catch (failure: Exception) {
@@ -110,6 +112,10 @@ internal class HostedModelApi(
 
     private companion object {
         val logger = LoggerFactory.getLogger(HostedModelApi::class.java)
+        fun requireCompleteScope(binding: HostedModelBinding) {
+            if (binding.readRoles != hostedGraphRoles)
+                throw ResponseStatusException(HttpStatus.FORBIDDEN, "This representation requires read access to all model graphs.")
+        }
         fun missing(): Nothing = throw ResponseStatusException(HttpStatus.NOT_FOUND, "The requested resource was not found.")
         fun unavailable() = ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The model storage is unavailable.")
     }

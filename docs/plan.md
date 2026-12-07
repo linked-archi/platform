@@ -326,6 +326,21 @@ E2/B work. [Run F04 qualification](branch-interoperability.md#run-the-browser-ro
   publication ref and independent working refs follow the proposed [PD-20](decisions.md#pd-20) extension to
   [PD-12](decisions.md#pd-12).
 
+**F03 hosted editing API, 2026-12-07.** The hosted service accepts change sets and merge proposals through
+the existing branch contract. OIDC sessions supply actor identity, workspace roles and explicit graph
+grants. A platform-owned binding can opt into writes. The version's kernel asset pin governs validation and
+merge. Publication checks the reviewed digest and branch head and applies the current workspace review
+policy. The audit trail records attempts and outcomes in PostgreSQL. RDF model provenance remains part of
+the versioned model.
+
+`make qualify-hosted-editing` passed with a signed OIDC test issuer, PostgreSQL, Git and RDF4J. On each
+backend it exercises scoped reads, CSRF, revocation on live sessions, stale and conflicting reviews,
+four-eyes and self-publish, and exact publication and restart reads. A Studio-authored extension both
+blocked a removal of its required field and merged a valid field edit with an independent branch edit.
+The F02 hosted read and canonical round-trip suites passed in the same run. The actual Workspace and
+la-gram Git clients still need the hosted journey described below.
+[Enable and qualify hosted editing](hosted-foundation.md#enable-hosted-editing)
+
 **Exit:**
 
 - a workspace API edit and a la-gram Git edit of the same ArchiMate model/base merge into one version; **F04 is required for this B exit**;
@@ -587,13 +602,12 @@ Prefixes name where the work happens:
    import commits and CI. The tests use the published package baseline and carry forward the W05 evidence.
 2. **Local F04 qualified on Git and RDF4J.** The HTTP and browser runs exercise outbound Git publication,
    independent branch review, merge, reload and repeat delivery on the released pins.
-3. **Qualify hosted E2/B.** Build on F02 workspace-bound reads and locally qualified canonical import/export.
-   Connect F01 identity, roles and audit to the F03 editing routes.
-   Complete manifest and provenance trust, conflict resolution and
-   graph-scope checks, plus W05 scoped opening
+3. **Qualify hosted E2/B.** Build on F02 canonical import/export and the F03 OIDC editing API. Connect
+   the Workspace platform source to hosted sessions and CSRF, then qualify scoped opening, conflict resolution
    and pinned host delivery. Bind the hosted Git forge with authenticated working refs and service-only
    publication refs. Check source refresh against approved edits and repeat the two-tool publication journey
-   against hosted identity and both stores. Use the existing [E2 exit](#e2-server-editing-contract).
+   against hosted identity and both stores. Qualify recovery of audit attempts interrupted during publication.
+   Use the existing [E2 exit](#e2-server-editing-contract).
 4. **Complete hosted Phase C.** W05/F05 supply hosted diagram saves, shared reports, reviewed import
    publication and versioned Studio asset serving. Exercise an authored extension in both tools and
    preserve the workspace-first delivery order for follow-up Studio work.

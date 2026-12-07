@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 import org.eclipse.rdf4j.model.BNode
 import org.eclipse.rdf4j.model.IRI
 import org.eclipse.rdf4j.model.Model
+import org.eclipse.rdf4j.model.Statement
 import org.eclipse.rdf4j.model.TripleTerm
 import org.eclipse.rdf4j.model.Value
 import org.eclipse.rdf4j.model.impl.LinkedHashModel
@@ -21,30 +22,60 @@ import org.eclipse.rdf4j.rio.turtle.TurtleWriterSettings
 import org.linkedarchi.platform.RdfStore
 
 internal data class MergeResult(val trig: String?, val conflicts: List<Map<String, String>> = emptyList())
-internal data class Validation(val blocked: Boolean, val findings: List<Map<String, String>>)
+internal data class Validation(val blocked: Boolean, val findings: List<Map<String, String>>, val canonical: String? = null)
 
-internal class EditingRdf(cli: Path) {
-    private val cli = cli.toRealPath()
-    private val assets = generateSequence(this.cli.parent, Path::getParent)
-        .take(8).map { it.resolve("assets") }.first { Files.isRegularFile(it.resolve("core/core-onto.ttl")) }
-    val assetBundle = AssetBundle("la-gram-bundled", assetDigest())
+internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = null) {
+    private val cli = cli?.toRealPath()
+    private val assets = this.cli?.let { entry ->
+        generateSequence(entry.parent, Path::getParent).take(8).map { it.resolve("assets") }
+            .first { Files.isRegularFile(it.resolve("core/core-onto.ttl")) }
+    }
+    private val cliBundle = assets?.let { AssetBundle("la-gram-bundled", assetDigest(it)) }
+    val assetBundle: AssetBundle get() = checkNotNull(cliBundle) { "No la-gram-git asset bundle is configured." }
 
     fun read(trig: String, graphs: Collection<String>): Model = readModelTriG(trig, graphs)
 
-    fun write(quads: Collection<org.eclipse.rdf4j.model.Statement>): String {
-        if (quads.isEmpty()) return ""
-        val out = StringWriter()
-        val writer = Rio.createWriter(RDFFormat.TRIG, out)
-        writer.writerConfig.set(TurtleWriterSettings.ABBREVIATE_NUMBERS, false)
-        Rio.write(quads.sortedBy { it.toString() }, writer)
-        return out.toString()
+    fun write(quads: Collection<Statement>): String = writeModelTriG(quads)
+
+    fun validate(trig: String, definition: ModelDefinition, targetTriG: String? = null): Validation {
+        val canonical = codec ?: return validateWithCli(trig, definition)
+        val bundle = definition.assetBundle
+        val result = codecOperation(definition) {
+            canonical.convert(trig, "trig", "trig", bundle.id, bundle.sha256, validate = true,
+                reportValidation = true, baseline = targetTriG)
+        }
+        return checkNotNull(result.validation)
     }
 
-    fun validate(trig: String, definition: ModelDefinition): Validation = scratch { directory ->
+    fun merge(base: String, target: String, source: String, definition: ModelDefinition): MergeResult {
+        val canonical = codec ?: return mergeWithCli(base, target, source, definition)
+        val bundle = definition.assetBundle
+        val result = codecOperation(definition) {
+            canonical.convert(target, "trig", "trig", bundle.id, bundle.sha256, validate = false,
+                merge = MergeInputs(base, source))
+        }
+        return if (result.conflicts.isEmpty()) MergeResult(result.rdf) else MergeResult(null, result.conflicts)
+    }
+
+    private fun codecOperation(definition: ModelDefinition, action: () -> CanonicalModel): CanonicalModel {
+        val result = try {
+            action()
+        } catch (failure: EditingFailure) {
+            if (failure.code != "invalid_rdf") throw failure
+            // A scoped edit must not reveal hidden graph content through the codec's diagnostics.
+            throw EditingFailure(422, "validation_failed", "The edit could not be validated against the pinned model.")
+        }
+        if (result.definition != definition)
+            throw EditingFailure(422, "validation_failed", "An edit must preserve the published model and its graph identities.")
+        return result
+    }
+
+    private fun validateWithCli(trig: String, definition: ModelDefinition): Validation = scratch { directory ->
         verifyAssets(definition.assetBundle)
+        val validator = checkNotNull(cli)
         val file = directory.resolve("model.trig")
         Files.writeString(file, trig)
-        val check = tool(directory, listOf("node", cli.toString(), "check", file.fileName.toString()))
+        val check = tool(directory, listOf("node", validator.toString(), "check", file.fileName.toString()))
         verifyAssets(definition.assetBundle)
         val lines = check.text.lineSequence().map(String::trim).toList()
         if (lines.any { it.startsWith("· validated without ") || it.contains("could not be opened:") })
@@ -65,11 +96,12 @@ internal class EditingRdf(cli: Path) {
         Validation(findings.any { it["severity"] == "Violation" && it["advisory"] != "true" }, findings)
     }
 
-    fun merge(base: String, target: String, source: String, definition: ModelDefinition): MergeResult = scratch { directory ->
+    private fun mergeWithCli(base: String, target: String, source: String, definition: ModelDefinition): MergeResult = scratch { directory ->
         verifyAssets(definition.assetBundle)
+        val driver = checkNotNull(cli)
         val inputs = listOf("base.trig" to base, "target.trig" to target, "source.trig" to source)
         inputs.forEach { (name, data) -> Files.writeString(directory.resolve(name), data) }
-        val outcome = tool(directory, listOf("node", cli.toString(), "merge") + inputs.map { it.first } + "model.trig")
+        val outcome = tool(directory, listOf("node", driver.toString(), "merge") + inputs.map { it.first } + "model.trig")
         verifyAssets(definition.assetBundle)
         val graphs = definition.graphs.values
         val merged = Files.readString(directory.resolve("target.trig"))
@@ -91,7 +123,7 @@ internal class EditingRdf(cli: Path) {
         MergeResult(null, conflicts)
     }
 
-    private fun assetDigest(): String = Files.walk(assets).use { paths ->
+    private fun assetDigest(assets: Path): String = Files.walk(assets).use { paths ->
         sha256(paths.filter(Files::isRegularFile).sorted().map {
             check(!Files.isSymbolicLink(it)) { "Bundled assets cannot be symbolic links" }
             assets.relativize(it).toString() + "\t" + sha256(Files.readAllBytes(it)) + "\n"
@@ -99,9 +131,19 @@ internal class EditingRdf(cli: Path) {
     }
 
     private fun verifyAssets(bundle: AssetBundle) {
-        if (bundle != assetBundle || assetDigest() != bundle.sha256)
+        if (assets == null || bundle != cliBundle || assetDigest(assets) != bundle.sha256)
             throw EditingFailure(422, "validation_failed", "The pinned metamodel asset bundle is unavailable.")
     }
+}
+
+internal fun writeModelTriG(quads: Iterable<Statement>): String {
+    val sorted = quads.sortedBy { it.toString() }
+    if (sorted.isEmpty()) return ""
+    val out = StringWriter()
+    val writer = Rio.createWriter(RDFFormat.TRIG, out)
+    writer.writerConfig.set(TurtleWriterSettings.ABBREVIATE_NUMBERS, false)
+    Rio.write(sorted, writer)
+    return out.toString()
 }
 
 internal fun readModelTriG(trig: String, graphs: Collection<String>): Model {

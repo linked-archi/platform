@@ -1,0 +1,461 @@
+package org.linkedarchi.platform.hosted
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.sql.Connection
+import java.util.HexFormat
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.linkedarchi.platform.editing.CanonicalModelCodec
+import org.linkedarchi.platform.editing.PublishedModelStore
+import org.linkedarchi.platform.hosted.HostedTestRuntime.browser
+import org.linkedarchi.platform.hosted.HostedTestRuntime.db
+import org.linkedarchi.platform.hosted.HostedTestRuntime.mutate
+import org.linkedarchi.platform.hosted.HostedTestRuntime.postgres
+import org.linkedarchi.platform.hosted.HostedTestRuntime.start
+import org.springframework.context.ConfigurableApplicationContext
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+
+@Tag("hosted-editing")
+class HostedEditingIntegrationTest {
+    @TempDir
+    lateinit var temporary: Path
+
+    @Test
+    fun `OIDC editing enforces scope and reviews before publishing into both stores`() {
+        val codecEntry = envPath("LINKED_ARCHI_TEST_MODEL_CODEC")
+        val studio = envPath("LINKED_ARCHI_TEST_STUDIO_FIXTURE")
+        val bundles = studio.resolve("bundles")
+        val authored = json.readTree(Files.readAllBytes(studio.resolve("studio-qualification.json")))
+        val codec = CanonicalModelCodec(codecEntry, bundles)
+        val rdf4j = HostedRdf4jTestEndpoint(requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_SERVER"),
+            requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_REPOSITORY"))
+        val gitRoot = temporary.resolve("git")
+        val models = listOf("git", "rdf4j").flatMap { backend ->
+            val store = if (backend == "git") PublishedModelStore.git(gitRoot)
+                else PublishedModelStore.rdf4j(rdf4j.server, rdf4j.repository)
+            store.use {
+                listOf(
+                    provision(store, codec, backend, "reviewed", "shop", shopFixture(), "la-gram-bundled"),
+                    provision(store, codec, backend, "self-publish", "studio", Files.readString(studio.resolve("studio-shop.trig")),
+                        authored.text("bundleId")),
+                )
+            }
+        }
+        val properties = arrayOf("--linked-archi.models.git-root=$gitRoot", "--linked-archi.models.rdf4j.server=${rdf4j.server}",
+            "--linked-archi.models.rdf4j.repository=${rdf4j.repository}", "--linked-archi.models.codec=$codecEntry",
+            "--linked-archi.models.bundle-directory=$bundles")
+        postgres().use { postgres ->
+            postgres.start()
+            SyntheticOidcIssuer().use { issuer ->
+                val published = start(postgres, issuer, *properties).use { app ->
+                    db(postgres).use { seedRegistry(it, issuer.issuerUri, models) }
+                    models.associateWith { model ->
+                        if (model.workspace == "reviewed") {
+                            qualifyReview(app, issuer, model, enableEditing = { enabled ->
+                                db(postgres).use {
+                                    mutate(it, "UPDATE hosted_model_bindings SET editing_enabled = ?::boolean WHERE tenant_id = ? AND model_id = ?",
+                                        enabled, TENANT, model.id)
+                                }
+                            }, setCuratorWriteScope = { roles ->
+                                db(postgres).use {
+                                    mutate(it, """UPDATE hosted_model_graph_grants SET write_roles = ?::text[]
+                                        WHERE tenant_id = ? AND model_id = ? AND issuer = ? AND subject = 'curator'""",
+                                        roles, TENANT, model.id, issuer.issuerUri)
+                                }
+                            })
+                        } else qualifyStudio(app, issuer, model, authored.text("fieldIri"))
+                    }.also {
+                        assertAudit(db(postgres).use(::audit), models, it, issuer.issuerUri)
+                    }
+                }
+                val events = db(postgres).use(::audit)
+                start(postgres, issuer, *properties).use { app ->
+                    browser(app).use { viewer ->
+                        viewer.login(issuer, "viewer")
+                        for ((model, version) in published) {
+                            checkHead(viewer, model.mainPath, version.id)
+                            assertArrayEquals(version.rdf, viewer.rdf(200, model.rdf(version.id)))
+                            assertArrayEquals(model.seedRdf, viewer.rdf(200, model.rdf(model.seed)))
+                        }
+                    }
+                    browser(app).use { editor ->
+                        val csrf = editor.login(issuer, "editor")
+                        db(postgres).use {
+                            mutate(it, "DELETE FROM workspace_memberships WHERE tenant_id = ? AND workspace_id = ? AND issuer = ? AND subject = ?",
+                                TENANT, "reviewed", issuer.issuerUri, "editor")
+                        }
+                        assertEquals("editor", editor.expect(200, "/api/v1/session").text("subject"))
+                        for (model in models.filter { it.workspace == "reviewed" }) {
+                            editor.expect(404, model.mainPath)
+                            editor.post(404, model.changes(model.main), change(published.getValue(model).id, "", ""), csrf)
+                        }
+                    }
+                    browser(app).use { scoped ->
+                        scoped.login(issuer, "scoped-editor")
+                        for (model in models.filter { it.workspace == "reviewed" }) {
+                            db(postgres).use {
+                                mutate(it, "DELETE FROM hosted_model_graph_grants WHERE tenant_id = ? AND model_id = ? AND issuer = ? AND subject = ?",
+                                    TENANT, model.id, issuer.issuerUri, "scoped-editor")
+                            }
+                            scoped.expect(404, model.mainPath)
+                            scoped.rdf(404, model.rdf(published.getValue(model).id))
+                        }
+                    }
+                }
+                assertEquals(events, db(postgres).use(::audit))
+            }
+        }
+    }
+
+    private fun qualifyReview(
+        app: ConfigurableApplicationContext, issuer: SyntheticOidcIssuer, model: RegisteredModel, enableEditing: (String) -> Unit,
+        setCuratorWriteScope: (String) -> Unit,
+    ): PublishedVersion = BrowserActors(app, issuer, listOf("viewer", "analyst", "editor", "scoped-editor", "curator",
+        "scoped-curator", "admin", "outsider")).use { actors ->
+        val viewer = actors["viewer"]
+        val editor = actors["editor"]
+        val scopedEditor = actors["scoped-editor"]
+        val curator = actors["curator"]
+        val scopedCurator = actors["scoped-curator"]
+        val admin = actors["admin"]
+        val outsider = actors["outsider"]
+        val initial = rename(model.seed, "Payments", "Proposed Payments")
+        browser(app).use { it.expect(401, model.mainPath) }
+        editor.browser.expectResponse(403, model.changes(model.main), "POST", json.writeValueAsString(initial))
+        editor.browser.expectResponse(403, model.changes(model.main), "POST", json.writeValueAsString(initial), csrf = curator.csrf)
+        outsider.post(404, model.changes(model.main), initial)
+        outsider.post(404, model.changes(model.main).replace("/tenants/$TENANT/", "/tenants/another/"), initial)
+        viewer.error(403, "forbidden", model.changes(model.main), initial)
+        actors["analyst"].error(403, "forbidden", model.branches, mapOf("name" to "denied", "fromVersion" to model.seed))
+        enableEditing("false")
+        try {
+            editor.post(403, model.changes(model.main), initial)
+        } finally {
+            enableEditing("true")
+        }
+
+        assertScopedVersion(scopedEditor, model, model.seed)
+        scopedEditor.error(403, "forbidden_graph", model.changes(model.main),
+            rename(model.seed, "Payments", "Must not land", provenanceClaim))
+        editor.error(422, "invalid_change_set", model.changes(model.main), initial + mapOf(
+            "added" to mapOf("trig" to statement("semantic", "payments", LABEL, "\"Forged\"@en"), "sha256" to ZERO),
+        ))
+        editor.error(422, "invalid_change_set", model.changes(model.main), initial + ("baseVersion" to 7))
+        editor.post(422, model.changes(model.main), change(model.seed, "", "<urn:unregistered> { <urn:s> <urn:p> <urn:o> . }"))
+        checkHead(viewer.browser, model.mainPath, model.seed)
+        assertArrayEquals(model.seedRdf, viewer.browser.rdf(200, model.rdf(model.seed)))
+
+        val scoped = scopedEditor.post(201, model.changes(model.main), initial)
+        val scopedReview = scoped.text("id")
+        assertEquals(actorId(issuer.issuerUri, "scoped-editor"), scoped.text("authorId"))
+        assertEquals("workspace", scoped.text("origin"))
+        assertEquals("ready", scoped.text("state"))
+        assertTrue(scoped.path("findings").isMissingNode || scoped.path("findings").isEmpty)
+        editor.browser.expect(404, model.review(scopedReview))
+        outsider.browser.expect(404, model.review(scopedReview))
+        val projected = scopedEditor.browser.rdf(200, model.reviewRdf(scopedReview))
+        assertFalse(projected.decodeToString().contains("shop-fixture-import"))
+        assertEquals(sha(projected), scoped.text("candidateSha256"))
+        val complete = scopedCurator.browser.expect(200, model.review(scopedReview))
+        val originalCandidate = scopedCurator.browser.rdf(200, model.reviewRdf(scopedReview))
+        assertNotEquals(scoped.text("candidateSha256"), complete.text("candidateSha256"))
+        assertEquals(sha(originalCandidate), complete.text("candidateSha256"))
+        scopedEditor.error(403, "forbidden", model.publish(scopedReview), publishBody(complete))
+        scopedCurator.error(409, "candidate_mismatch", model.publish(scopedReview), publishBody(scoped))
+        val first = publish(scopedCurator, model, complete)
+        checkHead(viewer.browser, model.mainPath, first.id)
+
+        val source = editor.post(201, model.branches, mapOf("name" to "future", "fromVersion" to first.id))
+        val sourceId = source.text("id")
+        assertNotEquals(model.main, sourceId)
+        val mainChanges = rename(first.id, "Proposed Payments", "Reviewed Payments", provenanceClaim)
+        val ready = editor.post(201, model.changes(model.main), mainChanges)
+        val alternate = curator.post(201, model.changes(model.main), rename(first.id, "Proposed Payments", "Stale Payments"))
+        assertEquals(actorId(issuer.issuerUri, "editor"), ready.text("authorId"))
+        assertEquals("ready", ready.text("state"))
+        checkHead(viewer.browser, model.mainPath, first.id)
+        curator.error(403, "review_policy", model.publish(alternate.text("id")), publishBody(alternate))
+        scopedCurator.error(403, "forbidden_graph", model.publish(ready.text("id")), publishBody(ready))
+        setCuratorWriteScope("{semantic}")
+        try {
+            assertEquals(ready.text("candidateSha256"), curator.browser.expect(200, model.review(ready.text("id"))).text("candidateSha256"))
+            curator.error(403, "forbidden_graph", model.publish(ready.text("id")), publishBody(ready))
+            checkHead(viewer.browser, model.mainPath, first.id)
+        } finally {
+            setCuratorWriteScope("{model,semantic,views,provenance}")
+        }
+        val published = publish(curator, model, ready)
+        assertEquals(published.id, admin.post(201, model.publish(ready.text("id")), publishBody(ready)).text("id"))
+        assertTrue(published.rdf.decodeToString().contains("client-claimed-publisher"))
+        assertTrue(published.rdf.decodeToString().contains("shop-fixture-import"))
+        assertFalse(originalCandidate.decodeToString().contains("client-claimed-publisher"))
+        admin.error(409, "head_changed", model.publish(alternate.text("id")), publishBody(alternate))
+        editor.error(409, "head_changed", model.changes(model.main), mainChanges)
+        checkHead(viewer.browser, model.mainPath, published.id)
+        checkHead(viewer.browser, "${model.branches}/$sourceId", first.id)
+
+        val sourceReview = editor.post(201, model.changes(sourceId), rename(first.id, "Proposed Payments", "Divergent Payments"))
+        val sourcePublished = publish(curator, model, sourceReview)
+        val conflict = editor.post(201, "${model.mainPath}/merges", mapOf(
+            "sourceBranchId" to sourceId, "sourceVersion" to sourcePublished.id, "expectedHeadVersion" to published.id,
+        ))
+        assertEquals("conflicted", conflict.text("state"))
+        assertTrue(conflict.required("conflicts").values().any { row ->
+            row.text("subject") == SHOP + "payments" && row.text("graph") == SHOP + "graph/semantic"
+        })
+        val conflictId = conflict.text("id")
+        curator.browser.rdf(409, model.reviewRdf(conflictId))
+        curator.error(409, "merge_conflict", model.publish(conflictId),
+            mapOf("expectedHeadVersion" to published.id, "candidateSha256" to sha(published.rdf)))
+        checkHead(viewer.browser, model.mainPath, published.id)
+        checkHead(viewer.browser, "${model.branches}/$sourceId", sourcePublished.id)
+        assertScopedVersion(scopedEditor, model, published.id)
+        published
+    }
+
+    private fun qualifyStudio(app: ConfigurableApplicationContext, issuer: SyntheticOidcIssuer, model: RegisteredModel,
+                              field: String): PublishedVersion =
+        BrowserActors(app, issuer, listOf("curator", "viewer")).use { actors ->
+            val curator = actors["curator"]
+            val viewer = actors["viewer"]
+            val old = statement("semantic", "payments", field, "\"Standard\"")
+            val blocked = curator.post(201, model.changes(model.main), change(model.seed, old, ""))
+            assertEquals("blocked", blocked.text("state"))
+            assertTrue(blocked.required("findings").values().any { row ->
+                row.text("severity") == "Violation" && row.text("message").contains("supportTier")
+            })
+            curator.error(422, "validation_failed", model.publish(blocked.text("id")),
+                mapOf("expectedHeadVersion" to model.seed, "candidateSha256" to ZERO))
+            checkHead(viewer.browser, model.mainPath, model.seed)
+            val candidate = curator.post(201, model.changes(model.main),
+                change(model.seed, old, statement("semantic", "payments", field, "\"Extended\"")))
+            assertEquals(actorId(issuer.issuerUri, "curator"), candidate.text("authorId"))
+            val published = publish(curator, model, candidate)
+            val version = viewer.browser.expect(200, model.version(published.id))
+            assertEquals(model.pin, version.required("assetBundle"))
+            val turtle = viewer.browser.expectResponse(200, "${model.version(published.id)}/turtle", headers = TURTLE).body().decodeToString()
+            assertTrue(turtle.contains("supportTier") && turtle.contains("\"Extended\""))
+            checkHead(viewer.browser, model.mainPath, published.id)
+
+            val source = curator.post(201, model.branches, mapOf("name" to "studio-source", "fromVersion" to model.seed)).text("id")
+            val target = curator.post(201, model.branches, mapOf("name" to "studio-integrated", "fromVersion" to published.id)).text("id")
+            val sourceReview = curator.post(201, model.changes(source), rename(model.seed, "Payments", "Studio Payments"))
+            val sourceVersion = publish(curator, model, sourceReview)
+            val merge = curator.post(201, "${model.branches}/$target/merges", mapOf(
+                "sourceBranchId" to source, "sourceVersion" to sourceVersion.id, "expectedHeadVersion" to published.id,
+            ))
+            assertEquals("ready", merge.text("state"))
+            val integrated = publish(curator, model, merge)
+            assertTrue(integrated.rdf.decodeToString().contains("Studio Payments"))
+            assertTrue(integrated.rdf.decodeToString().contains("\"Extended\""))
+            checkHead(viewer.browser, "${model.branches}/$target", integrated.id)
+            checkHead(viewer.browser, model.mainPath, published.id)
+            published
+        }
+
+    private fun assertScopedVersion(actor: Actor, model: RegisteredModel, version: String) {
+        val manifest = actor.browser.expect(200, model.version(version))
+        assertFalse(manifest.required("complete").asBoolean())
+        assertEquals(setOf("model", "semantic", "views"), manifest.required("graphs").values().map { it.text("role") }.toSet())
+        val projected = actor.browser.rdf(200, model.rdf(version))
+        assertEquals(sha(projected), manifest.text("sha256"))
+        assertFalse(projected.decodeToString().contains("shop-fixture-import"))
+        assertFalse(projected.decodeToString().contains("client-claimed-publisher"))
+        actor.browser.expectResponse(403, "${model.version(version)}/turtle", headers = TURTLE)
+        actor.browser.expect(403, "${model.version(version)}/storage-manifest")
+    }
+
+    private fun publish(actor: Actor, model: RegisteredModel, review: JsonNode): PublishedVersion {
+        val id = review.text("id")
+        val proposed = actor.browser.rdf(200, model.reviewRdf(id))
+        val version = actor.post(201, model.publish(id), publishBody(review))
+        assertEquals(review.text("candidateSha256"), sha(proposed))
+        assertEquals(sha(proposed), version.text("sha256"))
+        assertEquals(listOf(review.text("targetVersion")) + listOfNotNull(review.get("sourceVersion")?.stringValue()),
+            version.required("parents").values().map { it.asString() })
+        assertEquals(model.pin, version.required("assetBundle"))
+        val versionId = version.text("id")
+        assertNotEquals(review.text("targetVersion"), versionId)
+        assertArrayEquals(proposed, actor.browser.rdf(200, model.rdf(versionId)))
+        return PublishedVersion(versionId, id, proposed)
+    }
+
+    private fun provision(store: PublishedModelStore, codec: CanonicalModelCodec, backend: String, workspace: String,
+                          name: String, input: String, bundleId: String): RegisteredModel {
+        val id = "$name-$backend"
+        val branch = store.provisionNormalized(TENANT, id, input, "trig", codec, bundleId)
+        val seed = branch.getValue("headVersion") as String
+        val artifact = checkNotNull(store.version(TENANT, id, seed))
+        val pin = json.valueToTree<JsonNode>(artifact.manifest.getValue("assetBundle"))
+        return RegisteredModel(id, backend, workspace, branch.getValue("id") as String, seed, artifact.trig.toByteArray(), pin)
+    }
+
+    private fun seedRegistry(db: Connection, issuer: String, models: List<RegisteredModel>) {
+        db.autoCommit = false
+        mutate(db, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Editing qualification")
+        mutate(db, "INSERT INTO tenants (id, name) VALUES (?, ?)", "another", "Other tenant")
+        val workspace = "INSERT INTO workspaces (tenant_id, id, name, review_policy) VALUES (?, ?, ?, ?)"
+        for (policy in listOf("four-eyes", "self-publish")) {
+            mutate(db, workspace, TENANT, if (policy == "four-eyes") "reviewed" else policy, "$policy workspace", policy)
+        }
+        val roles = mapOf("viewer" to "viewer", "analyst" to "analyst", "editor" to "editor",
+            "scoped-editor" to "editor", "curator" to "curator", "scoped-curator" to "curator", "admin" to "administrator")
+        for (subject in roles.keys + "outsider") {
+            mutate(db, "INSERT INTO principals (issuer, subject) VALUES (?, ?)", issuer, subject)
+        }
+        val membership = "INSERT INTO workspace_memberships (tenant_id, workspace_id, issuer, subject, role) VALUES (?, ?, ?, ?, ?)"
+        for (id in models.map { it.workspace }.distinct()) {
+            for ((subject, role) in roles) mutate(db, membership, TENANT, id, issuer, subject, role)
+        }
+        val binding = """INSERT INTO hosted_model_bindings (tenant_id, model_id, workspace_id, model_iri, backend, editing_enabled, require_graph_grants)
+            VALUES (?, ?, ?, ?, ?, true, true)"""
+        val grant = """INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
+            VALUES (?, ?, ?, ?, ?::text[], ?::text[])"""
+        for (model in models) {
+            mutate(db, binding, TENANT, model.id, model.workspace, SHOP + "model", model.backend)
+            val all = "{model,semantic,views,provenance}"
+            for ((subject, role) in roles) {
+                val read = if (subject == "scoped-editor") "{model,semantic,views}" else all
+                val write = when {
+                    subject.startsWith("scoped-") -> "{semantic}"
+                    role in setOf("editor", "curator", "administrator") -> all
+                    else -> "{}"
+                }
+                mutate(db, grant, TENANT, model.id, issuer, subject, read, write)
+            }
+        }
+        db.commit()
+    }
+
+    private fun audit(db: Connection): List<AuditEvent> =
+        db.createStatement().use { statement ->
+            statement.executeQuery("""SELECT operation_id, action, outcome, tenant_id, workspace_id, model_id,
+                branch_id, review_id, version_id, actor_issuer, actor_subject FROM audit_events WHERE model_id IS NOT NULL ORDER BY id""")
+                .use { rows -> buildList {
+                    while (rows.next()) add(AuditEvent(rows.getString("operation_id"), rows.getString("action"),
+                        rows.getString("outcome"), rows.getString("tenant_id"), rows.getString("workspace_id"),
+                        rows.getString("model_id"), rows.getString("branch_id"), rows.getString("review_id"),
+                        rows.getString("version_id"), rows.getString("actor_issuer"), rows.getString("actor_subject")))
+                } }
+        }
+
+    private fun assertAudit(events: List<AuditEvent>, models: List<RegisteredModel>, published: Map<RegisteredModel, PublishedVersion>,
+                            issuer: String) {
+        assertTrue(events.isNotEmpty())
+        assertTrue(events.all { it.tenant == TENANT && it.issuer == issuer && it.actor != "client-claimed-publisher" })
+        for ((operation, attempts) in events.groupBy { it.operation }) {
+            assertEquals("started", attempts.first().outcome, operation)
+            assertEquals(2, attempts.size, operation)
+            assertTrue(attempts.drop(1).all { it.action == attempts.first().action && it.actor == attempts.first().actor })
+        }
+        for (model in models) {
+            val trail = events.filter { it.model == model.id }
+            assertTrue(trail.all { it.workspace == model.workspace })
+            val head = published.getValue(model)
+            val release = trail.single { it.action == "model.review.publish" && it.outcome == "succeeded" && it.version == head.id }
+            assertEquals("curator", release.actor)
+            assertEquals(model.main, release.branch)
+            assertEquals(head.review, release.review)
+            assertTrue(trail.any { it.action == "model.change.submit" && it.outcome == "succeeded" && it.review == head.review &&
+                it.actor == if (model.workspace == "reviewed") "editor" else "curator" })
+            if (model.workspace == "reviewed") {
+                assertTrue(trail.any { it.action == "model.branch.create" && it.outcome == "succeeded" })
+                assertTrue(trail.any { it.action == "model.merge.preview" && it.outcome == "conflicted" })
+                assertTrue(trail.any { it.action == "model.review.publish" && it.outcome == "repeated" && it.version == head.id && it.actor == "admin" })
+            } else assertTrue(trail.any { it.action == "model.change.submit" && it.outcome == "blocked" })
+        }
+    }
+
+    private class BrowserActors(app: ConfigurableApplicationContext, issuer: SyntheticOidcIssuer, subjects: List<String>) : AutoCloseable {
+        private val actors: Map<String, Actor> = subjects.associateWith { subject ->
+            val client = browser(app)
+            Actor(client, client.login(issuer, subject))
+        }
+        operator fun get(subject: String): Actor = actors.getValue(subject)
+        override fun close() = actors.values.forEach { it.browser.close() }
+    }
+
+    private data class Actor(val browser: HostedTestBrowser, val csrf: HostedCsrf) {
+        fun post(status: Int, path: String, body: Map<String, Any>): JsonNode = browser.post(status, path, body, csrf)
+        fun error(status: Int, code: String, path: String, body: Map<String, Any>) =
+            assertEquals(code, post(status, path, body).text("code"))
+    }
+
+    private data class RegisteredModel(val id: String, val backend: String, val workspace: String, val main: String,
+                                       val seed: String, val seedRdf: ByteArray, val pin: JsonNode) {
+        private val path = "/api/v1/tenants/$TENANT/models/$id"
+        val branches = "$path/branches"
+        val mainPath = "$branches/$main"
+        fun changes(branch: String) = "$branches/$branch/change-sets"
+        fun version(id: String) = "$path/versions/$id"
+        fun review(id: String) = "$path/reviews/$id"
+        fun rdf(id: String) = "${version(id)}/rdf"
+        fun reviewRdf(id: String) = "${review(id)}/rdf"
+        fun publish(id: String) = "${review(id)}/publish"
+    }
+
+    private data class PublishedVersion(val id: String, val review: String, val rdf: ByteArray)
+
+    private data class AuditEvent(val operation: String, val action: String, val outcome: String, val tenant: String, val workspace: String,
+                                  val model: String, val branch: String?, val review: String?, val version: String?, val issuer: String,
+                                  val actor: String)
+
+    private companion object {
+        const val TENANT = "qualify"
+        const val SHOP = "https://example.org/acme/shop/"
+        const val LABEL = "http://www.w3.org/2004/02/skos/core#prefLabel"
+        val ZERO = "0".repeat(64)
+        val json: JsonMapper = JsonMapper.builder().build()
+        val TRIG = mapOf("Accept" to "application/trig")
+        val TURTLE = mapOf("Accept" to "text/turtle")
+        val provenanceClaim =
+            """<${SHOP}graph/provenance> {
+                <${SHOP}client-asserted-edit> a <http://www.w3.org/ns/prov#Activity> ;
+                    <http://www.w3.org/ns/prov#wasAssociatedWith> <${SHOP}client-claimed-publisher> .
+                <${SHOP}client-claimed-publisher> a <http://www.w3.org/ns/prov#Person> .
+            }"""
+
+        fun checkHead(browser: HostedTestBrowser, branchPath: String, version: String) =
+            assertEquals(version, browser.expect(200, branchPath).text("headVersion"))
+
+        fun publishBody(review: JsonNode) =
+            mapOf("expectedHeadVersion" to review.text("targetVersion"), "candidateSha256" to review.text("candidateSha256"))
+
+        fun HostedTestBrowser.post(status: Int, path: String, body: Map<String, Any>, csrf: HostedCsrf) =
+            expect(status, path, "POST", json.writeValueAsString(body), csrf)
+
+        fun HostedTestBrowser.rdf(status: Int, path: String) = expectResponse(status, path, headers = TRIG).body()
+
+        fun rename(base: String, old: String, new: String, provenance: String = "") = change(base,
+            statement("semantic", "payments", LABEL, "\"$old\"@en"), statement("semantic", "payments", LABEL, "\"$new\"@en") + provenance)
+
+        fun statement(role: String, entity: String, predicate: String, obj: String) =
+            "<${SHOP}graph/$role> { <$SHOP$entity> <$predicate> $obj . }\n"
+
+        fun change(base: String, removed: String, added: String) = mapOf("baseVersion" to base, "origin" to "workspace",
+            "removed" to mapOf("trig" to removed, "sha256" to sha(removed.toByteArray())),
+            "added" to mapOf("trig" to added, "sha256" to sha(added.toByteArray())))
+
+        fun actorId(issuer: String, subject: String) = "oidc-" + sha(json.writeValueAsBytes(listOf(issuer, subject)))
+
+        fun sha(input: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input))
+
+        fun JsonNode.text(name: String): String = checkNotNull(required(name).stringValue())
+
+        fun envPath(name: String): Path = Path.of(requiredEnvironment(name)).toRealPath()
+
+        fun requiredEnvironment(name: String): String = checkNotNull(System.getenv(name)) { "Set $name using make qualify-hosted-editing" }
+
+        fun shopFixture(): String = generateSequence(Path.of("").toAbsolutePath(), Path::getParent)
+            .map { it.resolve("contracts/qualification/branch-interop/shop.trig") }.first(Files::isRegularFile).let(Files::readString)
+    }
+}

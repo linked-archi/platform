@@ -3,7 +3,7 @@
   "info": {
     "title": "Linked.Archi Phase B editing API draft",
     "version": "0.1.0",
-    "description": "Backend-neutral draft for branch-aware editing, immutable model versions and reviewed publication. Seed provisioning and Git ingestion have separate integration boundaries."
+    "description": "Backend-neutral draft for branch-aware editing, immutable model versions and reviewed publication. The hosted service uses an OIDC session with CSRF protection. The loopback qualification service uses bearer credentials. Seed provisioning and Git ingestion have separate integration boundaries."
   },
   "servers": [
     {
@@ -19,6 +19,9 @@
   "security": [
     {
       "bearerAuth": []
+    },
+    {
+      "oidcSession": []
     }
   ],
   "paths": {
@@ -66,6 +69,7 @@
       },
       "post": {
         "operationId": "createBranch",
+        "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Create a branch from an immutable version",
         "description": "The version must belong to this model. The new branch points to it and advances independently.",
         "requestBody": {
@@ -239,6 +243,7 @@
       ],
       "post": {
         "operationId": "submitChangeSet",
+        "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Stage a graph-aware change set for review",
         "description": "Apply removals, then additions, to a candidate based on the expected branch head. A removal must identify a quad present in the base. The server verifies both RDF part hashes, rejects the entire change when any touched graph is forbidden, records the authenticated proposer, and validates with the pinned asset bundle. Keep authored model provenance in its logical graph and platform audit under server control. A review leaves the branch head in place.",
         "requestBody": {
@@ -304,6 +309,7 @@
       ],
       "post": {
         "operationId": "previewMerge",
+        "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Create a review for merging two branch versions",
         "description": "Resolve the common ancestor in the version graph and compare the pinned source with the expected target head using semantic merge rules. Both versions belong to the addressed model, and the source version must be reachable from the source branch. A semantic conflict creates a review in state conflicted. A stale target expectation returns head_changed. An already integrated source returns already_integrated without a new version. Source and target heads remain in place during review.",
         "requestBody": {
@@ -439,6 +445,7 @@
       ],
       "post": {
         "operationId": "publishReview",
+        "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Publish the exact reviewed candidate",
         "description": "Enforce graph authorization and the workspace review policy, including four-eyes review when configured. For a conflicted review, return merge_conflict before checking the candidate digest. Publication requires a ready review, the full candidate digest, and an expected head matching both the reviewed target and the current branch head. Advance the target head atomically after persisting the immutable version. Leave other branch heads in place. Record the authenticated publisher in server audit. Repeating a successful publication for the same review and preconditions returns the already-published version.",
         "requestBody": {
@@ -486,7 +493,19 @@
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Authentication accepted by the gateway. Authorization is enforced on the addressed tenant, model, branch and graphs."
+        "description": "Bearer credential for the isolated loopback qualification service."
+      },
+      "oidcSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "JSESSIONID",
+        "description": "Hosted OIDC session from /oauth2/authorization/platform. The server applies current workspace membership and model graph grants."
+      },
+      "csrfToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-TOKEN",
+        "description": "Send the csrfToken and csrfHeader returned by GET /api/v1/session with the same hosted session cookie."
       }
     },
     "parameters": {
@@ -808,7 +827,7 @@
               "import",
               "agent"
             ],
-            "description": "Optional tool or workflow label. The authenticated server identity determines the author."
+            "description": "Optional tool or workflow label. The hosted workspace route accepts workspace or an omitted label. Git ingress has its own integration path. The authenticated server identity determines the author."
           }
         },
         "required": [

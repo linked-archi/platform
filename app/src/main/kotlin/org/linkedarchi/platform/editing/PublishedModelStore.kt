@@ -18,12 +18,29 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         return store.branches(key).map { it.json(key) }
     }
 
-    fun version(tenantId: String, modelId: String, versionId: String): PublishedModelVersion? {
-        if (!editingId.matches(versionId)) return null
+    fun version(tenantId: String, modelId: String, versionId: String,
+                readRoles: Set<String> = graphRoles.toSet()): PublishedModelVersion? {
+        require(readRoles.all { it in graphRoles }) { "Invalid model graph role." }
+        if (!editingId.matches(versionId) || readRoles.isEmpty()) return null
         val key = ModelKey(tenantId, modelId)
         val definition = store.model(key) ?: return null
         val version = store.version(key, versionId) ?: return null
-        return PublishedModelVersion(versionManifest(key, definition, version), version.trig)
+        return scopedVersion(key, definition, version, readRoles)
+    }
+
+    /** The hosted caller supplies authority after checking the live workspace binding and graph grants. */
+    fun editor(tenantId: String, modelId: String, actorId: String, readRoles: Set<String>, writeRoles: Set<String>,
+               canEdit: Boolean, canPublish: Boolean, selfPublish: Boolean, codec: CanonicalModelCodec?): PublishedModelEditor {
+        val key = ModelKey(tenantId, modelId)
+        require(editingId.matches(actorId) && readRoles.all { it in graphRoles } && readRoles.containsAll(writeRoles)) {
+            "Invalid hosted editing authority."
+        }
+        val privileges = buildSet {
+            if (canEdit) add("edit")
+            if (canPublish) add("publish")
+        }
+        val actor = Editor(actorId, tenantId, privileges, readRoles.toSet(), writeRoles.toSet(), WorkspaceReview(selfPublish))
+        return PublishedModelEditor(EditingService(store, EditingRdf(null, codec)), key, actor)
     }
 
     fun storageManifest(tenantId: String, modelId: String, versionId: String): Map<String, Any>? {
@@ -101,3 +118,13 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         }
     }
 }
+
+internal fun scopedVersion(key: ModelKey, definition: ModelDefinition, version: Version, readRoles: Set<String>): PublishedModelVersion {
+    val visible = definition.graphs.filterKeys { it in readRoles }
+    val trig = if (visible == definition.graphs) version.trig
+        else scopedModelTriG(version.trig, definition, visible.values)
+    return PublishedModelVersion(versionManifest(key, definition, version, visible, trig), trig)
+}
+
+internal fun scopedModelTriG(trig: String, definition: ModelDefinition, graphs: Collection<String>): String =
+    writeModelTriG(readModelTriG(trig, definition.graphs.values).filter { it.context?.stringValue() in graphs })

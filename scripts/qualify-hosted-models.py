@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify hosted model reads against real Git and a disposable RDF4J server."""
+"""Qualify hosted model reads or editing against real Git and a disposable RDF4J server."""
 
 import argparse
 import os
@@ -17,9 +17,12 @@ def main():
     parser.add_argument("--la-gram-cli", type=Path, required=True, help="Installed la-gram-git 0.1.2 entry point")
     parser.add_argument("--model-codec", type=Path, help="Built model-codec Node entry point")
     parser.add_argument("--studio-engine", type=Path, help="Published @linked.archi/metamodel-engine 0.1.0 entry point")
+    parser.add_argument("--editing", action="store_true", help="Also qualify hosted editing and review")
     args = parser.parse_args()
     if bool(args.model_codec) != bool(args.studio_engine):
         parser.error("--model-codec and --studio-engine must be provided together")
+    if args.editing and not args.model_codec:
+        parser.error("--editing requires --model-codec and --studio-engine")
     cli = args.la_gram_cli.resolve(strict=True)
     helpers = runpy.run_path(str(ROOT / "scripts/qualify-editing-backends.py"))
     with TemporaryDirectory(prefix="la-hosted-models-") as directory, helpers["rdf4j"]() as server:
@@ -37,6 +40,8 @@ def main():
                            cwd=ROOT, check=True, timeout=45)
             env.update(LINKED_ARCHI_TEST_MODEL_CODEC=str(codec), LINKED_ARCHI_TEST_STUDIO_FIXTURE=directory)
             tasks.append(":hosted:testCanonicalModels")
+        if args.editing:
+            tasks.append(":hosted:testEditing")
         subprocess.run([str(ROOT / "gradlew"), "--no-daemon", "--console=plain", *tasks],
                        cwd=ROOT, check=True, timeout=360, env=env)
 

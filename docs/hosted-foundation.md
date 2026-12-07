@@ -176,5 +176,53 @@ make qualify-canonical-models \
   STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs
 ```
 
-Hosted writes, graph-specific grants, model-provenance rules and managed asset publication remain part of
-the editing track.
+## Enable hosted editing
+
+Configure the same model codec used for import and export. Hosted bindings are read-only by default.
+Enable writes for a platform-owned model after assigning explicit graph grants to the workspace members
+who should use it. For example, grant an existing editor read access to all four roles and write access
+to the three roles they maintain. The member's workspace role still determines permitted operations.
+
+```sql
+BEGIN;
+INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
+VALUES ('example', 'shop', :'issuer', :'editor_subject',
+        ARRAY['model', 'semantic', 'views', 'provenance'], ARRAY['model', 'semantic', 'views']);
+UPDATE hosted_model_bindings
+SET require_graph_grants = true, editing_enabled = true
+WHERE tenant_id = 'example' AND model_id = 'shop';
+COMMIT;
+```
+
+Set up the curator's grant before publication. Viewers and analysts need only read grants. Removing an
+explicit grant, or setting its read roles to an empty array, hides a scoped model on the next authorized
+request. To pause writes while retaining scoped reads, clear `editing_enabled` and retain
+`require_graph_grants`. An unscoped legacy read-only binding remains readable by its workspace members.
+
+Use the [Editing API](../contracts/openapi-editing.json) with the hosted session cookie. For POST,
+include the CSRF token and header name from `GET /api/v1/session`. Editors can create branches and submit
+checksummed TriG changes against an exact base version. The model codec checks candidate RDF and merges
+with the assets pinned to the target version. A write that touches any unauthorized graph is refused
+in full. Scoped TriG reads include only permitted graphs and return a matching version digest. Turtle and
+the administrator storage manifest require a complete graph read grant.
+
+Curators and workspace administrators with full read access can review another editor's candidate. They
+need write access to every graph changed by that candidate to publish it. Merge previews need all four
+read and write grants. Workspaces default to `four-eyes`, which requires a separate publisher. A
+`self-publish` workspace permits curators and administrators to publish their own reviewed changes.
+Publication uses the exact candidate digest and reviewed branch head. A stale head is reported as a
+conflict. A repeated successful publication returns the same immutable version.
+
+Clients may submit and remove model provenance quads within their grants. Those quads remain RDF claims
+made by the submitting client. The reviewer, author and audit actor come from the verified OIDC session.
+The audit log is stored separately in PostgreSQL and includes the actor, model and applicable branch,
+review and version IDs. It records an attempt before a backend mutation and appends its outcome. A repeat
+publication has its own `repeated` outcome. If a process stops between a backend commit and its outcome
+record, the attempt must be reconciled against backend state. Git and RDF4J commits have their own durable
+boundaries.
+
+```sh
+make qualify-hosted-editing \
+  LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js \
+  STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs
+```

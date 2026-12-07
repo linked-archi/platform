@@ -16,6 +16,7 @@ import { predicatesNamedBy, sparqlConstraintsOf } from '@linked.archi/kernel/rdf
 import { encodeQuads } from '@linked.archi/kernel/rdf-engine/term-codec.js';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
 import { ValidationEngine } from '@linked.archi/kernel/rdf-engine/validation-engine.js';
+import { mergeModel } from './merge.js';
 import {
   BUNDLE_ID, DEFAULT_BUNDLE, InputError, SHA256, decodeUtf8, isRecord, openAssetBundle, requireInput,
 } from './assets.js';
@@ -35,6 +36,9 @@ interface Request {
   bundleDirectory?: string;
   expectedBundleSha256?: string;
   validate: boolean;
+  reportValidation: boolean;
+  baseline?: string;
+  merge?: { base: string; source: string };
 }
 
 function readInputFile(path: string, limit: number, description: string): string {
@@ -60,7 +64,8 @@ function readRequest(path: string): Request {
     throw new InputError('The codec request is not valid JSON.');
   }
   requireInput(isRecord(value), 'The codec request must be a JSON object.');
-  const { input, output, inputFormat, outputFormat, bundleId = DEFAULT_BUNDLE, bundleDirectory, expectedBundleSha256, validate } = value;
+  const { input, output, inputFormat, outputFormat, bundleId = DEFAULT_BUNDLE, bundleDirectory, expectedBundleSha256,
+    validate, reportValidation = false, baseline, merge } = value;
   requireInput(typeof input === 'string' && input.length > 0 && typeof output === 'string' && output.length > 0 &&
     resolve(input) !== resolve(output), 'Distinct codec input and output file paths are required.');
   requireInput((inputFormat === 'turtle' || inputFormat === 'trig') && (outputFormat === 'turtle' || outputFormat === 'trig'),
@@ -68,9 +73,16 @@ function readRequest(path: string): Request {
   requireInput(typeof bundleId === 'string' && BUNDLE_ID.test(bundleId) &&
     (bundleDirectory == null || typeof bundleDirectory === 'string') &&
     (expectedBundleSha256 == null || (typeof expectedBundleSha256 === 'string' && SHA256.test(expectedBundleSha256))) &&
-    typeof validate === 'boolean', 'The metamodel bundle or validation option is invalid.');
+    typeof validate === 'boolean' && typeof reportValidation === 'boolean' &&
+    (!reportValidation || (validate && inputFormat === 'trig' && outputFormat === 'trig')) &&
+    (baseline == null || (typeof baseline === 'string' && reportValidation)),
+    'The metamodel bundle or validation option is invalid.');
+  requireInput(merge == null || (isRecord(merge) && typeof merge.base === 'string' && typeof merge.source === 'string' &&
+    inputFormat === 'trig' && outputFormat === 'trig' && !validate && baseline == null),
+    'A model merge requires three TriG inputs.');
   return { input, output, inputFormat, outputFormat, bundleId, bundleDirectory: bundleDirectory ?? undefined,
-    expectedBundleSha256: expectedBundleSha256 ?? undefined, validate };
+    expectedBundleSha256: expectedBundleSha256 ?? undefined, validate, reportValidation, baseline: baseline ?? undefined,
+    merge: merge == null ? undefined : { base: merge.base, source: merge.source } };
 }
 
 function checkTerm(term: Term): void {
@@ -84,12 +96,12 @@ function checkTerm(term: Term): void {
   }
 }
 
-function parse(text: string, format: Format): Quad[] {
+function parse(text: string, format: Format | 'ntriples'): Quad[] {
   let quads: Quad[];
   try {
-    quads = parseModelText(text, formatInfo(format).mediaType);
+    quads = parseModelText(text, format === 'ntriples' ? 'application/n-triples' : formatInfo(format).mediaType);
   } catch {
-    throw new InputError(`The model is not valid ${format === 'trig' ? 'TriG' : 'Turtle'}.`);
+    throw new InputError(`The model is not valid ${format === 'ntriples' ? 'N-Triples' : format === 'trig' ? 'TriG' : 'Turtle'}.`);
   }
   requireInput(quads.length <= MAX_QUADS, 'The RDF statement limit was exceeded.');
   for (const quad of quads) checkTerm(quad);
@@ -111,6 +123,10 @@ function termIdentity(term: Term): unknown {
   return [term.termType, term.value];
 }
 
+function tripleIdentity(quad: Quad): string {
+  return JSON.stringify([termIdentity(quad.subject), termIdentity(quad.predicate), termIdentity(quad.object)]);
+}
+
 function sameQuads(before: readonly Quad[], after: readonly Quad[], withGraphs: boolean, message: string): void {
   const keys = (quads: readonly Quad[]) => new Set(quads.map(q => JSON.stringify([
     termIdentity(q.subject), termIdentity(q.predicate), termIdentity(q.object), ...(withGraphs ? [termIdentity(q.graph)] : []),
@@ -120,7 +136,43 @@ function sameQuads(before: readonly Quad[], after: readonly Quad[], withGraphs: 
   requireInput(left.size === right.size && [...left].every(key => right.has(key)), message);
 }
 
-function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<string>): void {
+function declaredMetamodels(quads: readonly Quad[], modelIri: string): Set<string> {
+  const declared = new Set<string>();
+  for (const quad of quads) {
+    if (quad.subject.value !== modelIri ||
+      (quad.predicate.value !== IRI.modelConformsToMetamodel && quad.predicate.value !== IRI.legacyConformsToMetamodel)) continue;
+    requireInput(quad.object.termType === 'NamedNode', 'Declared metamodels must be identified by IRI.');
+    declared.add(quad.object.value);
+  }
+  if (!declared.size) declared.add(DEFAULT_METAMODEL.metamodelIri);
+  return declared;
+}
+
+function sameMetamodels(left: Set<string>, right: Set<string>): boolean {
+  const identity = (iri: string) => getBundledMetamodel(iri)?.metamodelIri ?? iri;
+  const expected = new Set([...left].map(identity));
+  const actual = new Set([...right].map(identity));
+  return expected.size === actual.size && [...expected].every(iri => actual.has(iri));
+}
+
+function checkMergedGraphs(merged: readonly Quad[], parents: readonly Quad[][]) {
+  const assignments = parents.map(quads => new Map(quads.map(q => [tripleIdentity(q), q.graph.value])));
+  for (const quad of merged) {
+    const key = tripleIdentity(quad);
+    const before = assignments[0]!.get(key);
+    const sides = [assignments[1]!.get(key), assignments[2]!.get(key)];
+    const changes = new Set(sides.filter(graph => graph !== undefined && graph !== before));
+    const expected = changes.size ? [...changes][0] : before;
+    requireInput(changes.size <= 1 && quad.graph.value === expected,
+      'The merge would change a model graph beyond the input changes.');
+  }
+}
+
+function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<string>, report: boolean) {
+  const model = io.modelQuads();
+  // An edit supplies data to validate. Only sealed documents supply rules and
+  // relationship tables. ModelIO keeps the input model in the default graph.
+  if (report) store.removeQuads(model);
   const shapes = [...graphIris].flatMap(graph => store.getQuads(null, null, null, nn(graph)));
   requireInput(shapes.length > 0, 'No pinned SHACL shapes are available for this model.');
   const rdfType = NAMESPACES.rdf + 'type';
@@ -142,11 +194,33 @@ function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<
     tables: tables.size > 0 ? tables.toPlain() : null,
     sparqlContext: encodeQuads([...read].flatMap(assetQuads)),
   });
-  engine.load(encodeQuads(io.modelQuads()));
+  engine.load(encodeQuads(model));
   // Match la-gram-git publication policy. SHACL-SPARQL findings are advisory.
-  const failure = engine.validate().results.find(result => !result.sourceShape || (result.severity === 'Violation' &&
-    result.sourceConstraintComponent !== NAMESPACES.sh + 'SPARQLConstraintComponent'));
-  if (failure) throw new InputError(`Model validation failed: ${failure.message}`);
+  const results = engine.validate().results;
+  const advisory = (result: typeof results[number]) =>
+    result.sourceShape && result.sourceConstraintComponent === NAMESPACES.sh + 'SPARQLConstraintComponent';
+  const failure = results.find(result => !result.sourceShape || (result.severity === 'Violation' && !advisory(result)));
+  if (!report) {
+    if (failure) throw new InputError(`Model validation failed: ${failure.message}`);
+    return undefined;
+  }
+  // Keep the blocking finding visible even if the bounded report omits later results.
+  const findings = [failure, ...results.slice(0, 40).filter(result => result !== failure)].flatMap(result => {
+    if (!result) return [];
+    return [{
+      severity: result.severity,
+      message: result.message.slice(0, 1024),
+      ...(result.focusNode && result.focusNode.length <= 2048 && { focusNode: result.focusNode }),
+      ...(result.resultPath && result.resultPath.length <= 2048 && { resultPath: result.resultPath }),
+      ...(result.sourceShape && result.sourceShape.length <= 2048 && { sourceShape: result.sourceShape }),
+      ...(advisory(result) && { advisory: 'true' }),
+    }];
+  });
+  let bytes = 0;
+  return { blocked: failure !== undefined, findings: findings.filter(finding => {
+    bytes += Buffer.byteLength(JSON.stringify(finding), 'utf8') + 1;
+    return bytes <= 40 * 1024;
+  }) };
 }
 
 async function convert(request: Request) {
@@ -172,14 +246,12 @@ async function convert(request: Request) {
       if (requiredCore.has(asset.role)) requireInput(core[asset.role]?.includes(asset.ontologyIri),
         'The pinned bundle could not load a required core document.');
     }
-    const declared = new Set<string>();
-    for (const quad of input) {
-      if (quad.subject.value !== modelIri ||
-        (quad.predicate.value !== IRI.modelConformsToMetamodel && quad.predicate.value !== IRI.legacyConformsToMetamodel)) continue;
-      requireInput(quad.object.termType === 'NamedNode', 'Declared metamodels must be identified by IRI.');
-      declared.add(quad.object.value);
+    const declared = declaredMetamodels(input, modelIri);
+    if (request.baseline) {
+      const baseline = parse(readInputFile(request.baseline, MAX_RDF_BYTES, 'The edit baseline'), 'trig');
+      requireInput(identify(baseline) === modelIri && sameMetamodels(declaredMetamodels(baseline, modelIri), declared),
+        'An edit must keep the published model and its declared metamodel.');
     }
-    if (!declared.size) declared.add(DEFAULT_METAMODEL.metamodelIri);
     const shapeGraphs = new Set(core.coreShapes ?? []);
     for (const iri of declared) {
       const loaded = await loader.loadMetamodelByIri(iri).catch(() => {
@@ -192,19 +264,47 @@ async function convert(request: Request) {
       for (const graph of loaded.graphsByRole.shapes ?? []) shapeGraphs.add(graph);
     }
 
-    const trig = io.serialize(modelIri, { format: 'trig' });
-    const normalized = parse(trig, 'trig');
+    let trig = io.serialize(modelIri, { format: 'trig' });
+    let normalized = parse(trig, 'trig');
     requireInput(identify(normalized) === modelIri && normalized.some(q => q.subject.value === modelIri &&
       q.predicate.value === IRI.rdfType && q.object.value === IRI.Model && q.graph.value === graphs.model),
     'Canonical serialization would change the model identity.');
     sameQuads(input, normalized, request.inputFormat === 'trig', 'Canonical serialization would change RDF terms or model graph membership.');
-    if (request.validate) checkValidation(store, io, shapeGraphs);
+    if (request.merge) {
+      const readParent = (path: string) => {
+        const text = readInputFile(path, MAX_RDF_BYTES, 'A merge revision');
+        const quads = parse(text, 'trig');
+        requireInput(identify(quads) === modelIri && sameMetamodels(declaredMetamodels(quads, modelIri), declared),
+          'Merging requires the same model and declared metamodel.');
+        io.load(text, formatInfo('trig').mediaType);
+        const canonical = parse(io.serialize(modelIri, { format: 'trig' }), 'trig');
+        sameQuads(quads, canonical, true, 'A merge revision would change by canonical serialization.');
+        requireInput(quads.every(q => q.graph.termType === 'NamedNode' && allowed.has(q.graph.value)),
+          'Merging requires the same named graphs.');
+        return quads;
+      };
+      const base = readParent(request.merge.base);
+      const source = readParent(request.merge.source);
+      store.removeQuads(io.modelQuads());
+      const shapes = [...shapeGraphs].flatMap(graph => store.getQuads(null, null, null, nn(graph)));
+      const merged = mergeModel(base, input, source, store, shapes);
+      if (merged.conflicts.length) return { modelIri, assetBundle: pin, graphs, conflicts: merged.conflicts };
+      const mergedTriples = parse(merged.text, 'ntriples');
+      requireInput(identify(mergedTriples) === modelIri &&
+        sameMetamodels(declaredMetamodels(mergedTriples, modelIri), declared), 'The merge would change the model or metamodel.');
+      io.load(merged.text, 'application/n-triples');
+      trig = io.serialize(modelIri, { format: 'trig' });
+      normalized = parse(trig, 'trig');
+      sameQuads(mergedTriples, normalized, false, 'Canonical serialization would change the merged RDF terms.');
+      checkMergedGraphs(normalized, [base, input, source]);
+    }
+    const validation = request.validate ? checkValidation(store, io, shapeGraphs, request.reportValidation) : undefined;
 
     const output = request.outputFormat === 'trig' ? trig : io.serialize(modelIri, { format: 'turtle' });
     if (request.outputFormat === 'turtle') sameQuads(normalized, parse(output, 'turtle'), false, 'Turtle serialization would change RDF terms.');
     requireInput(Buffer.byteLength(output, 'utf8') <= MAX_RDF_BYTES, 'The canonical RDF exceeds the size limit.');
     writeFileSync(request.output, output, { encoding: 'utf8', flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW });
-    return { modelIri, assetBundle: pin, graphs };
+    return { modelIri, assetBundle: pin, graphs, ...(validation && { validation }) };
   } finally {
     rdfStore.dispose();
   }

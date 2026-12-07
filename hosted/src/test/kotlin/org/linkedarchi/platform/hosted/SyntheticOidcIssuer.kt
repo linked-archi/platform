@@ -59,7 +59,7 @@ internal class SyntheticOidcIssuer : AutoCloseable {
     }
 
     fun selectUser(subject: String, issuer: String = issuerUri, audience: String = clientId) {
-        require(subject in setOf("viewer", "editor", "curator", "admin", "outsider"))
+        require(subject in setOf("viewer", "analyst", "editor", "scoped-editor", "curator", "scoped-curator", "admin", "outsider"))
         nextLogin.set(Login(subject, issuer, audience))
     }
 

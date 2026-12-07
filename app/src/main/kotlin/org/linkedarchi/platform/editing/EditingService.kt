@@ -8,11 +8,14 @@ import org.eclipse.rdf4j.model.vocabulary.RDF
 internal data class Editor(
     val id: String, val tenantId: String, val privileges: Set<String>,
     val read: Set<String>, val write: Set<String>,
+    val workspaceReview: WorkspaceReview? = null,
 ) {
     fun requirePrivilege(privilege: String) {
         if (privilege !in privileges) throw EditingFailure(403, "forbidden", "This principal cannot perform the operation.")
     }
 }
+
+internal data class WorkspaceReview(val selfPublish: Boolean)
 
 internal class EditingService(
     private val store: EditingStore, private val rdf: EditingRdf, private val gitOutbox: GitOutbox? = null,
@@ -52,9 +55,8 @@ internal class EditingService(
     fun snapshot(key: ModelKey, editor: Editor, id: String): Pair<Map<String, Any>, String> {
         val definition = definition(key, editor)
         val version = version(key, id)
-        val visible = definition.graphs.filterKeys { it in editor.read }
-        val trig = if (visible == definition.graphs) version.trig else scopedRdf(version.trig, definition, visible.values)
-        return versionManifest(key, definition, version, visible, trig) to trig
+        val snapshot = scopedVersion(key, definition, version, editor.read)
+        return snapshot.manifest to snapshot.trig
     }
 
     fun submit(key: ModelKey, editor: Editor, branchId: String, base: String, removed: String, removedSha: String,
@@ -65,14 +67,16 @@ internal class EditingService(
         requireHead(branch, base)
         verifyDigest(removed, removedSha)
         verifyDigest(added, addedSha)
-        val before = rdf.read(version(key, base).trig, definition.graphs.values)
+        val target = version(key, base)
+        val before = rdf.read(target.trig, definition.graphs.values)
         val subtractions = rdf.read(removed, definition.graphs.values)
         val additions = rdf.read(added, definition.graphs.values)
         checkWrite(editor, definition, (subtractions.contexts() + additions.contexts()).map { it.stringValue() })
         if (!before.containsAll(subtractions))
             throw EditingFailure(422, "invalid_change_set", "A removed RDF quad is missing from the base version.")
         val candidate = rdf.write((before - subtractions) + additions)
-        return saveCandidate(key, editor, definition, branch, base, null, candidate, origin)
+        return saveCandidate(key, editor, definition.copy(assetBundle = target.pinnedAssets(definition)),
+            branch, base, null, candidate, origin, targetTriG = target.trig)
     }
 
     fun previewMerge(key: ModelKey, editor: Editor, targetBranch: String, sourceBranch: String,
@@ -93,8 +97,10 @@ internal class EditingService(
         val superseded = shared.flatMap { get(it).parents }.toSet()
         val base = (shared - superseded).singleOrNull()
             ?: throw EditingFailure(409, "merge_conflict", "This merge requires one unambiguous common ancestor.")
-        val result = rdf.merge(get(base).trig, get(target).trig, get(source).trig, definition)
-        return if (result.trig != null) saveCandidate(key, editor, definition, branch, base, source, result.trig, "merge")
+        val pinned = definition.copy(assetBundle = get(target).pinnedAssets(definition))
+        val result = rdf.merge(get(base).trig, get(target).trig, get(source).trig, pinned)
+        return if (result.trig != null) saveCandidate(key, editor, pinned, branch, base, source, result.trig, "merge",
+            targetTriG = get(target).trig)
         else Review(newId("review"), targetBranch, base, target, source, "conflicted", editor.id,
             "merge", null, conflicts = result.conflicts).also { store.saveReview(key, it) }
     }
@@ -111,7 +117,8 @@ internal class EditingService(
             throw EditingFailure(422, "invalid_change_set", "The branch base is missing its Git binding.")
         val trig = git.read(key, branch.name, commit) { parent -> parent == base.gitCommit || parent == publishedParent }
         rdf.read(trig, definition.graphs.values)
-        return saveCandidate(key, editor, definition, branch, expected, null, trig, "la-gram", commit)
+        return saveCandidate(key, editor, definition.copy(assetBundle = base.pinnedAssets(definition)),
+            branch, expected, null, trig, "la-gram", commit, targetTriG = base.trig)
     }
 
     fun getReview(key: ModelKey, editor: Editor, reviewId: String): Map<String, Any> =
@@ -128,20 +135,32 @@ internal class EditingService(
     private fun visibleReview(key: ModelKey, editor: Editor, reviewId: String): Review {
         val definition = definition(key, editor)
         val review = store.review(key, reviewId) ?: missing()
-        if (definition.graphs.keys.all { it in editor.read }) return review
+        val fullRead = editor.read.containsAll(definition.graphs.keys)
+        if (editor.workspaceReview != null) {
+            val ownDraft = editor.id == review.authorId && "edit" in editor.privileges
+            val reviewer = fullRead && "publish" in editor.privileges
+            if (!ownDraft && !reviewer) missing()
+        }
+        if (fullRead) return review
         if (review.authorId != editor.id) missing()
         // Findings may describe graph content that is out of this editor's scope.
         val visible = definition.graphs.filterKeys { it in editor.read }
-        return review.copy(candidate = review.candidate?.let { scopedRdf(it, definition, visible.values) },
+        return review.copy(candidate = review.candidate?.let { scopedModelTriG(it, definition, visible.values) },
             findings = emptyList(), conflicts = emptyList())
     }
 
     fun publish(key: ModelKey, editor: Editor, reviewId: String, expected: String, sha: String): Map<String, Any> {
+        return publishVersion(key, editor, reviewId, expected, sha).manifest
+    }
+
+    fun publishVersion(key: ModelKey, editor: Editor, reviewId: String, expected: String, sha: String): PublishedModelPublication {
         editor.requirePrivilege("publish")
         val definition = definition(key, editor)
-        checkWrite(editor, definition, definition.graphs.values)
+        if (editor.workspaceReview == null) checkWrite(editor, definition, definition.graphs.values)
+        else if (!editor.read.containsAll(definition.graphs.keys))
+            throw EditingFailure(403, "forbidden_graph", "Publication requires access to the full reviewed candidate.")
         val review = store.review(key, reviewId) ?: missing()
-        if (editor.id == review.authorId)
+        if (editor.id == review.authorId && editor.workspaceReview?.selfPublish != true)
             throw EditingFailure(403, "review_policy", "A separate reviewer must publish this candidate.")
         if (review.state == "conflicted")
             throw EditingFailure(409, "merge_conflict", "Resolve the merge conflict before publication.")
@@ -150,15 +169,23 @@ internal class EditingService(
         if (expected != review.targetVersion) headChanged()
         if (sha != sha256(review.candidate))
             throw EditingFailure(409, "candidate_mismatch", "The digest does not identify the reviewed candidate.")
+        val target = version(key, expected)
+        if (editor.workspaceReview != null) {
+            val before = rdf.read(target.trig, definition.graphs.values)
+            val after = rdf.read(review.candidate, definition.graphs.values)
+            val changedGraphs = ((before - after) + (after - before)).map { checkNotNull(it.context).stringValue() }.toSet()
+            checkWrite(editor, definition, changedGraphs)
+        }
         val versionId = "version-${review.id}"
         val candidate = Version(versionId, listOfNotNull(expected, review.sourceVersion), review.candidate,
-            review.gitCommit, editor.id, definition.assetBundle)
-        if (store.version(key, versionId) == null) {
+            review.gitCommit, editor.id, target.pinnedAssets(definition))
+        val created = if (store.version(key, versionId) == null) {
             requireHead(branch(key, editor, review.branchId), expected)
-            if (!store.publish(key, review.branchId, expected, candidate) && store.version(key, versionId) == null)
-                headChanged()
-        }
-        return snapshot(key, editor, versionId).first
+            store.publish(key, review.branchId, expected, candidate).also { published ->
+                if (!published && store.version(key, versionId) == null) headChanged()
+            }
+        } else false
+        return PublishedModelPublication(snapshot(key, editor, versionId).first, review.branchId, created)
     }
 
     fun publishGit(key: ModelKey, editor: Editor, branchId: String, expected: String): GitPublication {
@@ -175,16 +202,15 @@ internal class EditingService(
     }
 
     private fun saveCandidate(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, base: String,
-                              source: String?, candidate: String, origin: String, commit: String? = null): Review {
+                              source: String?, candidate: String, origin: String, commit: String? = null,
+                              targetTriG: String): Review {
         verifyModel(candidate, definition)
-        val validation = rdf.validate(candidate, definition)
+        val validation = rdf.validate(candidate, definition, targetTriG)
+        val portable = if (commit == null) validation.canonical ?: candidate else candidate
         return Review(newId("review"), branch.id, base, branch.headVersion, source,
             if (validation.blocked) "blocked" else "ready", editor.id, origin,
-            if (validation.blocked) null else candidate, commit, findings = validation.findings).also { store.saveReview(key, it) }
+            if (validation.blocked) null else portable, commit, findings = validation.findings).also { store.saveReview(key, it) }
     }
-
-    private fun scopedRdf(trig: String, definition: ModelDefinition, graphs: Collection<String>): String =
-        rdf.write(rdf.read(trig, definition.graphs.values).filter { it.context?.stringValue() in graphs })
 
     private fun definition(key: ModelKey, editor: Editor): ModelDefinition {
         if (editor.tenantId != key.tenantId || editor.read.isEmpty()) missing()

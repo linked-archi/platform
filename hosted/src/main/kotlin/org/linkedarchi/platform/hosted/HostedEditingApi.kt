@@ -1,0 +1,163 @@
+package org.linkedarchi.platform.hosted
+
+import jakarta.servlet.http.HttpServletRequest
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.StandardCharsets.UTF_8
+import java.util.UUID
+import java.util.concurrent.Semaphore
+import org.linkedarchi.platform.RdfStore
+import org.linkedarchi.platform.editing.EditingFailure
+import org.linkedarchi.platform.editing.PublishedModelEditor
+import org.slf4j.LoggerFactory
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.security.oauth2.core.oidc.user.OidcUser
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RestController
+import tools.jackson.core.JacksonException
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+
+@RestController
+@RequestMapping("/api/v1/tenants/{tenantId}/models/{modelId}")
+internal class HostedEditingApi(private val registry: HostedModelRegistry, private val writes: HostedModelWrites,
+                                 private val audit: HostedEditingAudit) {
+    private val mutationSlots = Semaphore(2)
+
+    @PostMapping("/branches", consumes = ["application/json"])
+    fun createBranch(@PathVariable tenantId: String, @PathVariable modelId: String,
+                     @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.CREATE_BRANCH, ModelWriteTarget(), request,
+            setOf("name", "fromVersion")) { editor, body ->
+            MutationResponse(editor.createBranch(body.text("name"), body.text("fromVersion")))
+        }
+
+    @PostMapping("/branches/{branchId}/change-sets", consumes = ["application/json"])
+    fun submit(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+               @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.SUBMIT, ModelWriteTarget(branchId = pathId(branchId)), request,
+            setOf("baseVersion", "removed", "added"), setOf("message", "origin")) { editor, body ->
+            val removed = body.path("removed").part()
+            val added = body.path("added").part()
+            if (body.has("message")) body.text("message")
+            val origin = if (body.has("origin")) body.text("origin") else "workspace"
+            MutationResponse(editor.submit(branchId, body.text("baseVersion"), removed.first, removed.second, added.first, added.second, origin))
+        }
+
+    @PostMapping("/branches/{branchId}/merges", consumes = ["application/json"])
+    fun merge(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+              @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.PREVIEW_MERGE, ModelWriteTarget(branchId = pathId(branchId)), request,
+            setOf("sourceBranchId", "sourceVersion", "expectedHeadVersion")) { editor, body ->
+            MutationResponse(editor.previewMerge(branchId, body.text("sourceBranchId"), body.text("expectedHeadVersion"), body.text("sourceVersion")))
+        }
+
+    @GetMapping("/reviews/{reviewId}")
+    fun review(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
+               @AuthenticationPrincipal user: OidcUser) = writes.read(tenantId, modelId, user.hostedPrincipal()).getReview(reviewId)
+
+    @GetMapping("/reviews/{reviewId}/rdf", produces = ["application/trig"])
+    fun reviewRdf(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
+                  @AuthenticationPrincipal user: OidcUser) = ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType("application/trig; charset=UTF-8"))
+        .body(writes.read(tenantId, modelId, user.hostedPrincipal()).reviewRdf(reviewId).toByteArray(UTF_8))
+
+    @PostMapping("/reviews/{reviewId}/publish", consumes = ["application/json"])
+    fun publish(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
+                @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.PUBLISH, ModelWriteTarget(reviewId = pathId(reviewId)), request,
+            setOf("expectedHeadVersion", "candidateSha256")) { editor, body ->
+            val publication = editor.publish(reviewId, body.text("expectedHeadVersion"), body.digest("candidateSha256"))
+            MutationResponse(publication.manifest, publication.branchId, repeated = !publication.created)
+        }
+
+    private data class MutationResponse(val body: Map<String, Any>, val publishedBranch: String? = null, val repeated: Boolean = false)
+
+    private fun mutate(tenant: String, model: String, user: OidcUser, action: ModelWriteAction, target: ModelWriteTarget,
+                       request: HttpServletRequest, required: Set<String>, optional: Set<String> = emptySet(),
+                       apply: (PublishedModelEditor, JsonNode) -> MutationResponse): ResponseEntity<Map<String, Any>> {
+        val principal = user.hostedPrincipal()
+        val binding = registry.find(tenant, model, principal) ?: missingModel()
+        if (!mutationSlots.tryAcquire()) throw EditingFailure(503, "unavailable", "Model editing is busy. Retry shortly.")
+        try {
+            val operation = UUID.randomUUID()
+            audit.append(operation, tenant, binding, principal, action, "started", target)
+            val response = try {
+                // Decode the bounded request before acquiring a database lock on this binding.
+                val body = readBody(request, required, optional)
+                writes.perform(tenant, model, principal, binding.workspaceId) { editor -> apply(editor, body) }
+            } catch (failure: Exception) {
+                val rejected = failure is EditingFailure && failure.status in 400..499
+                audit.append(operation, tenant, binding, principal, action, if (rejected) "rejected" else "failed", target)
+                throw failure
+            }
+            val result = response.body
+            val outcome = when {
+                response.repeated -> "repeated"
+                result["state"] == "blocked" -> "blocked"
+                result["state"] == "conflicted" -> "conflicted"
+                else -> "succeeded"
+            }
+            val resource = when (action) {
+                ModelWriteAction.CREATE_BRANCH -> ModelWriteTarget(branchId = result["id"] as String, versionId = result["headVersion"] as String)
+                ModelWriteAction.PUBLISH -> target.copy(branchId = response.publishedBranch, versionId = result["id"] as String)
+                else -> target.copy(reviewId = result["id"] as String, versionId = result["targetVersion"] as String)
+            }
+            audit.append(operation, tenant, binding, principal, action, outcome, resource)
+            return ResponseEntity.status(201).body(result)
+        } finally {
+            mutationSlots.release()
+        }
+    }
+
+    @ExceptionHandler(EditingFailure::class)
+    fun editingFailure(failure: EditingFailure): ResponseEntity<Map<String, String>> =
+        ResponseEntity.status(failure.status).contentType(MediaType.APPLICATION_JSON)
+            .body(mapOf("code" to failure.code, "message" to (failure.message ?: failure.code)))
+
+    @ExceptionHandler(Exception::class)
+    fun unavailable(failure: Exception): ResponseEntity<Map<String, String>> {
+        logger.warn("Hosted model editing failed ({}, cause {})", failure.javaClass.simpleName, failure.cause?.javaClass?.simpleName)
+        return editingFailure(EditingFailure(503, "unavailable", "The editing operation could not complete."))
+    }
+
+    private companion object {
+        val logger = LoggerFactory.getLogger(HostedEditingApi::class.java)
+        val json = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build()
+        val id = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+        val sha256 = Regex("[a-f0-9]{64}")
+
+        fun pathId(value: String): String = if (id.matches(value)) value else missingModel()
+        fun invalid(): Nothing = throw EditingFailure(422, "invalid_change_set", "The request does not match the editing contract.")
+
+        fun readBody(request: HttpServletRequest, required: Set<String>, optional: Set<String>): JsonNode {
+            val limit = RdfStore.MAX_RDF_BYTES.toInt()
+            if (request.contentLengthLong > limit) invalid()
+            val bytes = request.inputStream.readNBytes(limit + 1)
+            if (bytes.size > limit) invalid()
+            val body = try { json.readTree(UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()) }
+                catch (_: CharacterCodingException) { invalid() }
+                catch (_: JacksonException) { invalid() }
+            if (body == null || !body.isObject || !body.propertyNames().containsAll(required) ||
+                body.propertyNames().any { it !in required && it !in optional }) invalid()
+            return body
+        }
+
+        fun JsonNode.text(name: String): String = try { path(name).stringValue() ?: invalid() }
+            catch (_: JacksonException) { invalid() }
+        fun JsonNode.digest(name: String): String = text(name).takeIf(sha256::matches) ?: invalid()
+        fun JsonNode.part(): Pair<String, String> {
+            if (!isObject || propertyNames().toSet() != setOf("trig", "sha256")) invalid()
+            return text("trig") to digest("sha256")
+        }
+    }
+}

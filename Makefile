@@ -84,12 +84,19 @@ build-model-codec:
 	npm --prefix model-codec ci
 	npm --prefix model-codec run build
 
-.PHONY: qualify-canonical-models
+.PHONY: qualify-canonical-models qualify-hosted-editing
 qualify-canonical-models: qualification-setup check-docker build-model-codec
 	@test -n "$(LA_GRAM_GIT_CLI)" && test -n "$(STUDIO_ENGINE)" || { \
 		echo "Set LA_GRAM_GIT_CLI and STUDIO_ENGINE to the installed release entry points."; exit 2; \
 	}
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --la-gram-cli "$(LA_GRAM_GIT_CLI)" \
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" --studio-engine "$(STUDIO_ENGINE)"
+
+qualify-hosted-editing: qualification-setup check-docker build-model-codec
+	@test -n "$(LA_GRAM_GIT_CLI)" && test -n "$(STUDIO_ENGINE)" || { \
+		echo "Set LA_GRAM_GIT_CLI and STUDIO_ENGINE to the installed release entry points."; exit 2; \
+	}
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --editing --la-gram-cli "$(LA_GRAM_GIT_CLI)" \
 		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" --studio-engine "$(STUDIO_ENGINE)"
 
 QUALIFICATION_VENV ?= .local/qualification-venv

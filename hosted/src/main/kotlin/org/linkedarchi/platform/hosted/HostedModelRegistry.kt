@@ -4,40 +4,78 @@ import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Service
 
+internal val hostedGraphRoles = setOf("model", "semantic", "views", "provenance")
+
 data class HostedModelBinding(
     val id: String,
     val workspaceId: String,
     val modelIri: String,
     val backend: String,
     val role: String,
+    val reviewPolicy: String,
+    val editingEnabled: Boolean,
+    val readRoles: Set<String>,
+    val writeRoles: Set<String>,
 )
 
 @Service
 class HostedModelRegistry(private val jdbc: JdbcClient) {
     fun list(tenantId: String, workspaceId: String, principal: HostedPrincipal): List<HostedModelBinding> =
-        scopedBindings(SELECT_BINDINGS + " AND b.workspace_id = :workspaceId ORDER BY b.model_id", tenantId, principal)
+        scopedBindings(SELECT_READABLE + " AND b.workspace_id = :workspaceId ORDER BY b.model_id", tenantId, principal)
             .param("workspaceId", workspaceId).query(MODEL_BINDING).list()
 
     fun find(tenantId: String, modelId: String, principal: HostedPrincipal): HostedModelBinding? =
-        scopedBindings(SELECT_BINDINGS + " AND b.model_id = :modelId", tenantId, principal)
+        scopedBindings(SELECT_READABLE + " AND b.model_id = :modelId", tenantId, principal)
             .param("modelId", modelId).query(MODEL_BINDING).optional().orElse(null)
+
+    /** Called with an open transaction before an operation can change the model backend. */
+    internal fun lock(tenantId: String, modelId: String, principal: HostedPrincipal): HostedModelBinding? {
+        val locked = scopedBindings("""
+            SELECT b.model_id $JOIN_MEMBERSHIP
+             WHERE $SCOPED_PRINCIPAL AND b.model_id = :modelId
+             FOR UPDATE OF b FOR SHARE OF m, w
+        """.trimIndent(), tenantId, principal).param("modelId", modelId).query(String::class.java).optional()
+        if (locked.isEmpty) return null
+        scopedBindings("""
+            SELECT g.model_id FROM hosted_model_graph_grants g
+             WHERE g.tenant_id = :tenantId AND g.model_id = :modelId AND g.issuer = :issuer AND g.subject = :subject
+             FOR SHARE OF g
+        """.trimIndent(), tenantId, principal).param("modelId", modelId).query(String::class.java).optional()
+        return find(tenantId, modelId, principal)
+    }
 
     private fun scopedBindings(sql: String, tenantId: String, principal: HostedPrincipal): JdbcClient.StatementSpec =
         jdbc.sql(sql).param("tenantId", tenantId).param("issuer", principal.issuer).param("subject", principal.subject)
 
     private companion object {
-        const val SELECT_BINDINGS = """
-            SELECT b.model_id, b.workspace_id, b.model_iri, b.backend, m.role
+        const val JOIN_MEMBERSHIP = """
               FROM hosted_model_bindings b
+              JOIN workspaces w ON w.tenant_id = b.tenant_id AND w.id = b.workspace_id
               JOIN workspace_memberships m ON m.tenant_id = b.tenant_id AND m.workspace_id = b.workspace_id
-             WHERE b.tenant_id = :tenantId AND m.issuer = :issuer AND m.subject = :subject
+        """
+        const val SCOPED_PRINCIPAL = "b.tenant_id = :tenantId AND m.issuer = :issuer AND m.subject = :subject"
+        const val SELECT_READABLE = """
+            SELECT b.model_id, b.workspace_id, b.model_iri, b.backend, b.editing_enabled,
+                   m.role, w.review_policy, g.read_roles, g.write_roles
+              $JOIN_MEMBERSHIP
+              LEFT JOIN hosted_model_graph_grants g ON g.tenant_id = b.tenant_id AND g.model_id = b.model_id
+               AND g.issuer = m.issuer AND g.subject = m.subject
+             WHERE $SCOPED_PRINCIPAL
+               AND (cardinality(g.read_roles) > 0 OR (g.read_roles IS NULL AND NOT b.require_graph_grants))
         """
 
         val MODEL_BINDING = RowMapper { row, _ ->
             HostedModelBinding(
                 row.getString("model_id"), row.getString("workspace_id"), row.getString("model_iri"),
-                row.getString("backend"), row.getString("role"),
+                row.getString("backend"), row.getString("role"), row.getString("review_policy"),
+                row.getBoolean("editing_enabled"),
+                roles(row.getArray("read_roles")) ?: hostedGraphRoles, roles(row.getArray("write_roles")).orEmpty(),
             )
+        }
+
+        fun roles(value: java.sql.Array?): Set<String>? = value?.let {
+            try { (it.array as Array<*>).map { name -> name as String }.toSet() }
+            finally { it.free() }
         }
     }
 }

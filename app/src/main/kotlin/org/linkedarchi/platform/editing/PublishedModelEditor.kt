@@ -1,0 +1,40 @@
+package org.linkedarchi.platform.editing
+
+data class PublishedModelPublication(val manifest: Map<String, Any>, val branchId: String, val created: Boolean)
+
+/** Editing operations scoped to one model and one request's authenticated actor and grants. */
+class PublishedModelEditor internal constructor(
+    private val service: EditingService,
+    private val key: ModelKey,
+    private val actor: Editor,
+) {
+    fun createBranch(name: String, fromVersion: String): Map<String, Any> =
+        service.createBranch(key, actor, name, requestId(fromVersion)).json(key)
+
+    fun submit(branchId: String, baseVersion: String, removed: String, removedSha256: String, added: String,
+               addedSha256: String, origin: String): Map<String, Any> {
+        if (origin != "workspace") throw EditingFailure(422, "invalid_change_set", "This edit must use the workspace origin.")
+        val review = service.submit(key, actor, pathId(branchId), requestId(baseVersion), removed, removedSha256,
+            added, addedSha256, origin)
+        return service.getReview(key, actor, review.id)
+    }
+
+    fun previewMerge(targetBranch: String, sourceBranch: String, targetVersion: String, sourceVersion: String): Map<String, Any> {
+        val review = service.previewMerge(key, actor, pathId(targetBranch), requestId(sourceBranch),
+            requestId(targetVersion), requestId(sourceVersion))
+        return service.getReview(key, actor, review.id)
+    }
+
+    fun getReview(id: String): Map<String, Any> = service.getReview(key, actor, pathId(id))
+
+    fun reviewRdf(id: String): String = service.reviewRdf(key, actor, pathId(id))
+
+    fun publish(id: String, expectedHeadVersion: String, candidateSha256: String): PublishedModelPublication =
+        service.publishVersion(key, actor, pathId(id), requestId(expectedHeadVersion), candidateSha256)
+
+    private fun pathId(id: String): String = id.takeIf(editingId::matches)
+        ?: throw EditingFailure(404, "not_found", "The requested resource was not found.")
+
+    private fun requestId(id: String): String = id.takeIf(editingId::matches)
+        ?: throw EditingFailure(422, "invalid_change_set", "The request contains an invalid editing identifier.")
+}
