@@ -1,5 +1,6 @@
 package org.linkedarchi.platform.hosted
 
+import java.util.concurrent.Semaphore
 import org.linkedarchi.platform.editing.PublishedModelStore
 import org.linkedarchi.platform.editing.PublishedModelVersion
 import org.slf4j.LoggerFactory
@@ -22,6 +23,8 @@ internal class HostedModelApi(
     private val workspaces: WorkspaceRegistry,
     private val backends: HostedModelBackends,
 ) {
+    private val turtleExportSlots = Semaphore(2)
+
     @GetMapping("/workspaces/{workspaceId}/models")
     fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, @AuthenticationPrincipal user: OidcUser): Map<String, Any> {
         val principal = user.hostedPrincipal()
@@ -50,6 +53,22 @@ internal class HostedModelApi(
             @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> = ResponseEntity.ok()
         .contentType(MediaType.parseMediaType("application/trig; charset=UTF-8"))
         .body(publishedVersion(tenantId, modelId, versionId, user).trig.toByteArray(Charsets.UTF_8))
+
+    @GetMapping("/models/{modelId}/versions/{versionId}/turtle", produces = ["text/turtle"])
+    fun turtle(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
+               @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> =
+        withModel(tenantId, modelId, user) { store ->
+            val codec = backends.codec ?: throw unavailable()
+            if (!turtleExportSlots.tryAcquire())
+                throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Turtle export is busy. Retry shortly.")
+            try {
+                val rdf = store.turtle(tenantId, modelId, versionId, codec) ?: missing()
+                ResponseEntity.ok().contentType(MediaType.parseMediaType("text/turtle; charset=UTF-8"))
+                    .body(rdf.toByteArray(Charsets.UTF_8))
+            } finally {
+                turtleExportSlots.release()
+            }
+        }
 
     @GetMapping("/models/{modelId}/versions/{versionId}/storage-manifest")
     fun storageManifest(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,

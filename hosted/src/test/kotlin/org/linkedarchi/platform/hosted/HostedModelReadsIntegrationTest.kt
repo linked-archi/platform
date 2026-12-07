@@ -1,16 +1,11 @@
 package org.linkedarchi.platform.hosted
 
 import java.net.URI
-import java.net.URLEncoder
 import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.sql.Connection
-import java.time.Duration
 import java.util.HexFormat
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -28,7 +23,6 @@ import org.linkedarchi.platform.hosted.HostedTestRuntime.start
 import org.springframework.context.ConfigurableApplicationContext
 import org.testcontainers.postgresql.PostgreSQLContainer
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.json.JsonMapper
 
 @Tag("hosted-models")
 class HostedModelReadsIntegrationTest {
@@ -38,7 +32,7 @@ class HostedModelReadsIntegrationTest {
     @Test
     fun `hosted reads authorize model versions and export exact pinned TriG from both stores`() {
         val cli = Path.of(requiredEnvironment("LA_GRAM_GIT_CLI")).toRealPath()
-        val rdf4j = Rdf4jEndpoint(requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_SERVER"),
+        val rdf4j = HostedRdf4jTestEndpoint(requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_SERVER"),
             requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_REPOSITORY"))
         val artifact = fixtureBytes()
         assertEquals("3665053e23d8e054bf3383be267e6937900aa93159890f7b15839355c100a81c", digest(artifact))
@@ -145,7 +139,7 @@ class HostedModelReadsIntegrationTest {
         }
     }
 
-    private fun initializeStores(gitRoot: Path, rdf4j: Rdf4jEndpoint, cli: Path, trig: String): List<RegisteredShop> {
+    private fun initializeStores(gitRoot: Path, rdf4j: HostedRdf4jTestEndpoint, cli: Path, trig: String): List<RegisteredShop> {
         val git = PublishedModelStore.git(gitRoot).use { store ->
             listOf(
                 store.seed("test", "architecture", "shop-git", "git", trig, cli),
@@ -267,7 +261,7 @@ class HostedModelReadsIntegrationTest {
         return manifest
     }
 
-    private fun assertRdf4jContexts(rdf4j: Rdf4jEndpoint, manifest: JsonNode) {
+    private fun assertRdf4jContexts(rdf4j: HostedRdf4jTestEndpoint, manifest: JsonNode) {
         val sampleByRole = mapOf(
             "model" to "<$MODEL_IRI> a <https://meta.linked.archi/core#Model>",
             "semantic" to "<${SHOP}card-payment-serves-web-shop> <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> " +
@@ -283,23 +277,6 @@ class HostedModelReadsIntegrationTest {
                 assertTrue(rdf4j.ask(client, "ASK { GRAPH <$context> { ${sampleByRole.getValue(graph.text("role"))} } }"))
                 assertFalse(rdf4j.ask(client, "ASK { GRAPH <$logical> { ?s ?p ?o } }"))
             }
-        }
-    }
-
-    private data class Rdf4jEndpoint(val server: String, val repository: String) {
-        init {
-            require(URI(server).host == "127.0.0.1" && repository.matches(Regex("[A-Za-z0-9_-]+"))) {
-                "Pass the disposable RDF4J instance started by qualify-hosted-models.py"
-            }
-        }
-
-        fun ask(client: HttpClient, query: String): Boolean {
-            val endpoint = URI("${server.trimEnd('/')}/repositories/$repository?query=${URLEncoder.encode(query, UTF_8)}")
-            val request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(15))
-                .header("Accept", "application/sparql-results+json").GET().build()
-            val response = client.send(request, HttpResponse.BodyHandlers.ofString())
-            assertEquals(200, response.statusCode(), response.body())
-            return JSON.readTree(response.body()).required("boolean").asBoolean()
         }
     }
 
@@ -320,7 +297,6 @@ class HostedModelReadsIntegrationTest {
         const val MODEL_IRI = "${SHOP}model"
         val ROLES = setOf("model", "semantic", "views", "provenance")
         val TRIG = mapOf("Accept" to "application/trig")
-        val JSON: JsonMapper = JsonMapper.builder().build()
 
         fun modelsPath(tenant: String, workspace: String): String = "/api/v1/tenants/$tenant/workspaces/$workspace/models"
 

@@ -193,8 +193,24 @@ existing branch publication and concurrency rules.
 The hosted qualification uses real PostgreSQL and both stores on the pinned ArchiMate 4.0 Shop. It verifies
 exact RDF and asset pins, graph context read-back, cross-workspace and cross-tenant access, revocation and
 service restart. The F04 HTTP replay also verifies nine published versions, including repeated merges,
-on each backend. Canonical Turtle, declared 3.2 and Studio-extension import/export remain in the 2a exit.
+on each backend.
 [Run the hosted model qualification](hosted-foundation.md#bind-published-models-to-workspaces)
+
+**F02 canonical import and export qualified locally, 2026-12-07.** The operator importer uses the released
+kernel 0.1.8 to validate and provision Turtle or TriG using the model's declared metamodel and offline pinned
+assets. The hosted version serves its exact TriG archive and can serialize canonical la-gram Turtle using
+that version's asset pin. On Git and RDF4J, all six model/backend combinations reimported their Turtle to the
+exact archived TriG. The fixtures cover ArchiMate 4.0 Shop, a declared 3.2 raw seed and a Studio 0.1.0
+extension. RDF4J reads verify geometry, provenance and semantic data in their respective physical contexts.
+The qualification also tests workspace access and rejects unsupported graph scope, invalid authored fields
+and missing or altered assets. The released browser interoperability suite passed 57 checks. In a separate
+local file-open check, both editors read the codec's 3.2 and Studio exports in both formats. The Studio model
+re-exported all 262 quads from each editor. The 3.2 model retained all 38 original triples and both editors
+produced the same 44 quads after file-open normalization.
+[Import and qualify canonical models](hosted-foundation.md#import-a-canonical-model)
+
+Keep the full 2a exit open for the hosted two-tool edit/reload journey and the LeanIX compatibility case.
+F03/W05 cover hosted writes and the client connection, and F05 covers managed metamodel publication.
 
 ### E0 Kernel integration and ArchiMate assets
 
@@ -571,8 +587,8 @@ Prefixes name where the work happens:
    import commits and CI. The tests use the published package baseline and carry forward the W05 evidence.
 2. **Local F04 qualified on Git and RDF4J.** The HTTP and browser runs exercise outbound Git publication,
    independent branch review, merge, reload and repeat delivery on the released pins.
-3. **Qualify hosted E2/B.** Continue from the F02 workspace-bound reads. Complete canonical import/export
-   and asset qualification in F02, and connect F01 identity, roles and audit to the F03 editing routes.
+3. **Qualify hosted E2/B.** Build on F02 workspace-bound reads and locally qualified canonical import/export.
+   Connect F01 identity, roles and audit to the F03 editing routes.
    Complete manifest and provenance trust, conflict resolution and
    graph-scope checks, plus W05 scoped opening
    and pinned host delivery. Bind the hosted Git forge with authenticated working refs and service-only

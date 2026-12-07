@@ -25,12 +25,15 @@ dependencies {
 
 tasks.bootJar { archiveFileName.set("linked-archi-hosted.jar") }
 
-tasks.test { useJUnitPlatform { excludeTags("hosted-models") } }
+tasks.test { useJUnitPlatform { excludeTags("hosted-models", "hosted-canonical-models") } }
 
-tasks.register<Test>("testModelReads") {
-    description = "Run hosted model read qualification against configured fixture stores."
-    group = "verification"
-    testClassesDirs = sourceSets.test.get().output.classesDirs
-    classpath = sourceSets.test.get().runtimeClasspath
-    useJUnitPlatform { includeTags("hosted-models") }
+mapOf("testModelReads" to "hosted-models", "testCanonicalModels" to "hosted-canonical-models").forEach { (name, tag) ->
+    tasks.register<Test>(name) {
+        description = "Run $tag qualification against configured fixture stores."
+        group = "verification"
+        testClassesDirs = sourceSets.test.get().output.classesDirs
+        classpath = sourceSets.test.get().runtimeClasspath
+        useJUnitPlatform { includeTags(tag) }
+        outputs.upToDateWhen { false } // The qualification starts fresh fixture stores on each run.
+    }
 }

@@ -27,11 +27,7 @@ internal class EditingService(
         verifyModel(trig, definition)
         if (rdf.validate(trig, definition).blocked)
             throw EditingFailure(422, "validation_failed", "The initial model did not pass its pinned shape validation.")
-        val seed = Version(newId("version"), emptyList(), trig, gitSeed, assetBundle = definition.assetBundle)
-        val main = Branch(newId("branch"), "main", seed.id)
-        if (!store.provision(key, definition, main, seed))
-            throw EditingFailure(409, "branch_exists", "This model identifier is already in use.")
-        return main
+        return provisionModelSeed(store, key, definition, trig, gitSeed)
     }
 
     fun list(key: ModelKey, editor: Editor): List<Branch> {
@@ -190,15 +186,6 @@ internal class EditingService(
     private fun scopedRdf(trig: String, definition: ModelDefinition, graphs: Collection<String>): String =
         rdf.write(rdf.read(trig, definition.graphs.values).filter { it.context?.stringValue() in graphs })
 
-    private fun verifyModel(trig: String, definition: ModelDefinition) {
-        val quads = rdf.read(trig, definition.graphs.values)
-        val vf = SimpleValueFactory.getInstance()
-        val modelTypes = quads.filter(null, RDF.TYPE, vf.createIRI("https://meta.linked.archi/core#Model"))
-        if (modelTypes.size != 1 || !modelTypes.contains(vf.createIRI(definition.modelIri), RDF.TYPE,
-                vf.createIRI("https://meta.linked.archi/core#Model"), vf.createIRI(definition.graphs.getValue("model"))))
-            throw EditingFailure(422, "unsupported_dataset", "The version must preserve exactly one model identity in the model graph.")
-    }
-
     private fun definition(key: ModelKey, editor: Editor): ModelDefinition {
         if (editor.tenantId != key.tenantId || editor.read.isEmpty()) missing()
         return store.model(key) ?: missing()
@@ -229,7 +216,6 @@ internal class EditingService(
 
     private companion object {
         val branchName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
-        fun newId(prefix: String) = "$prefix-${UUID.randomUUID()}"
         fun missing(): Nothing = throw EditingFailure(404, "not_found", "The requested resource was not found.")
         fun headChanged(): Nothing = throw EditingFailure(409, "head_changed", "The target head differs from the reviewed version.")
         fun verifyDigest(text: String, expected: String) {
@@ -238,3 +224,24 @@ internal class EditingService(
         }
     }
 }
+
+internal fun verifyModel(trig: String, definition: ModelDefinition) {
+    val quads = readModelTriG(trig, definition.graphs.values)
+    val vf = SimpleValueFactory.getInstance()
+    val modelType = vf.createIRI("https://meta.linked.archi/core#Model")
+    val modelTypes = quads.filter(null, RDF.TYPE, modelType)
+    if (modelTypes.size != 1 || !modelTypes.contains(vf.createIRI(definition.modelIri), RDF.TYPE,
+            modelType, vf.createIRI(definition.graphs.getValue("model"))))
+        throw EditingFailure(422, "unsupported_dataset", "The version must preserve exactly one model identity in the model graph.")
+}
+
+internal fun provisionModelSeed(store: EditingStore, key: ModelKey, definition: ModelDefinition, trig: String,
+                                gitSeed: String? = null): Branch {
+    val seed = Version(newId("version"), emptyList(), trig, gitSeed, assetBundle = definition.assetBundle)
+    val main = Branch(newId("branch"), "main", seed.id)
+    if (!store.provision(key, definition, main, seed))
+        throw EditingFailure(409, "branch_exists", "This model identifier is already in use.")
+    return main
+}
+
+private fun newId(prefix: String) = "$prefix-${UUID.randomUUID()}"

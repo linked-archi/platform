@@ -25,5 +25,7 @@ qualification/rules/target/
 /qualification/rules/build/
 /app/bin/
 /hosted/bin/
+/model-codec/dist/
+/model-codec/node_modules/
 /integration/bin/
 /qualification/rules/bin/

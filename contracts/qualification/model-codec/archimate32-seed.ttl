@@ -1,0 +1,41 @@
+# A small 3.2 model for the two application browser handoff.
+@prefix m: <https://example.org/acme/orders/> .
+@prefix am: <https://meta.linked.archi/archimate3/onto#> .
+@prefix arch: <https://meta.linked.archi/core#> .
+@prefix arch-vis: <https://meta.linked.archi/core-vis#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+m:model a arch:Model ;
+  skos:prefLabel "Acme orders (ArchiMate 3.2)"@en ;
+  vann:preferredNamespaceUri "https://example.org/acme/orders/" ;
+  vann:preferredNamespacePrefix "m" ;
+  arch:modelConformsToMetamodel <https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2> .
+
+m:order-component a am:ApplicationComponent ;
+  arch:inModel m:model ; arch:inView m:order-view ;
+  skos:prefLabel "Order component"@en, "Composant commande"@fr ;
+  m:externalCode "ORD-32" ;
+  am:realizes m:order-service .
+
+m:order-service a am:ApplicationService ;
+  arch:inModel m:model ; arch:inView m:order-view ;
+  skos:prefLabel "Order service"@en ; prov:wasGeneratedBy <https://example.org/acme/orders/provenance/import> .
+
+<https://example.org/acme/orders/provenance/import> a prov:Activity ; prov:wasAssociatedWith <https://example.org/acme/orders/provenance/importer> .
+<https://example.org/acme/orders/provenance/importer> a prov:SoftwareAgent .
+
+m:order-view a arch:Diagram, arch:View ;
+  arch:inModel m:model ; skos:prefLabel "Order realization"@en .
+
+m:node-component a arch-vis:ArchNode ;
+  arch-vis:view m:order-view ; arch-vis:archElement m:order-component ;
+  arch-vis:bounds-x "240"^^xsd:double ; arch-vis:bounds-y "160"^^xsd:double ;
+  arch-vis:bounds-w "120"^^xsd:double ; arch-vis:bounds-h "55"^^xsd:double .
+
+m:node-service a arch-vis:ArchNode ;
+  arch-vis:view m:order-view ; arch-vis:archElement m:order-service ;
+  arch-vis:bounds-x "240"^^xsd:double ; arch-vis:bounds-y "40"^^xsd:double ;
+  arch-vis:bounds-w "120"^^xsd:double ; arch-vis:bounds-h "55"^^xsd:double .

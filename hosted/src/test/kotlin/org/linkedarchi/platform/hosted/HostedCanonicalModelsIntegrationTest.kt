@@ -1,0 +1,322 @@
+package org.linkedarchi.platform.hosted
+
+import java.net.http.HttpClient
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.concurrent.TimeUnit
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.linkedarchi.platform.editing.CanonicalModelCodec
+import org.linkedarchi.platform.editing.PublishedModelStore
+import org.linkedarchi.platform.hosted.HostedTestRuntime.browser
+import org.linkedarchi.platform.hosted.HostedTestRuntime.db
+import org.linkedarchi.platform.hosted.HostedTestRuntime.mutate
+import org.linkedarchi.platform.hosted.HostedTestRuntime.postgres
+import org.linkedarchi.platform.hosted.HostedTestRuntime.start
+import org.testcontainers.postgresql.PostgreSQLContainer
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+
+@Tag("hosted-canonical-models")
+class HostedCanonicalModelsIntegrationTest {
+    @TempDir
+    lateinit var temporary: Path
+
+    @Test
+    fun `canonical model variants survive hosted TriG and Turtle exports on both stores`() {
+        val codecEntry = Path.of(requiredEnvironment("LINKED_ARCHI_TEST_MODEL_CODEC")).toRealPath()
+        val generated = Path.of(requiredEnvironment("LINKED_ARCHI_TEST_STUDIO_FIXTURE"))
+        val bundles = generated.resolve("bundles")
+        val studio = json.readTree(Files.readAllBytes(generated.resolve("studio-qualification.json")))
+        val cases = fixtures(generated, studio)
+        val codecDriver = CodecDriver(codecEntry, bundles, temporary)
+        val expected = cases.associateWith { fixture ->
+            codecDriver.convert(fixture.input, fixture.format, "trig", fixture.bundleId)
+        }
+        val studioFixture = cases.single { it.bundleId == studio.text("bundleId") }
+        val studioPin = expected.getValue(studioFixture).bundleSha
+        val shapes = bundles.resolve(studio.text("shapesPath"))
+        verifyRejections(codecDriver, cases.first(), studioFixture, studioPin, shapes)
+
+        val gitRoot = temporary.resolve("git")
+        val rdf4j = HostedRdf4jTestEndpoint(requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_SERVER"),
+            requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_REPOSITORY"))
+        val codec = CanonicalModelCodec(codecEntry, bundles)
+        val stores = mapOf(
+            "git" to PublishedModelStore.git(gitRoot),
+            "rdf4j" to PublishedModelStore.rdf4j(rdf4j.server, rdf4j.repository),
+        )
+        val records = stores.flatMap { (backend, store) ->
+            store.use {
+                cases.map { fixture ->
+                    val artifact = expected.getValue(fixture)
+                    val id = "${fixture.name}-$backend"
+                    val result = store.provisionNormalized(TENANT, id, fixture.input, fixture.format, codec,
+                        fixture.bundleId, artifact.bundleSha)
+                    Published(id, backend, fixture, artifact, result.getValue("headVersion") as String)
+                }
+            }
+        }
+        assertTrue(expected.getValue(studioFixture).bundleSha != expected.getValue(cases.first()).bundleSha)
+
+        postgres().use { postgres ->
+            postgres.start()
+            SyntheticOidcIssuer().use { issuer ->
+                start(postgres, issuer, "--linked-archi.models.git-root=$gitRoot",
+                    "--linked-archi.models.rdf4j.server=${rdf4j.server}", "--linked-archi.models.rdf4j.repository=${rdf4j.repository}",
+                    "--linked-archi.models.codec=$codecEntry", "--linked-archi.models.bundle-directory=$bundles",
+                ).use { app ->
+                    seedRegistry(postgres, issuer.issuerUri, records)
+                    browser(app).use { anonymous -> anonymous.expectResponse(401, records.first().turtlePath, headers = TURTLE) }
+                    browser(app).use { outsider ->
+                        outsider.login(issuer, "outsider")
+                        for (record in records) outsider.expectResponse(404, record.turtlePath, headers = TURTLE)
+                    }
+                    browser(app).use { viewer ->
+                        viewer.login(issuer, "viewer")
+                        for (record in records) {
+                            viewer.expectResponse(200, record.turtlePath, headers = TURTLE)
+                            viewer.expect(403, "${record.versionPath}/storage-manifest")
+                        }
+                    }
+                    browser(app).use { admin ->
+                        admin.login(issuer, "admin")
+                        val manifests = records.associateWith { record -> qualifyExports(admin, codecDriver, record) }
+                        verifyPhysicalRdf(rdf4j, manifests)
+                        val extensionRecords = records.filter { it.fixture == studioFixture }
+                        withoutFile(shapes) {
+                            verifyUnavailableTurtle(admin, extensionRecords)
+                        }
+                        withTamperedFile(shapes) {
+                            verifyUnavailableTurtle(admin, extensionRecords)
+                        }
+                        for (record in extensionRecords) qualifyExports(admin, codecDriver, record)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun fixtures(generated: Path, studio: JsonNode): List<Fixture> {
+        val shop = fixturePath("branch-interop/shop.trig")
+        val rawLegacy = fixturePath("model-codec/archimate32-seed.ttl")
+        assertEquals("3665053e23d8e054bf3383be267e6937900aa93159890f7b15839355c100a81c", digest(Files.readAllBytes(shop)))
+        assertEquals("4663a15515886f7f4bd6e803cc73b1bc0c750e5dc116c6b046c0e6e507898c6c", digest(Files.readAllBytes(rawLegacy)))
+        return listOf(
+            Fixture("archimate4", Files.readString(shop), "trig", BUILT_IN, SHOP + "model", shopWitnesses + mapOf(
+                "model" to "<${SHOP}model> arch:modelConformsToMetamodel <https://meta.linked.archi/archimate4/metamodel#ArchiMate4>",
+                "semantic" to "<${SHOP}card-payment-serves-web-shop> rdf:reifies " +
+                    "<<( <${SHOP}card-payment> <https://meta.linked.archi/archimate4/onto#serves> <${SHOP}web-shop> )>>",
+            )),
+            Fixture("archimate32", Files.readString(rawLegacy), "turtle", BUILT_IN, ORDERS + "model", mapOf(
+                "model" to "<${ORDERS}model> arch:modelConformsToMetamodel <https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2>",
+                "semantic" to "<${ORDERS}order-component> a <https://meta.linked.archi/archimate3/onto#ApplicationComponent>; " +
+                    "skos:prefLabel \"Composant commande\"@fr; <${ORDERS}externalCode> \"ORD-32\"",
+                "views" to "<${ORDERS}node-component> vis:bounds-x \"240\"^^xsd:double",
+                "provenance" to "<${ORDERS}provenance/import> a prov:Activity",
+            )),
+            Fixture("studio", Files.readString(generated.resolve("studio-shop.trig")), "trig", studio.text("bundleId"),
+                SHOP + "model", shopWitnesses + mapOf(
+                    "model" to "<${SHOP}model> arch:modelConformsToMetamodel <${studio.text("manifestIri")}>",
+                    "semantic" to "<${SHOP}payments> a <${studio.text("typeIri")}>; <${studio.text("fieldIri")}> \"Standard\"",
+                )),
+        )
+    }
+
+    private fun verifyRejections(
+        codec: CodecDriver, shop: Fixture, studio: Fixture, studioPin: String, shapes: Path,
+    ) {
+        codec.reject(shop.input + "\n<https://off-partition.example/graph> { <urn:test:subject> <urn:test:predicate> \"outside\" . }\n",
+            "trig", BUILT_IN)
+        val invalidStudio = studio.input.lines().filterNot { it.contains("#supportTier>") }.joinToString("\n")
+        assertTrue(invalidStudio != studio.input)
+        codec.reject(invalidStudio, "trig", studio.bundleId, studioPin)
+        codec.reject(studio.input, "trig", BUILT_IN)
+        codec.reject(studio.input, "trig", studio.bundleId, "0".repeat(64))
+        withoutFile(shapes) { codec.reject(studio.input, "trig", studio.bundleId, studioPin) }
+        withTamperedFile(shapes) { codec.reject(studio.input, "trig", studio.bundleId, studioPin) }
+    }
+
+    private fun withoutFile(file: Path, work: () -> Unit) {
+        val original = Files.readAllBytes(file)
+        Files.delete(file)
+        try {
+            work()
+        } finally {
+            Files.write(file, original)
+        }
+    }
+
+    private fun withTamperedFile(file: Path, work: () -> Unit) {
+        val original = Files.readAllBytes(file)
+        Files.writeString(file, original.decodeToString() + "\n# Tampered after the bundle was pinned\n")
+        try {
+            work()
+        } finally {
+            Files.write(file, original)
+        }
+    }
+
+    private fun verifyUnavailableTurtle(browser: HostedTestBrowser, records: List<Published>) {
+        for (record in records) {
+            browser.expectResponse(503, record.turtlePath, headers = TURTLE)
+            val artifact = browser.expectResponse(200, record.rdfPath, headers = TRIG)
+            assertArrayEquals(record.artifact.bytes, artifact.body())
+        }
+    }
+
+    private fun qualifyExports(browser: HostedTestBrowser, codec: CodecDriver, record: Published): JsonNode {
+        val fixture = record.fixture
+        val manifest = browser.expect(200, record.versionPath)
+        assertEquals(fixture.modelIri, manifest.text("modelIri"))
+        assertEquals(digest(record.artifact.bytes), manifest.text("sha256"))
+        checkPin(manifest, record)
+        val logical = manifest.required("graphs").values().associate { it.text("role") to it.text("iri") }
+        assertEquals(record.artifact.graphs, logical)
+
+        val stored = browser.expect(200, "${record.versionPath}/storage-manifest")
+        assertEquals(record.backend, stored.text("backend"))
+        assertEquals(digest(record.artifact.bytes), stored.text("rdfSha256"))
+        checkPin(stored, record)
+        val storedGraphs = stored.required("graphs").values()
+        assertEquals(logical, storedGraphs.associate { it.text("role") to it.text("logicalIri") })
+        if (record.backend == "rdf4j") assertEquals(4, storedGraphs.map { it.text("context") }.toSet().size)
+        else assertTrue(storedGraphs.none { it.has("context") })
+
+        val trig = browser.expectResponse(200, record.rdfPath, headers = TRIG)
+        assertEquals("application/trig", trig.headers().firstValue("Content-Type").orElseThrow().substringBefore(';'))
+        assertArrayEquals(record.artifact.bytes, trig.body())
+        val turtle = browser.expectResponse(200, record.turtlePath, headers = TURTLE)
+        assertEquals("text/turtle", turtle.headers().firstValue("Content-Type").orElseThrow().substringBefore(';'))
+        val reimported = codec.convert(turtle.body().decodeToString(), "turtle", "trig", fixture.bundleId, record.artifact.bundleSha)
+        assertEquals(record.artifact.graphs, reimported.graphs)
+        assertEquals(record.artifact.bundleSha, reimported.bundleSha)
+        assertArrayEquals(record.artifact.bytes, reimported.bytes, "Reimporting Turtle restores every canonical version graph and term")
+        return stored
+    }
+
+    private fun verifyPhysicalRdf(rdf4j: HostedRdf4jTestEndpoint, manifests: Map<Published, JsonNode>) {
+        HttpClient.newHttpClient().use { client ->
+            for ((record, manifest) in manifests.filterKeys { it.backend == "rdf4j" }) {
+                for (graph in manifest.required("graphs").values()) {
+                    val role = graph.text("role")
+                    val context = graph.text("context")
+                    val expected = record.fixture.witnesses.getValue(role)
+                    assertTrue(rdf4j.ask(client, "$prefixes ASK { GRAPH <$context> { $expected } }"),
+                        "The ${record.fixture.name} storage graph for $role is missing $expected")
+                }
+            }
+        }
+    }
+
+    private fun checkPin(manifest: JsonNode, record: Published) {
+        val pin = manifest.required("assetBundle")
+        assertEquals(record.fixture.bundleId, pin.text("id"))
+        assertEquals(record.artifact.bundleSha, pin.text("sha256"))
+        assertTrue(pin.text("sha256").matches(Regex("[a-f0-9]{64}")))
+    }
+
+    private fun seedRegistry(postgres: PostgreSQLContainer, issuer: String, records: List<Published>) {
+        db(postgres).use { db ->
+            db.autoCommit = false
+            mutate(db, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Canonical models")
+            mutate(db, "INSERT INTO workspaces (tenant_id, id, name) VALUES (?, ?, ?)", TENANT, "models", "Models")
+            for (subject in listOf("admin", "viewer", "outsider")) {
+                mutate(db, "INSERT INTO principals (issuer, subject) VALUES (?, ?)", issuer, subject)
+            }
+            val membership = "INSERT INTO workspace_memberships (tenant_id, workspace_id, issuer, subject, role) VALUES (?, ?, ?, ?, ?)"
+            mutate(db, membership, TENANT, "models", issuer, "admin", "administrator")
+            mutate(db, membership, TENANT, "models", issuer, "viewer", "viewer")
+            val bind = "INSERT INTO hosted_model_bindings (tenant_id, model_id, workspace_id, model_iri, backend) VALUES (?, ?, ?, ?, ?)"
+            for (record in records) mutate(db, bind, TENANT, record.id, "models", record.fixture.modelIri, record.backend)
+            db.commit()
+        }
+    }
+
+    private class CodecDriver(private val entry: Path, private val bundles: Path, private val temporary: Path) {
+        fun convert(input: String, from: String, to: String, bundleId: String, pin: String? = null): Artifact {
+            val result = invoke(input, from, to, bundleId, pin)
+            assertEquals(0, result.exit, result.log)
+            val summary = json.readTree(result.log)
+            val graphs = summary.required("graphs").properties().associate { (role, iri) -> role to iri.asString() }
+            assertEquals(bundleId, summary.required("assetBundle").text("id"))
+            return Artifact(checkNotNull(result.output), graphs, summary.required("assetBundle").text("sha256"))
+        }
+
+        fun reject(input: String, from: String, bundleId: String, pin: String? = null) {
+            val result = invoke(input, from, "trig", bundleId, pin)
+            assertEquals(2, result.exit, result.log)
+            assertFalse(json.readTree(result.log).required("error").isNull)
+            assertEquals(null, result.output, "Invalid input must never write an export")
+        }
+
+        private fun invoke(input: String, from: String, to: String, bundleId: String, pin: String?): Invocation {
+            val work = Files.createTempDirectory(temporary, "codec-")
+            val source = work.resolve("input")
+            val target = work.resolve("output")
+            val log = work.resolve("result.json")
+            Files.writeString(source, input)
+            val request = mapOf("input" to source.toString(), "output" to target.toString(), "inputFormat" to from,
+                "outputFormat" to to, "bundleId" to bundleId, "bundleDirectory" to bundles.toString(),
+                "expectedBundleSha256" to pin, "validate" to true).filterValues { it != null }
+            Files.writeString(work.resolve("request.json"), json.writeValueAsString(request))
+            val process = ProcessBuilder("node", entry.toString(), "request.json")
+                .directory(work.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start()
+            try {
+                assertTrue(process.waitFor(45, TimeUnit.SECONDS), "The codec exceeded its time limit")
+                return Invocation(process.exitValue(), Files.readString(log).trim(), if (Files.exists(target)) Files.readAllBytes(target) else null)
+            } finally {
+                if (process.isAlive) process.destroyForcibly()
+            }
+        }
+
+        private data class Invocation(val exit: Int, val log: String, val output: ByteArray?)
+    }
+
+    private data class Fixture(val name: String, val input: String, val format: String, val bundleId: String,
+                               val modelIri: String, val witnesses: Map<String, String>)
+    private data class Artifact(val bytes: ByteArray, val graphs: Map<String, String>, val bundleSha: String)
+    private data class Published(val id: String, val backend: String, val fixture: Fixture, val artifact: Artifact, val version: String) {
+        val versionPath = "/api/v1/tenants/$TENANT/models/$id/versions/$version"
+        val rdfPath = "$versionPath/rdf"
+        val turtlePath = "$versionPath/turtle"
+    }
+
+    private companion object {
+        const val TENANT = "canonical"
+        const val BUILT_IN = "la-gram-bundled"
+        const val SHOP = "https://example.org/acme/shop/"
+        const val ORDERS = "https://example.org/acme/orders/"
+        val prefixes = """
+            PREFIX arch: <https://meta.linked.archi/core#>
+            PREFIX vis: <https://meta.linked.archi/core-vis#>
+            PREFIX prov: <http://www.w3.org/ns/prov#>
+            PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+            PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+            PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+        """.trimIndent()
+        val shopWitnesses = mapOf(
+            "views" to "<${SHOP}node-payments> vis:bounds-x \"440\"^^xsd:double",
+            "provenance" to "<${SHOP}shop-fixture-import> a prov:Activity",
+        )
+        val TURTLE = mapOf("Accept" to "text/turtle")
+        val TRIG = mapOf("Accept" to "application/trig")
+        val json: JsonMapper = JsonMapper.builder().build()
+
+        fun requiredEnvironment(name: String): String = checkNotNull(System.getenv(name)) { "Set $name using scripts/qualify-hosted-models.py" }
+
+        fun fixturePath(name: String): Path = generateSequence(Path.of("").toAbsolutePath(), Path::getParent)
+            .map { it.resolve("contracts/qualification").resolve(name) }.first(Files::isRegularFile)
+
+        fun JsonNode.text(name: String): String = checkNotNull(required(name).stringValue())
+
+        fun digest(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+    }
+}

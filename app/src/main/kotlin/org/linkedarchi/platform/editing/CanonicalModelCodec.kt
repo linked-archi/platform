@@ -1,0 +1,91 @@
+package org.linkedarchi.platform.editing
+
+import java.io.IOException
+import java.net.URI
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import org.linkedarchi.platform.Json
+import org.linkedarchi.platform.RdfStore
+
+internal data class CanonicalModel(val definition: ModelDefinition, val rdf: String)
+
+/** Invokes a locally installed, version-pinned kernel codec with operator-managed assets. */
+class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null) {
+    private val entry = entry.toRealPath().also { require(Files.isRegularFile(it)) { "Invalid model codec entry point." } }
+    private val bundleDirectory = bundleDirectory?.toRealPath()?.also {
+        require(Files.isDirectory(it)) { "Invalid model codec bundle directory." }
+    }
+
+    internal fun convert(input: String, inputFormat: String, outputFormat: String, bundleId: String,
+                         expectedBundleSha256: String?, validate: Boolean): CanonicalModel {
+        require(inputFormat in formats && outputFormat in formats) { "Use the turtle or trig model format." }
+        require(editingId.matches(bundleId)) { "Invalid asset bundle identifier." }
+        require(expectedBundleSha256 == null || sha256Pattern.matches(expectedBundleSha256)) { "Invalid asset bundle digest." }
+        if (input.length > RdfStore.MAX_RDF_BYTES) invalidSize()
+        val inputBytes = try {
+            UTF_8.newEncoder().encode(CharBuffer.wrap(input)).let { buffer ->
+                if (buffer.remaining() > RdfStore.MAX_RDF_BYTES) invalidSize()
+                ByteArray(buffer.remaining()).also { buffer.get(it) }
+            }
+        } catch (_: CharacterCodingException) {
+            throw EditingFailure(422, "invalid_rdf", "The RDF is not valid UTF-8.")
+        }
+
+        return scratch { directory ->
+            val inputFile = directory.resolve("input.${extension(inputFormat)}")
+            val outputFile = directory.resolve("output.${extension(outputFormat)}")
+            val requestFile = directory.resolve("request.json")
+            Files.write(inputFile, inputBytes)
+            Files.writeString(requestFile, Json.encode(buildMap {
+                put("input", inputFile.fileName.toString())
+                put("output", outputFile.fileName.toString())
+                put("inputFormat", inputFormat)
+                put("outputFormat", outputFormat)
+                put("bundleId", bundleId)
+                put("bundleDirectory", bundleDirectory?.toString())
+                expectedBundleSha256?.let { put("expectedBundleSha256", it) }
+                put("validate", validate)
+            }))
+
+            val result = tool(directory, listOf("node", entry.toString(), requestFile.fileName.toString()),
+                maxBytes = 64 * 1024, inheritEnvironment = false)
+            if (result.code !in setOf(0, 2)) throw IOException("The model codec exited ${result.code}.")
+            val response = try { EditingRecords.parse(decodeUtf8(result.bytes)) }
+            catch (failure: Exception) { throw IOException("The model codec returned invalid metadata.", failure) }
+            if (result.code == 2) throw EditingFailure(422, "invalid_rdf", response.text("error"))
+
+            val bundle = EditingRecords.asset(response.path("assetBundle"))
+            if (bundle.id != bundleId || (expectedBundleSha256 != null && bundle.sha256 != expectedBundleSha256))
+                throw IOException("The model codec returned a different asset bundle pin.")
+            val modelIri = response.text("modelIri")
+            val graphs = EditingRecords.stringMap(response.path("graphs"))
+            if (!absolute(modelIri) || graphs.keys != graphRoles.toSet() || graphs.values.toSet().size != graphRoles.size ||
+                !graphs.values.all(::absolute))
+                throw IOException("The model codec returned invalid logical graph metadata.")
+            val definition = ModelDefinition(modelIri, bundle, graphRoles.associateWith(graphs::getValue))
+            val output = readUtf8File(outputFile, RdfStore.MAX_RDF_BYTES.toInt())
+            CanonicalModel(definition, output)
+        }
+    }
+
+    private companion object {
+        val formats = setOf("turtle", "trig")
+        fun extension(format: String) = if (format == "turtle") "ttl" else "trig"
+        fun absolute(value: String) = runCatching { URI.create(value).isAbsolute }.getOrDefault(false)
+        fun invalidSize(): Nothing = throw EditingFailure(422, "invalid_rdf", "The RDF size limit was exceeded.")
+    }
+}
+
+internal fun readUtf8File(path: Path, limit: Int): String {
+    if (!Files.isRegularFile(path, NOFOLLOW_LINKS)) throw IOException("Expected a regular UTF-8 file.")
+    val bytes = Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(limit + 1) }
+    if (bytes.size > limit) throw IOException("The file exceeds its size limit.")
+    return decodeUtf8(bytes)
+}
+
+private fun decodeUtf8(bytes: ByteArray): String = UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()

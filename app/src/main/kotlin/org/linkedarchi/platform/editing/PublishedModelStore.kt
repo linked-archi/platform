@@ -63,6 +63,27 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         return service.bootstrap(key, admin, modelIri, trig, sha256(trig), gitSeed = null).json(key)
     }
 
+    /** Normalize and validate an operator-supplied seed with its exact metamodel assets before storing it. */
+    fun provisionNormalized(tenantId: String, modelId: String, input: String, format: String, codec: CanonicalModelCodec,
+                            bundleId: String, expectedBundleSha256: String? = null): Map<String, Any> {
+        val key = ModelKey(tenantId, modelId)
+        val normalized = codec.convert(input, format, "trig", bundleId, expectedBundleSha256, validate = true)
+        verifyModel(normalized.rdf, normalized.definition)
+        return provisionModelSeed(store, key, normalized.definition, normalized.rdf).json(key)
+    }
+
+    /** Export the complete immutable version using the asset pin recorded when that version was stored. */
+    fun turtle(tenantId: String, modelId: String, versionId: String, codec: CanonicalModelCodec): String? {
+        if (!editingId.matches(versionId)) return null
+        val key = ModelKey(tenantId, modelId)
+        val definition = store.model(key) ?: return null
+        val version = store.version(key, versionId) ?: return null
+        val pin = version.pinnedAssets(definition)
+        val exported = codec.convert(version.trig, "trig", "turtle", pin.id, pin.sha256, validate = false)
+        check(exported.definition == definition.copy(assetBundle = pin)) { "Canonical export changed the stored model identity or graph IRIs." }
+        return exported.rdf
+    }
+
     override fun close() = store.close()
 
     companion object {

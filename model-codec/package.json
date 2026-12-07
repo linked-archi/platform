@@ -1,0 +1,15 @@
+{
+  "name": "@linked.archi/platform-model-codec",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@linked.archi/kernel": "0.1.8",
+    "oxigraph": "0.5.13"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

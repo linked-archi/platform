@@ -3,9 +3,11 @@ package org.linkedarchi.platform.hosted
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.net.URI
+import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.charset.StandardCharsets.UTF_8
 import java.sql.Connection
 import java.sql.DriverManager
 import java.time.Duration
@@ -138,3 +140,24 @@ internal class HostedTestBrowser(private val base: URI) : AutoCloseable {
 }
 
 internal data class HostedCsrf(val header: String, val token: String)
+
+internal class HostedRdf4jTestEndpoint(val server: String, val repository: String) {
+    init {
+        require(URI(server).host == "127.0.0.1" && repository.matches(Regex("[A-Za-z0-9_-]+"))) {
+            "Pass the disposable RDF4J instance started by qualify-hosted-models.py"
+        }
+    }
+
+    fun ask(client: HttpClient, query: String): Boolean {
+        val endpoint = URI("${server.trimEnd('/')}/repositories/$repository?query=${URLEncoder.encode(query, UTF_8)}")
+        val request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(15))
+            .header("Accept", "application/sparql-results+json").GET().build()
+        val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+        assertEquals(200, response.statusCode(), response.body())
+        return json.readTree(response.body()).required("boolean").asBoolean()
+    }
+
+    private companion object {
+        val json: JsonMapper = JsonMapper.builder().build()
+    }
+}

@@ -137,9 +137,11 @@ internal data class ToolResult(val code: Int, val bytes: ByteArray) {
     val text: String get() = bytes.toString(Charsets.UTF_8)
 }
 
-internal fun tool(directory: Path, command: List<String>, maxBytes: Int = 1024 * 1024): ToolResult {
+internal fun tool(directory: Path, command: List<String>, maxBytes: Int = 1024 * 1024,
+                  inheritEnvironment: Boolean = true): ToolResult {
     val process = ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).apply {
         environment().apply {
+            if (!inheritEnvironment) keys.retainAll(setOf("PATH"))
             keys.removeIf { it.startsWith("GIT_") || it.startsWith("NODE_") }
             put("GIT_CONFIG_NOSYSTEM", "1")
             put("GIT_CONFIG_GLOBAL", "/dev/null")
