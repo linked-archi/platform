@@ -25,6 +25,35 @@
     }
   ],
   "paths": {
+    "/models/{modelId}/editing-access": {
+      "parameters": [{"$ref": "#/components/parameters/modelId"}],
+      "get": {
+        "operationId": "getHostedEditingAccess",
+        "summary": "Get the signed-in member's editing capabilities for this model",
+        "description": "Hosted session only. These flags describe available actions. Each operation still checks the current workspace role, graph grants, and review policy.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {
+            "description": "Capabilities at the time of the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["propose", "publish"],
+                  "properties": {
+                    "propose": {"type": "boolean"},
+                    "publish": {"type": "boolean"}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
     "/models/{modelId}/branches": {
       "parameters": [
         {

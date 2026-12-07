@@ -34,6 +34,14 @@ internal class HostedModelApi(
         })
     }
 
+    @GetMapping("/models/{modelId}/editing-access")
+    fun editingAccess(@PathVariable tenantId: String, @PathVariable modelId: String, @AuthenticationPrincipal user: OidcUser) =
+        withModel(tenantId, modelId, user) { _, binding ->
+            val writable = binding.editingEnabled && backends.codec != null && binding.writeRoles.isNotEmpty()
+            mapOf("propose" to (writable && binding.canDraft),
+                "publish" to (writable && binding.canReview && binding.readRoles == hostedGraphRoles))
+        }
+
     @GetMapping("/models/{modelId}/branches")
     fun branches(@PathVariable tenantId: String, @PathVariable modelId: String, @AuthenticationPrincipal user: OidcUser) =
         withModel(tenantId, modelId, user) { store, _ -> mapOf("branches" to store.branches(tenantId, modelId)) }

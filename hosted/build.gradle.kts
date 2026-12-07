@@ -25,10 +25,10 @@ dependencies {
 
 tasks.bootJar { archiveFileName.set("linked-archi-hosted.jar") }
 
-tasks.test { useJUnitPlatform { excludeTags("hosted-models", "hosted-canonical-models", "hosted-editing") } }
+tasks.test { useJUnitPlatform { excludeTags("hosted-models", "hosted-canonical-models", "hosted-editing", "workspace-oidc") } }
 
 mapOf("testModelReads" to "hosted-models", "testCanonicalModels" to "hosted-canonical-models",
-    "testEditing" to "hosted-editing").forEach { (name, tag) ->
+    "testEditing" to "hosted-editing", "testWorkspaceOidc" to "workspace-oidc").forEach { (name, tag) ->
     tasks.register<Test>(name) {
         description = "Run $tag qualification against configured fixture stores."
         group = "verification"

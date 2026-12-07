@@ -16,9 +16,11 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.time.Instant
 import java.util.Base64
 import java.util.Date
+import java.util.HexFormat
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -45,6 +47,7 @@ internal class SyntheticOidcIssuer : AutoCloseable {
 
     private val allowedRedirect = AtomicReference<String>()
     private val nextLogin = AtomicReference<Login>()
+    private val browserControlSecret = AtomicReference<String>()
     private val codes = ConcurrentHashMap<String, Authorization>()
 
     init {
@@ -59,9 +62,17 @@ internal class SyntheticOidcIssuer : AutoCloseable {
     }
 
     fun selectUser(subject: String, issuer: String = issuerUri, audience: String = clientId) {
-        require(subject in setOf("viewer", "analyst", "editor", "scoped-editor", "curator", "scoped-curator", "admin", "outsider"))
+        require(subject in testSubjects)
         nextLogin.set(Login(subject, issuer, audience))
     }
+
+    fun enableBrowserControl(): BrowserControl {
+        val secret = HexFormat.of().formatHex(ByteArray(32).also { SecureRandom().nextBytes(it) })
+        check(browserControlSecret.compareAndSet(null, secret))
+        return BrowserControl("$issuerUri/test-select-user", secret)
+    }
+
+    data class BrowserControl(val url: String, val secret: String)
 
     private fun handle(exchange: HttpExchange) = exchange.use {
         try {
@@ -70,11 +81,29 @@ internal class SyntheticOidcIssuer : AutoCloseable {
                 "GET" to "/jwks" -> send(exchange, 200, JWKSet(key.toPublicJWK()).toJSONObject())
                 "GET" to "/authorize" -> authorize(exchange)
                 "POST" to "/token" -> token(exchange)
+                "POST" to "/test-select-user" -> selectBrowserUser(exchange)
                 else -> send(exchange, 404, mapOf("error" to "not_found"))
             }
         } catch (_: IllegalArgumentException) {
             send(exchange, 400, mapOf("error" to "invalid_request"))
         }
+    }
+
+    private fun selectBrowserUser(exchange: HttpExchange) {
+        val secret = browserControlSecret.get()
+        val authorization = exchange.requestHeaders.getFirst("Authorization").orEmpty()
+        if (secret == null || !MessageDigest.isEqual("Bearer $secret".toByteArray(UTF_8), authorization.toByteArray(UTF_8))) {
+            send(exchange, 404, mapOf("error" to "not_found"))
+            return
+        }
+        val subject = exchange.requestBody.readNBytes(32).toString(UTF_8)
+        require(subject in testSubjects)
+        if (!nextLogin.compareAndSet(null, Login(subject, issuerUri, clientId))) {
+            send(exchange, 409, mapOf("error" to "login_pending"))
+            return
+        }
+        exchange.responseHeaders.set("Cache-Control", "no-store")
+        exchange.sendResponseHeaders(204, -1)
     }
 
     private fun discovery(exchange: HttpExchange) = send(exchange, 200, mapOf(
@@ -170,6 +199,7 @@ internal class SyntheticOidcIssuer : AutoCloseable {
     }
 
     private companion object {
+        val testSubjects = setOf("viewer", "analyst", "editor", "scoped-editor", "curator", "scoped-curator", "admin", "outsider")
         val pkceChallenge = Regex("[A-Za-z0-9_-]{43}")
         val pkceVerifier = Regex("[A-Za-z0-9._~-]{43,128}")
 

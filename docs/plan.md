@@ -337,9 +337,15 @@ the versioned model.
 backend it exercises scoped reads, CSRF, revocation on live sessions, stale and conflicting reviews,
 four-eyes and self-publish, and exact publication and restart reads. A Studio-authored extension both
 blocked a removal of its required field and merged a valid field edit with an independent branch edit.
-The F02 hosted read and canonical round-trip suites passed in the same run. The actual Workspace and
-la-gram Git clients still need the hosted journey described below.
+The F02 hosted read and canonical round-trip suites passed in the same run. The full hosted Workspace
+and la-gram Git journey remains an E2 check.
 [Enable and qualify hosted editing](hosted-foundation.md#enable-hosted-editing)
+
+**W05 hosted Workspace sign-in, 2026-12-07.** The Workspace browser uses the platform's same-origin OIDC
+session, obtains CSRF values for writes and reads model-scoped action flags. The browser qualification on
+Git and RDF4J proves editor submission, separate curator publication, viewer refresh to identical TriG,
+stale draft retention, and audit attribution after restart. The asset files come from the installed
+kernel pin. [Qualify Workspace sign-in](hosted-foundation.md#qualify-workspace-sign-in)
 
 **Exit:**
 
@@ -602,9 +608,9 @@ Prefixes name where the work happens:
    import commits and CI. The tests use the published package baseline and carry forward the W05 evidence.
 2. **Local F04 qualified on Git and RDF4J.** The HTTP and browser runs exercise outbound Git publication,
    independent branch review, merge, reload and repeat delivery on the released pins.
-3. **Qualify hosted E2/B.** Build on F02 canonical import/export and the F03 OIDC editing API. Connect
-   the Workspace platform source to hosted sessions and CSRF, then qualify scoped opening, conflict resolution
-   and pinned host delivery. Bind the hosted Git forge with authenticated working refs and service-only
+3. **Qualify hosted E2/B.** Build on F02 canonical import/export, the F03 OIDC editing API and the signed-in
+   Workspace flow. Qualify scoped opening, conflict resolution and pinned host delivery. Bind the hosted Git
+   forge with authenticated working refs and service-only
    publication refs. Check source refresh against approved edits and repeat the two-tool publication journey
    against hosted identity and both stores. Qualify recovery of audit attempts interrupted during publication.
    Use the existing [E2 exit](#e2-server-editing-contract).

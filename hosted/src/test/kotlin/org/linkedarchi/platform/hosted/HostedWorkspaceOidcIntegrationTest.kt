@@ -1,0 +1,202 @@
+package org.linkedarchi.platform.hosted
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.sql.Connection
+import java.util.HexFormat
+import java.util.concurrent.TimeUnit
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.linkedarchi.platform.editing.CanonicalModelCodec
+import org.linkedarchi.platform.editing.PublishedModelStore
+import org.linkedarchi.platform.hosted.HostedTestRuntime.browser
+import org.linkedarchi.platform.hosted.HostedTestRuntime.db
+import org.linkedarchi.platform.hosted.HostedTestRuntime.mutate
+import org.linkedarchi.platform.hosted.HostedTestRuntime.origin
+import org.linkedarchi.platform.hosted.HostedTestRuntime.postgres
+import org.linkedarchi.platform.hosted.HostedTestRuntime.start
+import org.springframework.context.ConfigurableApplicationContext
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+
+@Tag("workspace-oidc")
+class HostedWorkspaceOidcIntegrationTest {
+    @TempDir
+    lateinit var temporary: Path
+
+    @Test
+    fun `signed in Workspace editors publish reviewed models to both hosted stores`() {
+        val codecEntry = envPath("LINKED_ARCHI_TEST_MODEL_CODEC")
+        val workspace = envPath("LINKED_ARCHI_TEST_WORKSPACE")
+        val endpoint = HostedRdf4jTestEndpoint(requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_SERVER"),
+            requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_REPOSITORY"))
+        val gitRoot = temporary.resolve("git")
+        val codec = CanonicalModelCodec(codecEntry)
+        val seed = Files.readString(shopFixture())
+        val models = mapOf(
+            "git" to PublishedModelStore.git(gitRoot).use { seed(it, codec, "shop-git", seed) },
+            "rdf4j" to PublishedModelStore.rdf4j(endpoint.server, endpoint.repository).use { seed(it, codec, "shop-rdf4j", seed) },
+        )
+        val staticRoot = temporary.resolve("static")
+        val landingPage = staticRoot.resolve("host-test/platform.html")
+        Files.createDirectories(landingPage.parent)
+        Files.copy(workspace.resolve("host-test/platform.html"), landingPage)
+        val properties = arrayOf("--linked-archi.models.git-root=$gitRoot", "--linked-archi.models.codec=$codecEntry",
+            "--linked-archi.models.rdf4j.server=${endpoint.server}", "--linked-archi.models.rdf4j.repository=${endpoint.repository}")
+        postgres().use { postgres ->
+            postgres.start()
+            SyntheticOidcIssuer().use { issuer ->
+                val evidence = start(postgres, issuer, *properties, "--linked-archi.web.after-sign-in=/host-test/platform.html",
+                    "--spring.web.resources.static-locations=${staticRoot.toUri()}").use { app ->
+                    db(postgres).use { seedRegistry(it, issuer.issuerUri, models) }
+                    runWorkspace(workspace, app, issuer.enableBrowserControl(), models)
+                }
+                assertEquals(models.keys, evidence.propertyNames().toSet())
+                start(postgres, issuer, *properties).use { app ->
+                    browser(app).use { viewer ->
+                        viewer.login(issuer, "viewer")
+                        for ((backend, model) in models) {
+                            val published = evidence.required(backend)
+                            checkPublication(viewer, model, published)
+                            db(postgres).use { checkAudit(it, model, published, issuer.issuerUri) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun seed(store: PublishedModelStore, codec: CanonicalModelCodec, model: String, input: String): Seed {
+        val branch = store.provisionNormalized(TENANT, model, input, "trig", codec, "la-gram-bundled")
+        val version = branch.getValue("headVersion") as String
+        val stored = checkNotNull(store.version(TENANT, model, version))
+        return Seed(model, branch.getValue("id") as String, version, stored.trig.toByteArray())
+    }
+
+    private fun seedRegistry(connection: Connection, issuer: String, models: Map<String, Seed>) {
+        connection.autoCommit = false
+        mutate(connection, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Workspace OIDC qualification")
+        mutate(connection, "INSERT INTO workspaces (tenant_id, id, name) VALUES (?, ?, ?)", TENANT, WORKSPACE, "Architecture")
+        val subjects = listOf("viewer", "editor", "curator")
+        for (subject in subjects) {
+            mutate(connection, "INSERT INTO principals (issuer, subject) VALUES (?, ?)", issuer, subject)
+            mutate(connection, "INSERT INTO workspace_memberships (tenant_id, workspace_id, issuer, subject, role) VALUES (?, ?, ?, ?, ?)",
+                TENANT, WORKSPACE, issuer, subject, subject)
+        }
+        val insertModel = """
+            INSERT INTO hosted_model_bindings (tenant_id, model_id, workspace_id, model_iri, backend, editing_enabled, require_graph_grants)
+            VALUES (?, ?, ?, ?, ?, true, true)
+        """.trimIndent()
+        val insertGrant = """
+            INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
+            VALUES (?, ?, ?, ?, ?::text[], ?::text[])
+        """.trimIndent()
+        val all = "{model,semantic,views,provenance}"
+        for ((backend, model) in models) {
+            mutate(connection, insertModel, TENANT, model.id, WORKSPACE, MODEL_IRI, backend)
+            for (subject in subjects) {
+                mutate(connection, insertGrant, TENANT, model.id, issuer, subject, all, if (subject == "viewer") "{}" else all)
+            }
+        }
+        connection.commit()
+    }
+
+    private fun runWorkspace(workspace: Path, app: ConfigurableApplicationContext, control: SyntheticOidcIssuer.BrowserControl,
+                             models: Map<String, Seed>): JsonNode {
+        val fixture = workspace.resolve("scripts/verify-hosted-oidc.mjs")
+        check(Files.isRegularFile(fixture)) { "The Workspace checkout must contain scripts/verify-hosted-oidc.mjs" }
+        val config = temporary.resolve("workspace-oidc.json")
+        val evidence = temporary.resolve("workspace-evidence.json")
+        val log = temporary.resolve("workspace-playwright.log")
+        Files.write(config, json.writeValueAsBytes(mapOf(
+            "baseUrl" to origin(app).toString(),
+            "tenantId" to TENANT,
+            "models" to models.mapValues { (_, model) -> model.id },
+            "assetBase" to "/pinned/",
+            "assetManifestUrl" to "/platform-assets.json",
+            "issuerControlUrl" to control.url,
+            "issuerControlSecret" to control.secret,
+            "evidencePath" to evidence.toString(),
+        )))
+        val process = ProcessBuilder("node", fixture.toString(), config.toString()).directory(workspace.toFile())
+            .redirectErrorStream(true).redirectOutput(log.toFile()).start()
+        try {
+            assertTrue(process.waitFor(180, TimeUnit.SECONDS), "Workspace browser qualification timed out")
+            assertEquals(0, process.exitValue()) { Files.readString(log).takeLast(10_000) }
+            assertTrue(Files.isRegularFile(evidence), "Workspace browser qualification did not write publication evidence")
+            return json.readTree(Files.readAllBytes(evidence))
+        } finally {
+            if (process.isAlive) {
+                process.descendants().use { children -> children.forEach { it.destroyForcibly() } }
+                process.destroyForcibly()
+            }
+        }
+    }
+
+    private fun checkPublication(browser: HostedTestBrowser, model: Seed, evidence: JsonNode) {
+        val version = evidence.text("versionId")
+        assertNotEquals(model.version, version)
+        val head = browser.expect(200, "${model.path}/branches/${model.branch}")
+        assertEquals(version, head.text("headVersion"))
+        val metadata = browser.expect(200, "${model.path}/versions/$version")
+        assertEquals(listOf(model.version), metadata.required("parents").values().map { it.stringValue() })
+        val current = browser.expectResponse(200, "${model.path}/versions/$version/rdf", headers = TRIG).body()
+        assertEquals(metadata.text("sha256"), digest(current))
+        assertNotEquals(digest(model.trig), digest(current))
+        val before = browser.expectResponse(200, "${model.path}/versions/${model.version}/rdf", headers = TRIG).body()
+        assertArrayEquals(model.trig, before)
+    }
+
+    private fun checkAudit(db: Connection, model: Seed, evidence: JsonNode, issuer: String) {
+        db.prepareStatement("""
+            SELECT action, actor_issuer, actor_subject, workspace_id, branch_id, version_id
+              FROM audit_events WHERE tenant_id = ? AND model_id = ? AND review_id = ? AND outcome = 'succeeded'
+             ORDER BY id
+        """.trimIndent()).use { statement ->
+            statement.setString(1, TENANT)
+            statement.setString(2, model.id)
+            statement.setString(3, evidence.text("reviewId"))
+            statement.executeQuery().use { rows ->
+                val expected = listOf(
+                    Triple("model.change.submit", "editor", model.version),
+                    Triple("model.review.publish", "curator", evidence.text("versionId")),
+                )
+                for ((action, subject, version) in expected) {
+                    assertTrue(rows.next(), "Missing durable audit receipt for $action by $subject on ${model.id}")
+                    assertEquals(action, rows.getString("action"))
+                    assertEquals(issuer, rows.getString("actor_issuer"))
+                    assertEquals(subject, rows.getString("actor_subject"))
+                    assertEquals(WORKSPACE, rows.getString("workspace_id"))
+                    assertEquals(model.branch, rows.getString("branch_id"))
+                    assertEquals(version, rows.getString("version_id"))
+                }
+                assertTrue(!rows.next(), "Repeated successful audit receipts for one tested publication")
+            }
+        }
+    }
+
+    private data class Seed(val id: String, val branch: String, val version: String, val trig: ByteArray) {
+        val path = "/api/v1/tenants/$TENANT/models/$id"
+    }
+
+    private companion object {
+        const val TENANT = "workspace-oidc"
+        const val WORKSPACE = "architecture"
+        const val MODEL_IRI = "https://example.org/acme/shop/model"
+        val TRIG = mapOf("Accept" to "application/trig")
+        val json: JsonMapper = JsonMapper.builder().build()
+
+        fun requiredEnvironment(name: String): String = checkNotNull(System.getenv(name)) { "Set $name using make qualify-workspace-oidc" }
+        fun envPath(name: String): Path = Path.of(requiredEnvironment(name)).toRealPath()
+        fun digest(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        fun JsonNode.text(name: String): String = checkNotNull(required(name).stringValue())
+        fun shopFixture(): Path = generateSequence(Path.of("").toAbsolutePath(), Path::getParent)
+            .map { it.resolve("contracts/qualification/branch-interop/shop.trig") }.first(Files::isRegularFile)
+    }
+}

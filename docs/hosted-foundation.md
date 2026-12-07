@@ -35,6 +35,17 @@ The listener is on `127.0.0.1`. Serve it through an HTTPS reverse proxy for brow
 `/oauth2/authorization/platform` to sign in. The application session uses an HttpOnly, Secure, SameSite=Lax
 cookie, with a 30-minute idle timeout. Sign in again after an application restart.
 
+When Workspace is hosted at `/workspace/` on the same origin, set the fixed post-login landing path.
+
+```yaml
+linked-archi:
+  web:
+    after-sign-in: /workspace/
+```
+
+The default landing path is `/api/v1/session`. The reverse proxy serves the configured Workspace page
+and its pinned assets and passes the API and OIDC routes to the hosted service.
+
 Provision each workspace and its memberships after the migration. For example, an operator can use `psql`
 with `issuer` and `admin_subject` set to the exact issuer URI and the provider's subject for the account.
 
@@ -206,6 +217,11 @@ with the assets pinned to the target version. A write that touches any unauthori
 in full. Scoped TriG reads include only permitted graphs and return a matching version digest. Turtle and
 the administrator storage manifest require a complete graph read grant.
 
+Workspace can use `authentication: 'session'` for a platform source. Its model-specific
+`GET /api/v1/tenants/{tenantId}/models/{modelId}/editing-access` reads the current `propose` and `publish`
+flags for the session. These flags drive the available controls. The service checks its live grants and
+the workspace policy when an editing action is requested.
+
 Curators and workspace administrators with full read access can review another editor's candidate. They
 need write access to every graph changed by that candidate to publish it. Merge previews need all four
 read and write grants. Workspaces default to `four-eyes`, which requires a separate publisher. A
@@ -226,3 +242,17 @@ make qualify-hosted-editing \
   LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js \
   STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs
 ```
+
+## Qualify Workspace sign-in
+
+Run `npm ci` and `npm run build` in the Workspace checkout. With Java 25, Node.js, Docker and a Chromium
+browser available, run the signed-in browser proof from the platform checkout.
+
+```sh
+make qualify-workspace-oidc WORKSPACE_CHECKOUT=../linked-archi-workspace
+```
+
+The proof uses the built Workspace, a signed loopback OIDC issuer, PostgreSQL and both editing stores.
+An editor submits through the Workspace UI, a different curator reviews and publishes, and a viewer
+refreshes to the same RDF. The assertions cover scoped action flags, CSRF, a stale draft, the metamodel
+pin, exact publication bytes and audit attribution after a server restart.

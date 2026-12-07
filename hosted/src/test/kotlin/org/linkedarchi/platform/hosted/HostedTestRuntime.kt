@@ -44,7 +44,9 @@ internal object HostedTestRuntime {
 
     private fun port(app: ConfigurableApplicationContext): Int = app.environment.getRequiredProperty("local.server.port").toInt()
 
-    fun browser(app: ConfigurableApplicationContext): HostedTestBrowser = HostedTestBrowser(URI("http://127.0.0.1:${port(app)}"))
+    fun origin(app: ConfigurableApplicationContext): URI = URI("http://127.0.0.1:${port(app)}")
+
+    fun browser(app: ConfigurableApplicationContext): HostedTestBrowser = HostedTestBrowser(origin(app))
 
     fun db(postgres: PostgreSQLContainer): Connection =
         DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)

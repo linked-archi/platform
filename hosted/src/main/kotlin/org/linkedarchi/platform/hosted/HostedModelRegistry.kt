@@ -16,7 +16,10 @@ data class HostedModelBinding(
     val editingEnabled: Boolean,
     val readRoles: Set<String>,
     val writeRoles: Set<String>,
-)
+) {
+    internal val canReview get() = role == "curator" || role == "administrator"
+    internal val canDraft get() = canReview || role == "editor"
+}
 
 @Service
 class HostedModelRegistry(private val jdbc: JdbcClient) {
