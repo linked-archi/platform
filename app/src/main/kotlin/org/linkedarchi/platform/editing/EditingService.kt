@@ -27,7 +27,7 @@ internal class EditingService(
         verifyModel(trig, definition)
         if (rdf.validate(trig, definition).blocked)
             throw EditingFailure(422, "validation_failed", "The initial model did not pass its pinned shape validation.")
-        val seed = Version(newId("version"), emptyList(), trig, gitSeed)
+        val seed = Version(newId("version"), emptyList(), trig, gitSeed, assetBundle = definition.assetBundle)
         val main = Branch(newId("branch"), "main", seed.id)
         if (!store.provision(key, definition, main, seed))
             throw EditingFailure(409, "branch_exists", "This model identifier is already in use.")
@@ -58,21 +58,7 @@ internal class EditingService(
         val version = version(key, id)
         val visible = definition.graphs.filterKeys { it in editor.read }
         val trig = if (visible == definition.graphs) version.trig else scopedRdf(version.trig, definition, visible.values)
-        return manifest(key, definition, version, visible, trig) to trig
-    }
-
-    private fun manifest(key: ModelKey, definition: ModelDefinition, version: Version,
-                         visible: Map<String, String>, trig: String): Map<String, Any> = buildMap {
-        val complete = visible == definition.graphs
-        put("id", version.id)
-        put("modelId", key.modelId)
-        put("modelIri", definition.modelIri)
-        put("parents", version.parents)
-        put("assetBundle", definition.assetBundle.json())
-        put("graphs", visible.map { (role, graph) -> mapOf("role" to role, "iri" to graph) })
-        put("sha256", sha256(trig))
-        put("complete", complete)
-        version.gitCommit?.takeIf { complete }?.let { put("gitCommit", it) }
+        return versionManifest(key, definition, version, visible, trig) to trig
     }
 
     fun submit(key: ModelKey, editor: Editor, branchId: String, base: String, removed: String, removedSha: String,
@@ -170,7 +156,7 @@ internal class EditingService(
             throw EditingFailure(409, "candidate_mismatch", "The digest does not identify the reviewed candidate.")
         val versionId = "version-${review.id}"
         val candidate = Version(versionId, listOfNotNull(expected, review.sourceVersion), review.candidate,
-            review.gitCommit, editor.id)
+            review.gitCommit, editor.id, definition.assetBundle)
         if (store.version(key, versionId) == null) {
             requireHead(branch(key, editor, review.branchId), expected)
             if (!store.publish(key, review.branchId, expected, candidate) && store.version(key, versionId) == null)
@@ -188,7 +174,7 @@ internal class EditingService(
         val branch = branch(key, editor, branchId)
         requireHead(branch, expected)
         return outbox.publish(key, branch, { version(key, it) }) {
-            manifest(key, definition, it, definition.graphs, it.trig)
+            versionManifest(key, definition, it)
         }
     }
 

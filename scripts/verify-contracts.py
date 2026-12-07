@@ -20,7 +20,8 @@ def main():
     document = json.loads((CONTRACTS / "openapi-local.json").read_text())
     validate_openapi(document)
     validate_openapi(json.loads((CONTRACTS / "openapi-editing.json").read_text()))
-    for filename, kind in (("dataset.json", "dataset"), ("dataset-live.json", "dataset"), ("run.json", "run")):
+    for filename, kind in (("dataset.json", "dataset"), ("dataset-live.json", "dataset"), ("run.json", "run"),
+                           ("model-version-manifest.json", "model-version-manifest")):
         validate(kind, json.loads((CONTRACTS / "examples" / filename).read_text()))
     package = CONTRACTS / "examples/package"
     verify_files(json.loads((package / "manifest.json").read_text()), package)

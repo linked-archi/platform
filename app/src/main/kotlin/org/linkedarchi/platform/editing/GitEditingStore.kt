@@ -127,7 +127,9 @@ internal class GitEditingStore(root: Path) : EditingStore {
         val next = checkNotNull(prepared)
         val saved = EditingRecords.decodeVersion(readTreeBlob(repo, next, VERSION_METADATA), readTreeBlob(repo, next, VERSION_RDF))
         // A prepared version survives interruption. Only a branch ref makes it public.
-        check(saved.copy(reviewerId = version.reviewerId) == version) { "Prepared publication differs from its review" }
+        val legacyPin by lazy { checkNotNull(model(key)).assetBundle }
+        check(saved.copy(reviewerId = version.reviewerId, assetBundle = saved.assetBundle ?: legacyPin) ==
+            version.copy(assetBundle = version.assetBundle ?: legacyPin)) { "Prepared publication differs from its review" }
         val result = updateGitRefs(repo, listOf("update $branch $next $oldHead"))
         if (result.code == 0) return true
         if (readGitRef(repo, branch) != oldHead) return false

@@ -44,6 +44,31 @@ class ContractTests(unittest.TestCase):
                 value["graphs"].append(other)
                 self.rejected("dataset", value)
 
+    def test_editable_model_versions_require_all_four_distinct_roles(self):
+        value = self.example("model-version-manifest.json")
+        validate("model-version-manifest", value)
+        provenance = value["graphs"].pop()
+        self.rejected("model-version-manifest", value)
+        value["graphs"].append({**provenance, "role": "views"})
+        self.rejected("model-version-manifest", value)
+        value["graphs"][-1]["role"] = "audit"
+        self.rejected("model-version-manifest", value)
+
+    def test_editable_model_version_contexts_belong_only_to_rdf4j(self):
+        value = self.example("model-version-manifest.json")
+        for field in ("logicalIri", "context"):
+            with self.subTest(field=field):
+                aliased = copy.deepcopy(value)
+                aliased["graphs"][1][field] = aliased["graphs"][0][field]
+                self.rejected("model-version-manifest", aliased)
+        value["backend"] = "git"
+        self.rejected("model-version-manifest", value)
+        for graph in value["graphs"]:
+            del graph["context"]
+        validate("model-version-manifest", value)
+        value["backend"] = "rdf4j"
+        self.rejected("model-version-manifest", value)
+
     def test_scope_and_revision_are_required(self):
         for key in ("scope", "revisionId"):
             value = self.example("dataset.json"); del value[key]

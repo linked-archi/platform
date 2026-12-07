@@ -74,6 +74,11 @@ verify-api-contracts: contracts-setup check-docker
 qualify-hosted-foundation: check-docker
 	./gradlew --no-daemon --console=plain :hosted:test :hosted:bootJar
 
+.PHONY: qualify-hosted-models
+qualify-hosted-models: qualification-setup check-docker
+	@test -n "$(LA_GRAM_GIT_CLI)" || { echo "Set LA_GRAM_GIT_CLI to the installed la-gram-git entry point."; exit 2; }
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --la-gram-cli "$(LA_GRAM_GIT_CLI)"
+
 QUALIFICATION_VENV ?= .local/qualification-venv
 .PHONY: qualification-setup qualify-converters lock-converter-qualification record-converter-qualification
 $(QUALIFICATION_VENV)/.ready: requirements-qualification.txt

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "linked-archi.model-version-manifest/v1",
+  "modelId": "shop",
+  "modelIri": "https://example.org/shop/model",
+  "versionId": "version-example",
+  "backend": "rdf4j",
+  "rdfSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+  "assetBundle": {
+    "id": "example-bundle",
+    "sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+  },
+  "graphs": [
+    {
+      "role": "model",
+      "logicalIri": "https://example.org/shop/graph/model",
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "context": "urn:example:storage:version-example:model"
+    },
+    {
+      "role": "semantic",
+      "logicalIri": "https://example.org/shop/graph/semantic",
+      "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+      "context": "urn:example:storage:version-example:semantic"
+    },
+    {
+      "role": "views",
+      "logicalIri": "https://example.org/shop/graph/views",
+      "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "context": "urn:example:storage:version-example:views"
+    },
+    {
+      "role": "provenance",
+      "logicalIri": "https://example.org/shop/graph/provenance",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "context": "urn:example:storage:version-example:provenance"
+    }
+  ]
+}

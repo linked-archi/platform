@@ -1,31 +1,22 @@
 package org.linkedarchi.platform.hosted
 
-import java.net.CookieManager
-import java.net.CookiePolicy
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.sql.Connection
-import java.sql.DriverManager
-import java.time.Duration
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.springframework.boot.builder.SpringApplicationBuilder
+import org.linkedarchi.platform.hosted.HostedTestRuntime.browser
+import org.linkedarchi.platform.hosted.HostedTestRuntime.db
+import org.linkedarchi.platform.hosted.HostedTestRuntime.mutate
+import org.linkedarchi.platform.hosted.HostedTestRuntime.postgres
+import org.linkedarchi.platform.hosted.HostedTestRuntime.start
 import org.springframework.context.ConfigurableApplicationContext
 import org.testcontainers.postgresql.PostgreSQLContainer
-import org.testcontainers.utility.DockerImageName
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.json.JsonMapper
 
 class HostedIdentityIntegrationTest {
     @Test
     fun `OIDC sessions authorize workspace changes and retain audit across restart`() {
-        val image = DockerImageName.parse(
-            "postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35",
-        ).asCompatibleSubstituteFor("postgres")
-        PostgreSQLContainer(image).use { postgres ->
+        postgres().use { postgres ->
             postgres.start()
             SyntheticOidcIssuer().use { issuer ->
                 start(postgres, issuer).use { app ->
@@ -142,33 +133,6 @@ class HostedIdentityIntegrationTest {
         }
     }
 
-    private fun start(postgres: PostgreSQLContainer, issuer: SyntheticOidcIssuer): ConfigurableApplicationContext =
-        SpringApplicationBuilder(HostedPlatformApp::class.java).run(
-            "--server.port=0",
-            "--server.servlet.session.cookie.secure=false",
-            "--spring.datasource.url=${postgres.jdbcUrl}",
-            "--spring.datasource.username=${postgres.username}",
-            "--spring.datasource.password=${postgres.password}",
-            "--spring.security.oauth2.client.provider.platform.issuer-uri=${issuer.issuerUri}",
-            "--spring.security.oauth2.client.registration.platform.client-id=${issuer.clientId}",
-            "--spring.security.oauth2.client.registration.platform.client-secret=${issuer.clientSecret}",
-            "--spring.security.oauth2.client.registration.platform.redirect-uri={baseUrl}/login/oauth2/code/{registrationId}",
-        ).also { issuer.allowRedirect(port(it)) }
-
-    private fun port(app: ConfigurableApplicationContext): Int = app.environment.getRequiredProperty("local.server.port").toInt()
-
-    private fun browser(app: ConfigurableApplicationContext): Browser = Browser(URI("http://127.0.0.1:${port(app)}"))
-
-    private fun db(postgres: PostgreSQLContainer): Connection =
-        DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
-
-    private fun mutate(db: Connection, sql: String, vararg values: String) {
-        db.prepareStatement(sql).use { statement ->
-            values.forEachIndexed { index, value -> statement.setString(index + 1, value) }
-            assertEquals(1, statement.executeUpdate())
-        }
-    }
-
     private fun assertWorkspaces(response: JsonNode, ids: List<String>) {
         val workspaces = response.required("workspaces")
         assertTrue(workspaces.isArray)
@@ -176,75 +140,7 @@ class HostedIdentityIntegrationTest {
         assertEquals(ids.sorted(), actual.sorted())
     }
 
-    private class Browser(private val base: URI) : AutoCloseable {
-        private val cookies = CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER)
-        private val client = HttpClient.newBuilder().cookieHandler(cookies)
-            .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10)).build()
-
-        fun login(issuer: SyntheticOidcIssuer, subject: String): Csrf {
-            issuer.selectUser(subject)
-            val callback = completeLogin(issuer)
-            assertEquals(302, callback.statusCode(), callback.body())
-            assertEquals(sessionPath, redirect(callback).path)
-            val session = expect(200, sessionPath)
-            assertEquals(issuer.issuerUri, session.required("issuer").asString())
-            assertEquals(subject, session.required("subject").asString())
-            assertTrue(cookies.cookieStore.cookies.any { it.name == "JSESSIONID" && it.isHttpOnly }, "Session is carried by an HTTP-only cookie")
-            val csrf = Csrf(session.required("csrfHeader").asString(), session.required("csrfToken").asString())
-            assertTrue(csrf.header.isNotBlank() && csrf.token.isNotBlank())
-            return csrf
-        }
-
-        fun rejectLogin(issuer: SyntheticOidcIssuer, tokenIssuer: String, audience: String) {
-            issuer.selectUser("viewer", issuer = tokenIssuer, audience = audience)
-            val callback = completeLogin(issuer)
-            assertTrue(callback.statusCode() == 401 ||
-                (callback.statusCode() == 302 && redirect(callback).query?.contains("error") == true),
-                "Invalid ID token was not refused at login (${callback.statusCode()})")
-            expect(401, sessionPath)
-        }
-
-        private fun completeLogin(issuer: SyntheticOidcIssuer): HttpResponse<String> {
-            val start = send(base.resolve("/oauth2/authorization/platform"), "GET")
-            assertEquals(302, start.statusCode(), start.body())
-            val authorization = redirect(start)
-            val issuerUrl = URI(issuer.issuerUri)
-            assertEquals(issuerUrl.scheme, authorization.scheme)
-            assertEquals(issuerUrl.authority, authorization.authority)
-            val authorized = send(authorization, "GET")
-            assertEquals(302, authorized.statusCode(), authorized.body())
-            val callback = redirect(authorized)
-            assertEquals(base.authority, callback.authority)
-            assertEquals("/login/oauth2/code/platform", callback.path)
-            return send(callback, "GET")
-        }
-
-        fun expect(status: Int, path: String, method: String = "GET", body: String? = null, csrf: Csrf? = null): JsonNode {
-            val response = send(base.resolve(path), method, body, csrf)
-            assertEquals(status, response.statusCode(), "$method $path: ${response.body()}")
-            return if (response.body().isEmpty()) json.nullNode() else json.readTree(response.body())
-        }
-
-        private fun send(uri: URI, method: String, body: String? = null, csrf: Csrf? = null): HttpResponse<String> {
-            val request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(15)).header("Accept", "application/json")
-            if (csrf != null) request.header(csrf.header, csrf.token)
-            val publisher = if (body == null) HttpRequest.BodyPublishers.noBody() else {
-                request.header("Content-Type", "application/json")
-                HttpRequest.BodyPublishers.ofString(body)
-            }
-            return client.send(request.method(method, publisher).build(), HttpResponse.BodyHandlers.ofString())
-        }
-
-        private fun redirect(response: HttpResponse<String>): URI =
-            response.uri().resolve(response.headers().firstValue("Location").orElseThrow())
-
-        override fun close() = client.close()
-    }
-
-    private data class Csrf(val header: String, val token: String)
-
     private companion object {
-        val json: JsonMapper = JsonMapper.builder().build()
         const val sessionPath = "/api/v1/session"
         const val listPath = "/api/v1/tenants/test/workspaces"
         const val detailPath = "$listPath/architecture"

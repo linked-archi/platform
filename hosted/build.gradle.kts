@@ -6,6 +6,9 @@ plugins {
 
 dependencies {
     implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
+    implementation(project(":app")) {
+        exclude(group = "org.slf4j", module = "slf4j-simple")
+    }
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
@@ -21,3 +24,13 @@ dependencies {
 }
 
 tasks.bootJar { archiveFileName.set("linked-archi-hosted.jar") }
+
+tasks.test { useJUnitPlatform { excludeTags("hosted-models") } }
+
+tasks.register<Test>("testModelReads") {
+    description = "Run hosted model read qualification against configured fixture stores."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("hosted-models") }
+}

@@ -29,28 +29,7 @@ internal class EditingRdf(cli: Path) {
         .take(8).map { it.resolve("assets") }.first { Files.isRegularFile(it.resolve("core/core-onto.ttl")) }
     val assetBundle = AssetBundle("la-gram-bundled", assetDigest())
 
-    fun read(trig: String, graphs: Collection<String>): Model {
-        if (trig.toByteArray(Charsets.UTF_8).size > RdfStore.MAX_RDF_BYTES)
-            throw EditingFailure(422, "invalid_rdf", "The RDF size limit was exceeded.")
-        val result = LinkedHashModel()
-        val parser = Rio.createParser(RDFFormat.TRIG)
-        parser.setRDFHandler(object : StatementCollector(result) {
-            override fun handleStatement(statement: org.eclipse.rdf4j.model.Statement) {
-                if (statement.context !is IRI || statement.context?.stringValue() !in graphs ||
-                    containsBlank(statement.subject) || containsBlank(statement.`object`))
-                    throw EditingFailure(422, "unsupported_dataset", "Use the declared named graphs and stable RDF terms.")
-                if (result.size >= RdfStore.MAX_STATEMENTS && !result.contains(statement))
-                    throw EditingFailure(422, "invalid_rdf", "The RDF statement limit was exceeded.")
-                super.handleStatement(statement)
-            }
-        })
-        try {
-            StringReader(trig).use { parser.parse(it, "") }
-        } catch (_: RDFParseException) {
-            throw EditingFailure(422, "invalid_rdf", "The RDF could not be parsed as TriG.")
-        }
-        return result
-    }
+    fun read(trig: String, graphs: Collection<String>): Model = readModelTriG(trig, graphs)
 
     fun write(quads: Collection<org.eclipse.rdf4j.model.Statement>): String {
         if (quads.isEmpty()) return ""
@@ -112,12 +91,6 @@ internal class EditingRdf(cli: Path) {
         MergeResult(null, conflicts)
     }
 
-    private fun containsBlank(value: Value): Boolean = when (value) {
-        is BNode -> true
-        is TripleTerm -> containsBlank(value.subject) || containsBlank(value.`object`)
-        else -> false
-    }
-
     private fun assetDigest(): String = Files.walk(assets).use { paths ->
         sha256(paths.filter(Files::isRegularFile).sorted().map {
             check(!Files.isSymbolicLink(it)) { "Bundled assets cannot be symbolic links" }
@@ -129,6 +102,35 @@ internal class EditingRdf(cli: Path) {
         if (bundle != assetBundle || assetDigest() != bundle.sha256)
             throw EditingFailure(422, "validation_failed", "The pinned metamodel asset bundle is unavailable.")
     }
+}
+
+internal fun readModelTriG(trig: String, graphs: Collection<String>): Model {
+    if (trig.toByteArray(Charsets.UTF_8).size > RdfStore.MAX_RDF_BYTES)
+        throw EditingFailure(422, "invalid_rdf", "The RDF size limit was exceeded.")
+    val result = LinkedHashModel()
+    val parser = Rio.createParser(RDFFormat.TRIG)
+    parser.setRDFHandler(object : StatementCollector(result) {
+        override fun handleStatement(statement: org.eclipse.rdf4j.model.Statement) {
+            if (statement.context !is IRI || statement.context?.stringValue() !in graphs ||
+                containsBlank(statement.subject) || containsBlank(statement.`object`))
+                throw EditingFailure(422, "unsupported_dataset", "Use the declared named graphs and stable RDF terms.")
+            if (result.size >= RdfStore.MAX_STATEMENTS && !result.contains(statement))
+                throw EditingFailure(422, "invalid_rdf", "The RDF statement limit was exceeded.")
+            super.handleStatement(statement)
+        }
+    })
+    try {
+        StringReader(trig).use { parser.parse(it, "") }
+    } catch (_: RDFParseException) {
+        throw EditingFailure(422, "invalid_rdf", "The RDF could not be parsed as TriG.")
+    }
+    return result
+}
+
+private fun containsBlank(value: Value): Boolean = when (value) {
+    is BNode -> true
+    is TripleTerm -> containsBlank(value.subject) || containsBlank(value.`object`)
+    else -> false
 }
 
 internal data class ToolResult(val code: Int, val bytes: ByteArray) {

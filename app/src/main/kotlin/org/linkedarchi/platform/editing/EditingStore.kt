@@ -34,8 +34,26 @@ internal data class Branch(val id: String, val name: String, val headVersion: St
 
 internal data class Version(
     val id: String, val parents: List<String>, val trig: String, val gitCommit: String? = null,
-    val reviewerId: String? = null,
-)
+    val reviewerId: String? = null, val assetBundle: AssetBundle? = null,
+) {
+    fun pinnedAssets(definition: ModelDefinition): AssetBundle = assetBundle ?: definition.assetBundle
+}
+
+internal fun versionManifest(
+    key: ModelKey, definition: ModelDefinition, version: Version,
+    visible: Map<String, String> = definition.graphs, trig: String = version.trig,
+): Map<String, Any> = buildMap {
+    val complete = visible == definition.graphs
+    put("id", version.id)
+    put("modelId", key.modelId)
+    put("modelIri", definition.modelIri)
+    put("parents", version.parents)
+    put("assetBundle", version.pinnedAssets(definition).json())
+    put("graphs", visible.map { (role, graph) -> mapOf("role" to role, "iri" to graph) })
+    put("sha256", sha256(trig))
+    put("complete", complete)
+    version.gitCommit?.takeIf { complete }?.let { put("gitCommit", it) }
+}
 
 internal data class Review(
     val id: String, val branchId: String, val baseVersion: String, val targetVersion: String, val sourceVersion: String?,
@@ -83,9 +101,11 @@ internal object EditingRecords {
     }
     fun encodeVersion(version: Version): String = Json.encode(mapOf(
         "id" to version.id, "parents" to version.parents, "gitCommit" to version.gitCommit, "reviewerId" to version.reviewerId,
+        "assetBundle" to version.assetBundle?.json(),
     ))
     fun decodeVersion(text: String, trig: String): Version = parse(text).let {
-        Version(it.text("id"), strings(it.path("parents")), trig, it.optionalText("gitCommit"), it.optionalText("reviewerId"))
+        Version(it.text("id"), strings(it.path("parents")), trig, it.optionalText("gitCommit"), it.optionalText("reviewerId"),
+            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null)
     }
     fun encodeBranch(branch: Branch): String = Json.encode(mapOf(
         "id" to branch.id, "name" to branch.name, "headVersion" to branch.headVersion,

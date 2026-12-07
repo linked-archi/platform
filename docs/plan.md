@@ -184,6 +184,18 @@ how client provenance is validated while server audit records remain server-owne
 
 **Requirements:** first slices of DAT-01, DAT-02, DAT-08, ING-02 and ING-07; MOD-01 storage. Leased jobs, publication generations and recovery (OPS-02, DAT-03–DAT-09) complete in M2.
 
+**F02 hosted reads, 2026-12-07.** PostgreSQL binds each model to a workspace and an operator-selected
+backend. The hosted API resolves current membership before reading branches and immutable versions from
+Git or RDF4J. Both stores retain the exact TriG and version pin. The separate v1 storage manifest adds the
+four graph roles and digests, and the recorded physical contexts for RDF4J. Git and RDF4J preserve their
+existing branch publication and concurrency rules.
+
+The hosted qualification uses real PostgreSQL and both stores on the pinned ArchiMate 4.0 Shop. It verifies
+exact RDF and asset pins, graph context read-back, cross-workspace and cross-tenant access, revocation and
+service restart. The F04 HTTP replay also verifies nine published versions, including repeated merges,
+on each backend. Canonical Turtle, declared 3.2 and Studio-extension import/export remain in the 2a exit.
+[Run the hosted model qualification](hosted-foundation.md#bind-published-models-to-workspaces)
+
 ### E0 Kernel integration and ArchiMate assets
 
 **Implement:**
@@ -559,8 +571,9 @@ Prefixes name where the work happens:
    import commits and CI. The tests use the published package baseline and carry forward the W05 evidence.
 2. **Local F04 qualified on Git and RDF4J.** The HTTP and browser runs exercise outbound Git publication,
    independent branch review, merge, reload and repeat delivery on the released pins.
-3. **Qualify hosted E2/B.** Connect the F01 identity, roles and audit to model-to-workspace ownership in
-   F02 and editing authorization in F03. Complete manifest and provenance trust, conflict resolution and
+3. **Qualify hosted E2/B.** Continue from the F02 workspace-bound reads. Complete canonical import/export
+   and asset qualification in F02, and connect F01 identity, roles and audit to the F03 editing routes.
+   Complete manifest and provenance trust, conflict resolution and
    graph-scope checks, plus W05 scoped opening
    and pinned host delivery. Bind the hosted Git forge with authenticated working refs and service-only
    publication refs. Check source refresh against approved edits and repeat the two-tool publication journey

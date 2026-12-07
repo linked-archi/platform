@@ -1,0 +1,97 @@
+package org.linkedarchi.platform.hosted
+
+import org.linkedarchi.platform.editing.PublishedModelStore
+import org.linkedarchi.platform.editing.PublishedModelVersion
+import org.slf4j.LoggerFactory
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.security.oauth2.core.oidc.user.OidcUser
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.server.ResponseStatusException
+
+@RestController
+@RequestMapping("/api/v1/tenants/{tenantId}")
+internal class HostedModelApi(
+    private val registry: HostedModelRegistry,
+    private val workspaces: WorkspaceRegistry,
+    private val backends: HostedModelBackends,
+) {
+    @GetMapping("/workspaces/{workspaceId}/models")
+    fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, @AuthenticationPrincipal user: OidcUser): Map<String, Any> {
+        val principal = user.hostedPrincipal()
+        workspaces.find(tenantId, workspaceId, principal) ?: missing()
+        return mapOf("models" to registry.list(tenantId, workspaceId, principal).map {
+            mapOf("id" to it.id, "workspaceId" to it.workspaceId, "modelIri" to it.modelIri)
+        })
+    }
+
+    @GetMapping("/models/{modelId}/branches")
+    fun branches(@PathVariable tenantId: String, @PathVariable modelId: String, @AuthenticationPrincipal user: OidcUser) =
+        withModel(tenantId, modelId, user) { store -> mapOf("branches" to store.branches(tenantId, modelId)) }
+
+    @GetMapping("/models/{modelId}/branches/{branchId}")
+    fun branch(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+               @AuthenticationPrincipal user: OidcUser) = withModel(tenantId, modelId, user) { store ->
+        store.branches(tenantId, modelId).firstOrNull { it["id"] == branchId } ?: missing()
+    }
+
+    @GetMapping("/models/{modelId}/versions/{versionId}")
+    fun version(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
+                @AuthenticationPrincipal user: OidcUser) = publishedVersion(tenantId, modelId, versionId, user).manifest
+
+    @GetMapping("/models/{modelId}/versions/{versionId}/rdf", produces = ["application/trig"])
+    fun rdf(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
+            @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> = ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType("application/trig; charset=UTF-8"))
+        .body(publishedVersion(tenantId, modelId, versionId, user).trig.toByteArray(Charsets.UTF_8))
+
+    @GetMapping("/models/{modelId}/versions/{versionId}/storage-manifest")
+    fun storageManifest(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
+                        @AuthenticationPrincipal user: OidcUser) = withModel(tenantId, modelId, user, requireAdministrator = true) { store ->
+        store.storageManifest(tenantId, modelId, versionId) ?: missing()
+    }
+
+    @ExceptionHandler(ResponseStatusException::class)
+    fun response(failure: ResponseStatusException): ResponseEntity<Map<String, String>> {
+        val code = when (failure.statusCode.value()) {
+            401 -> "unauthenticated"
+            403 -> "forbidden"
+            404 -> "not_found"
+            else -> "unavailable"
+        }
+        return ResponseEntity.status(failure.statusCode).contentType(MediaType.APPLICATION_JSON)
+            .body(mapOf("code" to code, "message" to (failure.reason ?: code)))
+    }
+
+    private fun publishedVersion(tenantId: String, modelId: String, versionId: String, user: OidcUser): PublishedModelVersion =
+        withModel(tenantId, modelId, user) { store -> store.version(tenantId, modelId, versionId) ?: missing() }
+
+    private fun <T> withModel(tenantId: String, modelId: String, user: OidcUser, requireAdministrator: Boolean = false,
+                              read: (PublishedModelStore) -> T): T {
+        val binding = registry.find(tenantId, modelId, user.hostedPrincipal()) ?: missing()
+        if (requireAdministrator && binding.role != "administrator")
+            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Storage manifests require a workspace administrator.")
+        val store = backends.store(binding.backend) ?: throw unavailable()
+        return try {
+            if (store.modelIri(tenantId, modelId) != binding.modelIri) throw unavailable()
+            read(store)
+        } catch (failure: ResponseStatusException) {
+            throw failure
+        } catch (failure: Exception) {
+            logger.warn("Published model read failed ({})", failure.javaClass.simpleName)
+            throw unavailable()
+        }
+    }
+
+    private companion object {
+        val logger = LoggerFactory.getLogger(HostedModelApi::class.java)
+        fun missing(): Nothing = throw ResponseStatusException(HttpStatus.NOT_FOUND, "The requested resource was not found.")
+        fun unavailable() = ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The model storage is unavailable.")
+    }
+}

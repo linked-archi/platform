@@ -64,5 +64,49 @@ Memberships are checked on each workspace request using the verified `(issuer, s
 roles are `viewer`, `analyst`, `editor`, `curator` and `administrator`. A successful rename and its audit
 event commit together. The audit event records actor, tenant, workspace, operation, outcome and time.
 
-The next hosted E2/B increment assigns each editing model to a workspace through the trusted registry,
-applies graph grants and connects the Workspace host and Git service principals to that authorization boundary.
+## Bind published models to workspaces
+
+Configure the hosted service with the same trusted editing stores used to publish the models. Set either
+backend or both in the hosted Spring configuration.
+
+```yaml
+linked-archi:
+  models:
+    git-root: /var/lib/linked-archi/editing-git
+    rdf4j:
+      server: http://127.0.0.1:18080/rdf4j-server
+      repository: linked-archi
+```
+
+After provisioning a model through the [editing service](branch-interoperability.md#start-a-local-editing-instance),
+an operator associates that model with a workspace. Use its existing tenant, model ID and IRI. The binding
+chooses the backend for future reads of that model. Bind models whose four graph roles may be read by every
+member of the workspace.
+
+```sql
+INSERT INTO hosted_model_bindings (tenant_id, model_id, workspace_id, model_iri, backend)
+VALUES ('example', 'shop', 'architecture', 'https://example.org/acme/shop/model', 'git');
+```
+
+The hosted service checks membership and the model binding before accessing storage. Workspace members can
+list models at `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models`, then use the branch and
+version GET routes in the [Editing API](../contracts/openapi-editing.json). Each backend owns its branch
+history and publishes an immutable version with its asset pin. The RDF response uses the exact stored UTF-8
+TriG. The existing editor manifest describes logical graph IRIs.
+
+A workspace administrator can inspect `GET /api/v1/tenants/{tenantId}/models/{modelId}/versions/{versionId}/storage-manifest`.
+The [versioned storage manifest](../contracts/schemas/model-version-manifest.schema.json) identifies the model,
+version, RDF checksum and asset pin. It includes a SHA-256 of sorted logical N-Quads for each of the four graph
+roles. RDF4J entries also carry the recorded version-specific physical contexts. Git reads the named graphs in
+its immutable TriG blob.
+
+Qualify these routes against both stores with the published CLI and disposable databases.
+
+```sh
+make qualify-hosted-models \
+  LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
+```
+
+This increment provides workspace-level reads of published TriG. The remaining E2/B work covers canonical
+Turtle and extension import/export, graph-specific grants and provenance rules, and connecting the Workspace
+host and Git service principals to the authorization boundary.

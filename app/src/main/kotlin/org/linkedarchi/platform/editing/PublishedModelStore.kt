@@ -1,0 +1,82 @@
+package org.linkedarchi.platform.editing
+
+import java.io.StringWriter
+import java.nio.file.Path
+import org.eclipse.rdf4j.model.Statement
+import org.eclipse.rdf4j.rio.RDFFormat
+import org.eclipse.rdf4j.rio.Rio
+import org.eclipse.rdf4j.rio.helpers.BasicWriterSettings
+
+data class PublishedModelVersion(val manifest: Map<String, Any>, val trig: String)
+
+/** Access to published model artifacts for server callers that already checked workspace and graph authorization. */
+class PublishedModelStore private constructor(private val store: EditingStore) : AutoCloseable {
+    fun modelIri(tenantId: String, modelId: String): String? = store.model(ModelKey(tenantId, modelId))?.modelIri
+
+    fun branches(tenantId: String, modelId: String): List<Map<String, Any>> {
+        val key = ModelKey(tenantId, modelId)
+        return store.branches(key).map { it.json(key) }
+    }
+
+    fun version(tenantId: String, modelId: String, versionId: String): PublishedModelVersion? {
+        if (!editingId.matches(versionId)) return null
+        val key = ModelKey(tenantId, modelId)
+        val definition = store.model(key) ?: return null
+        val version = store.version(key, versionId) ?: return null
+        return PublishedModelVersion(versionManifest(key, definition, version), version.trig)
+    }
+
+    fun storageManifest(tenantId: String, modelId: String, versionId: String): Map<String, Any>? {
+        if (!editingId.matches(versionId)) return null
+        val key = ModelKey(tenantId, modelId)
+        val definition = store.model(key) ?: return null
+        val version = store.version(key, versionId) ?: return null
+        check(definition.graphs.keys == graphRoles.toSet()) { "Published model does not have the four editing graph roles" }
+        val contexts = (store as? Rdf4jEditingStore)?.storedGraphContexts(key, versionId, definition.graphs.keys)
+        val byGraph = readModelTriG(version.trig, definition.graphs.values).groupBy { it.context?.stringValue() }
+        val graphs = graphRoles.map { role ->
+            val logicalIri = definition.graphs.getValue(role)
+            buildMap {
+                put("role", role)
+                put("logicalIri", logicalIri)
+                put("sha256", graphDigest(byGraph[logicalIri].orEmpty()))
+                contexts?.getValue(role)?.let { put("context", it) }
+            }
+        }
+        return mapOf(
+            "schemaVersion" to "linked-archi.model-version-manifest/v1",
+            "modelIri" to definition.modelIri,
+            "modelId" to key.modelId,
+            "versionId" to version.id,
+            "backend" to if (contexts == null) "git" else "rdf4j",
+            "rdfSha256" to sha256(version.trig),
+            "assetBundle" to version.pinnedAssets(definition).json(),
+            "graphs" to graphs,
+        )
+    }
+
+    /** Programmatic seed for a trusted administrator or a qualification fixture. */
+    fun provisionCanonicalTriG(tenantId: String, modelId: String, modelIri: String, trig: String, cli: Path): Map<String, Any> {
+        val key = ModelKey(tenantId, modelId)
+        val admin = Editor("registry-provisioner", tenantId, setOf("provision"), graphRoles.toSet(), emptySet())
+        val service = EditingService(store, EditingRdf(cli))
+        return service.bootstrap(key, admin, modelIri, trig, sha256(trig), gitSeed = null).json(key)
+    }
+
+    override fun close() = store.close()
+
+    companion object {
+        fun git(root: Path): PublishedModelStore = PublishedModelStore(GitEditingStore(root))
+        fun rdf4j(server: String, repository: String): PublishedModelStore = PublishedModelStore(Rdf4jEditingStore(server, repository))
+
+        private fun graphDigest(quads: List<Statement>): String {
+            if (quads.isEmpty()) return sha256("")
+            val nquads = StringWriter()
+            val writer = Rio.createWriter(RDFFormat.NQUADS, nquads)
+            // Hash the sorted quad lines, excluding the optional RDF 1.2 version directive.
+            writer.writerConfig.set(BasicWriterSettings.ANNOUNCE_RDF12_VERSION, false)
+            Rio.write(quads, writer)
+            return sha256(nquads.toString().lineSequence().filter(String::isNotEmpty).sorted().joinToString("\n", postfix = "\n"))
+        }
+    }
+}

@@ -18,7 +18,7 @@ internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
 
     @GetMapping("/api/v1/session")
     fun session(@AuthenticationPrincipal user: OidcUser, csrf: CsrfToken): Map<String, String> {
-        val principal = principal(user)
+        val principal = user.hostedPrincipal()
         return mapOf(
             "issuer" to principal.issuer, "subject" to principal.subject,
             "csrfToken" to csrf.token, "csrfHeader" to csrf.headerName,
@@ -27,11 +27,11 @@ internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
 
     @GetMapping("/api/v1/tenants/{tenantId}/workspaces")
     fun list(@PathVariable tenantId: String, @AuthenticationPrincipal user: OidcUser) =
-        mapOf("workspaces" to workspaces.list(tenantId, principal(user)))
+        mapOf("workspaces" to workspaces.list(tenantId, user.hostedPrincipal()))
 
     @GetMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}")
     fun find(@PathVariable tenantId: String, @PathVariable workspaceId: String, @AuthenticationPrincipal user: OidcUser) =
-        workspaces.find(tenantId, workspaceId, principal(user)) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
+        workspaces.find(tenantId, workspaceId, user.hostedPrincipal()) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
 
     @PatchMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}")
     fun rename(
@@ -41,20 +41,20 @@ internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
         val name = request.name?.trim()?.takeIf { it.isNotEmpty() && it.length <= 120 && it.none(Char::isISOControl) }
             ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a workspace name of 1–120 characters.")
         return try {
-            workspaces.rename(tenantId, workspaceId, principal(user), name)
+            workspaces.rename(tenantId, workspaceId, user.hostedPrincipal(), name)
         } catch (_: WorkspaceNotFound) {
             throw ResponseStatusException(HttpStatus.NOT_FOUND)
         } catch (_: WorkspaceForbidden) {
             throw ResponseStatusException(HttpStatus.FORBIDDEN)
         }
     }
+}
 
-    private fun principal(user: OidcUser): HostedPrincipal {
-        val issuer = user.idToken.issuer?.toString()
-        val subject = user.subject
-        if (issuer.isNullOrBlank() || subject.isNullOrBlank()) throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
-        return HostedPrincipal(issuer, subject)
-    }
+internal fun OidcUser.hostedPrincipal(): HostedPrincipal {
+    val issuer = idToken.issuer?.toString()
+    val subject = this.subject
+    if (issuer.isNullOrBlank() || subject.isNullOrBlank()) throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
+    return HostedPrincipal(issuer, subject)
 }
 
 internal data class RenameWorkspace(val name: String?)

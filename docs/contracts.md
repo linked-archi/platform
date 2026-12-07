@@ -8,6 +8,7 @@ Implementation increment: **18 October 2026**. The platform now has dependency l
 | --- | --- | --- |
 | Current HTTP API | [OpenAPI 3.1](../contracts/openapi-local.json) | Local import discovery, upload/history, artifacts, snapshots, graph, capabilities and search; no tenant or MCP routes |
 | Editing API | [OpenAPI 3.1 draft](../contracts/openapi-editing.json) | Loopback editing service with Git and RDF4J. Independently advancing model branches, graph-aware change sets, review and publication. [Run and qualify the backends](branch-interoperability.md) |
+| Hosted model storage manifest | [Model version manifest v1](../contracts/schemas/model-version-manifest.schema.json) | Workspace administrator view of the four logical graph roles, per-role digest, RDF4J physical contexts and immutable version asset pin. [Hosted model binding](hosted-foundation.md#bind-published-models-to-workspaces) |
 | Dataset and graph manifest | [Dataset schema](../contracts/schemas/dataset.schema.json) | Draft registry structure: tenant/workspace, revision, original default/IRI/blank-node contexts, physical graph bindings, roles and canonical artifact |
 | Execution record | [Run schema](../contracts/schemas/run.schema.json) | Draft revision-bound execution evidence, engine limits, outputs, timestamps and distinct validation verdicts |
 | Portable definitions | [Package schema](../contracts/schemas/package.schema.json) | Draft common manifest for query, visualization, validation and derivation definitions |

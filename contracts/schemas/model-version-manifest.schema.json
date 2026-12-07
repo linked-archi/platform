@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.linked.archi/platform/v1/model-version-manifest.schema.json",
+  "description": "Operator view of one stored editable model version. Storage contexts are deployment-local. The portable RDF artifact carries logical graph IRIs.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {"const": "linked-archi.model-version-manifest/v1"},
+    "modelId": {"$ref": "#/$defs/editingId"},
+    "modelIri": {"$ref": "common.schema.json#/$defs/iri"},
+    "versionId": {"$ref": "#/$defs/editingId"},
+    "backend": {"enum": ["git", "rdf4j"]},
+    "rdfSha256": {
+      "$ref": "#/$defs/digest",
+      "description": "Digest of the exact UTF-8 bytes of the complete version TriG artifact."
+    },
+    "assetBundle": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/editingId"},
+        "sha256": {"$ref": "#/$defs/digest"}
+      },
+      "required": ["id", "sha256"],
+      "additionalProperties": false
+    },
+    "graphs": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/graph"},
+      "minItems": 4,
+      "maxItems": 4,
+      "allOf": [
+        {"contains": {"properties": {"role": {"const": "model"}}}, "maxContains": 1},
+        {"contains": {"properties": {"role": {"const": "semantic"}}}, "maxContains": 1},
+        {"contains": {"properties": {"role": {"const": "views"}}}, "maxContains": 1},
+        {"contains": {"properties": {"role": {"const": "provenance"}}}, "maxContains": 1}
+      ]
+    }
+  },
+  "required": ["schemaVersion", "modelId", "modelIri", "versionId", "backend", "rdfSha256", "assetBundle", "graphs"],
+  "additionalProperties": false,
+  "if": {"properties": {"backend": {"const": "rdf4j"}}},
+  "then": {"properties": {"graphs": {"items": {"required": ["context"]}}}},
+  "else": {"properties": {"graphs": {"items": {"not": {"required": ["context"]}}}}},
+  "$defs": {
+    "editingId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    },
+    "digest": {
+      "$ref": "common.schema.json#/$defs/sha256",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "graph": {
+      "type": "object",
+      "properties": {
+        "role": {"enum": ["model", "semantic", "views", "provenance"]},
+        "logicalIri": {"$ref": "common.schema.json#/$defs/iri"},
+        "sha256": {
+          "$ref": "#/$defs/digest",
+          "description": "Digest of canonical N-Quads for this role using the logical graph IRI."
+        },
+        "context": {
+          "$ref": "common.schema.json#/$defs/iri",
+          "description": "Physical RDF4J graph context for this model version."
+        }
+      },
+      "required": ["role", "logicalIri", "sha256"],
+      "additionalProperties": false
+    }
+  }
+}

@@ -2,7 +2,6 @@ package org.linkedarchi.platform.editing
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.io.StringReader
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.Base64
@@ -86,6 +85,17 @@ internal class Rdf4jEditingStore private constructor(
         it.readVersion(modelContext(key), id)
     }
 
+    fun storedGraphContexts(key: ModelKey, versionId: String, roles: Set<String>): Map<String, String> = repository.connection.use {
+        val context = modelContext(key)
+        val subject = entry(context, "version", versionId)
+        val expected = graphContexts(subject, roles)
+        val recorded = it.getStatements(subject, PHYSICAL_GRAPH, null, false, context).use { rows ->
+            buildSet { while (rows.hasNext()) add(rows.next().`object`) }
+        }
+        check(recorded == expected.values.toSet()) { "Stored version has different physical graph bindings" }
+        expected.mapValues { (_, graph) -> graph.stringValue() }
+    }
+
     override fun createBranch(key: ModelKey, branch: Branch): Boolean {
         val context = modelContext(key)
         val name = entry(context, "branch-name", branch.name)
@@ -147,12 +157,13 @@ internal class Rdf4jEditingStore private constructor(
     private fun RepositoryConnection.putVersion(context: IRI, definition: ModelDefinition, version: Version) {
         val subject = entry(context, "version", version.id)
         check(!hasVersion(context, version.id)) { "Version identifier already exists" }
-        val physical = definition.graphs.map { (role, graph) -> iri(graph) to entry(subject, "graph", role) }.toMap()
+        val byRole = graphContexts(subject, definition.graphs.keys)
+        val physical = definition.graphs.entries.associate { (role, graph) -> iri(graph) to byRole.getValue(role) }
         val contexts: Array<Resource> = physical.values.toTypedArray()
         check(contexts.isNotEmpty() && contexts.size == definition.graphs.size) { "Invalid logical graph bindings" }
         check(size(*contexts) == 0L) { "Physical version graph already exists" }
 
-        val canonical = StringReader(version.trig).use { Rio.parse(it, "", RDFFormat.TRIG) }
+        val canonical = readModelTriG(version.trig, definition.graphs.values)
         val expected = LinkedHashModel()
         for (quad in canonical) {
             val graph = checkNotNull(physical[quad.context]) { "Version RDF used an undeclared graph" }
@@ -280,6 +291,7 @@ internal class Rdf4jEditingStore private constructor(
         fun segment(value: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray())
         fun modelContext(key: ModelKey): IRI = iri("${NS}tenant/${segment(key.tenantId)}/model/${segment(key.modelId)}")
         fun entry(parent: IRI, kind: String, id: String): IRI = iri("$parent/$kind/${segment(id)}")
+        fun graphContexts(version: IRI, roles: Set<String>): Map<String, IRI> = roles.associateWith { entry(version, "graph", it) }
         fun sha256(value: String): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.toByteArray()))
 
         fun newSessions() = SharedHttpClientSessionManager().apply {

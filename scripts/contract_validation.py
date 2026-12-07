@@ -24,6 +24,10 @@ def validate(kind, instance):
         unique([graph["storageGraphIri"] for graph in instance["graphs"]], "storage graph")
         unique([json.dumps(graph["originalContext"], sort_keys=True) for graph in instance["graphs"]],
                "original context")
+    elif kind == "model-version-manifest":
+        unique([graph["logicalIri"] for graph in instance["graphs"]], "logical graph IRI")
+        if instance["backend"] == "rdf4j":
+            unique([graph["context"] for graph in instance["graphs"]], "physical context")
     elif kind == "package":
         paths = [file["path"] for file in instance["files"]]
         unique(paths, "payload path")
