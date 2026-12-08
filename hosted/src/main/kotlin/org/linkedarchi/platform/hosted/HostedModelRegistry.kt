@@ -16,6 +16,7 @@ data class HostedModelBinding(
     val editingEnabled: Boolean,
     val readRoles: Set<String>,
     val writeRoles: Set<String>,
+    val sourceBranchId: String? = null,
 ) {
     internal val canReview get() = role == "curator" || role == "administrator"
     internal val canDraft get() = canReview || role == "editor"
@@ -58,7 +59,7 @@ class HostedModelRegistry(private val jdbc: JdbcClient) {
         """
         const val SCOPED_PRINCIPAL = "b.tenant_id = :tenantId AND m.issuer = :issuer AND m.subject = :subject"
         const val SELECT_READABLE = """
-            SELECT b.model_id, b.workspace_id, b.model_iri, b.backend, b.editing_enabled,
+            SELECT b.model_id, b.workspace_id, b.model_iri, b.backend, b.editing_enabled, b.source_branch_id,
                    m.role, w.review_policy, g.read_roles, g.write_roles
               $JOIN_MEMBERSHIP
               LEFT JOIN hosted_model_graph_grants g ON g.tenant_id = b.tenant_id AND g.model_id = b.model_id
@@ -73,6 +74,7 @@ class HostedModelRegistry(private val jdbc: JdbcClient) {
                 row.getString("backend"), row.getString("role"), row.getString("review_policy"),
                 row.getBoolean("editing_enabled"),
                 roles(row.getArray("read_roles")) ?: hostedGraphRoles, roles(row.getArray("write_roles")).orEmpty(),
+                row.getString("source_branch_id"),
             )
         }
 

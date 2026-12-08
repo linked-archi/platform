@@ -13,6 +13,7 @@ class EditingFailure(val status: Int, val code: String, message: String) : Runti
 internal val editingId = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 internal val sha256Pattern = Regex("[a-f0-9]{64}")
 internal val gitObjectId = Regex("(?:[a-f0-9]{40}|[a-f0-9]{64})")
+internal val sourceRevisionId = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 internal val graphRoles = listOf("model", "semantic", "views", "provenance")
 
 internal fun sha256(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
@@ -32,9 +33,16 @@ internal data class Branch(val id: String, val name: String, val headVersion: St
     fun json(model: ModelKey) = mapOf("id" to id, "name" to name, "modelId" to model.modelId, "headVersion" to headVersion)
 }
 
+internal data class SourceRefresh(val revision: String, val sha256: String) {
+    init { require(sourceRevisionId.matches(revision) && sha256Pattern.matches(sha256)) }
+
+    fun json() = mapOf("revision" to revision, "sha256" to sha256)
+}
+
 internal data class Version(
     val id: String, val parents: List<String>, val trig: String, val gitCommit: String? = null,
     val reviewerId: String? = null, val assetBundle: AssetBundle? = null,
+    val sourceRefresh: SourceRefresh? = null,
 ) {
     fun pinnedAssets(definition: ModelDefinition): AssetBundle = assetBundle ?: definition.assetBundle
 }
@@ -53,6 +61,7 @@ internal fun versionManifest(
     put("sha256", sha256(trig))
     put("complete", complete)
     version.gitCommit?.takeIf { complete }?.let { put("gitCommit", it) }
+    version.sourceRefresh?.takeIf { complete }?.let { put("sourceRefresh", it.json()) }
 }
 
 internal data class MergeResolutionGroup(val id: String, val conflictIndexes: List<Int>, val target: List<String>, val source: List<String>) {
@@ -70,6 +79,7 @@ internal data class Review(
     val state: String, val authorId: String, val origin: String, val candidate: String?, val gitCommit: String? = null,
     val conflicts: List<Map<String, String>> = emptyList(), val findings: List<Map<String, String>> = emptyList(),
     val resolution: ReviewResolution? = null, val resolvedFrom: String? = null,
+    val sourceRefresh: SourceRefresh? = null,
 ) {
     fun json(model: ModelKey): Map<String, Any> = buildMap {
         put("id", id)
@@ -86,6 +96,7 @@ internal data class Review(
         if (findings.isNotEmpty()) put("findings", findings)
         resolution?.takeIf { it.groups.isNotEmpty() }?.let { put("resolution", it.json()) }
         resolvedFrom?.let { put("resolvedFrom", it) }
+        sourceRefresh?.let { put("sourceRefresh", it.json()) }
     }
 }
 
@@ -114,11 +125,11 @@ internal object EditingRecords {
     }
     fun encodeVersion(version: Version): String = Json.encode(mapOf(
         "id" to version.id, "parents" to version.parents, "gitCommit" to version.gitCommit, "reviewerId" to version.reviewerId,
-        "assetBundle" to version.assetBundle?.json(),
+        "assetBundle" to version.assetBundle?.json(), "sourceRefresh" to version.sourceRefresh?.json(),
     ))
     fun decodeVersion(text: String, trig: String): Version = parse(text).let {
         Version(it.text("id"), strings(it.path("parents")), trig, it.optionalText("gitCommit"), it.optionalText("reviewerId"),
-            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null)
+            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, sourceRefresh(it))
     }
     fun encodeBranch(branch: Branch): String = Json.encode(mapOf(
         "id" to branch.id, "name" to branch.name, "headVersion" to branch.headVersion,
@@ -131,15 +142,19 @@ internal object EditingRecords {
         "targetVersion" to review.targetVersion, "sourceVersion" to review.sourceVersion, "state" to review.state,
         "authorId" to review.authorId, "origin" to review.origin, "candidate" to review.candidate,
         "gitCommit" to review.gitCommit, "conflicts" to review.conflicts, "findings" to review.findings,
-        "resolution" to review.resolution?.json(), "resolvedFrom" to review.resolvedFrom,
+        "resolution" to review.resolution?.json(), "resolvedFrom" to review.resolvedFrom, "sourceRefresh" to review.sourceRefresh?.json(),
     ))
     fun decodeReview(text: String): Review = parse(text).let {
         Review(it.text("id"), it.text("branchId"), it.text("baseVersion"), it.text("targetVersion"),
             it.optionalText("sourceVersion"), it.text("state"), it.text("authorId"), it.text("origin"),
             it.optionalText("candidate"), it.optionalText("gitCommit"),
             it.path("conflicts").values().map(::stringMap), it.path("findings").values().map(::stringMap),
-            if (it.hasNonNull("resolution")) reviewResolution(it.path("resolution")) else null, it.optionalText("resolvedFrom"))
+            if (it.hasNonNull("resolution")) reviewResolution(it.path("resolution")) else null, it.optionalText("resolvedFrom"),
+            sourceRefresh(it))
     }
+    private fun sourceRefresh(node: JsonNode): SourceRefresh? =
+        if (node.hasNonNull("sourceRefresh")) node.path("sourceRefresh").let { SourceRefresh(it.text("revision"), it.text("sha256")) }
+        else null
     private fun reviewResolution(node: JsonNode): ReviewResolution = ReviewResolution(node.text("sourceBranchId"),
         node.text("sourceHeadVersion"), resolutionGroups(node.path("groups")))
 

@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional
 internal enum class ModelWriteAction(val label: String) {
     CREATE_BRANCH("model.branch.create"),
     SUBMIT("model.change.submit"),
+    REFRESH_SOURCE("model.source.refresh"),
     PREVIEW_MERGE("model.merge.preview"),
     RESOLVE_MERGE("model.merge.resolve"),
     PUBLISH("model.review.publish"),
@@ -48,7 +49,8 @@ internal class HostedModelWrites(private val registry: HostedModelRegistry, priv
             .digest(Json.encode(listOf(principal.issuer, principal.subject)).toByteArray(Charsets.UTF_8)))
         return store.editor(tenant, model, "oidc-$authorId", binding.readRoles, binding.writeRoles,
             canEdit = binding.canDraft, canPublish = binding.canReview,
-            selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec, git = git.find(tenant, model))
+            selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec, git = git.find(tenant, model),
+            sourceBranchId = binding.sourceBranchId, canRefreshSource = binding.role == "administrator")
     }
 }
 

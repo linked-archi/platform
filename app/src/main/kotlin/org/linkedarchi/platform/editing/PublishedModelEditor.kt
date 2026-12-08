@@ -20,6 +20,11 @@ class PublishedModelEditor internal constructor(
         return service.getReview(key, actor, review.id)
     }
 
+    fun refreshSource(branchId: String, expectedHeadVersion: String, sourceRevision: String, trig: String, sha256: String): Map<String, Any> {
+        val review = service.refreshSource(key, actor, pathId(branchId), requestId(expectedHeadVersion), sourceRevision, trig, sha256)
+        return service.getReview(key, actor, review.id)
+    }
+
     fun previewMerge(targetBranch: String, sourceBranch: String, targetVersion: String, sourceVersion: String): Map<String, Any> {
         val review = service.previewMerge(key, actor, pathId(targetBranch), requestId(sourceBranch),
             requestId(targetVersion), requestId(sourceVersion))

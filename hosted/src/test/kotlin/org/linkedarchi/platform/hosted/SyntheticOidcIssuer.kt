@@ -199,7 +199,7 @@ internal class SyntheticOidcIssuer : AutoCloseable {
     }
 
     private companion object {
-        val testSubjects = setOf("viewer", "analyst", "editor", "scoped-editor", "curator", "scoped-curator", "admin", "outsider")
+        val testSubjects = setOf("viewer", "analyst", "editor", "git-editor", "scoped-editor", "curator", "scoped-curator", "admin", "outsider")
         val pkceChallenge = Regex("[A-Za-z0-9_-]{43}")
         val pkceVerifier = Regex("[A-Za-z0-9._~-]{43,128}")
 

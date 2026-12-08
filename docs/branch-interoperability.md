@@ -131,6 +131,32 @@ Git provider endpoint backed by real disposable repositories. Both runs use the 
 and real stores as the HTTP qualification. The test provider gives the working ref write access
 and serves the publication ref read-only.
 
+### Run the hosted browser round trip
+
+Use the exact Workspace npm archive and SHA-256 from the release handoff, the Workspace checkout
+with its locked packages installed, the unpacked la-gram web release, and the released la-gram-git
+entry point. A package candidate can be tested using the same inputs.
+
+```sh
+make qualify-hosted-two-tool \
+  WORKSPACE_CHECKOUT=/path/to/linked-archi-workspace \
+  WORKSPACE_PACKAGE=/path/to/linked.archi-workspace-<version>.tgz \
+  WORKSPACE_SHA256=<workspace-archive-sha256> \
+  LA_GRAM_DIST=/path/to/la-gram-0.6.0-web \
+  LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
+```
+
+Chromium loads Workspace from the hosted service and signs in through a signed test OIDC issuer.
+la-gram uses the Git controls in its released browser build. A test adapter translates its GitHub-format
+requests into native SSH Git fetches and pushes against the disposable OpenSSH provider. It uses only
+the editor key. Platform's service identity writes the protected publication refs.
+
+The scenario merges a Workspace fact-sheet edit and a la-gram diagram edit from independent branches
+on both backends. It checks the reviewed TriG against the Workspace refresh and protected Git blob, and
+compares the RDF loaded in la-gram after pulling. It also checks the graph and asset pins, ordered
+parents, and the persisted review and audit records after restart. Run the live forge qualification
+with its configured identities and the published package to establish deployment readiness.
+
 ## Run the Shop scenario
 
 From the platform repository, point the target at a built la-gram-git CLI with its assets available.

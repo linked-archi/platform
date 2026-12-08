@@ -52,6 +52,15 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
             MutationResponse(editor.submit(branchId, body.text("baseVersion"), removed.first, removed.second, added.first, added.second, origin))
         }
 
+    @PostMapping("/branches/{branchId}/source-refresh", consumes = ["application/json"])
+    fun refreshSource(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+                      @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.REFRESH_SOURCE, ModelWriteTarget(branchId = pathId(branchId)), request,
+            setOf("expectedHeadVersion", "sourceRevision", "snapshot")) { editor, body ->
+            val (trig, sha256) = body.path("snapshot").part()
+            MutationResponse(editor.refreshSource(branchId, body.text("expectedHeadVersion"), body.text("sourceRevision"), trig, sha256))
+        }
+
     @PostMapping("/branches/{branchId}/merges", consumes = ["application/json"])
     fun merge(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
               @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =

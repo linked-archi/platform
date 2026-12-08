@@ -18,9 +18,11 @@ import org.linkedarchi.platform.editing.PublishedModelStore
 import org.linkedarchi.platform.hosted.HostedTestRuntime.browser
 import org.linkedarchi.platform.hosted.HostedTestRuntime.db
 import org.linkedarchi.platform.hosted.HostedTestRuntime.mutate
+import org.linkedarchi.platform.hosted.HostedTestRuntime.origin
 import org.linkedarchi.platform.hosted.HostedTestRuntime.postgres
 import org.linkedarchi.platform.hosted.HostedTestRuntime.start
 import org.springframework.context.ConfigurableApplicationContext
+import org.testcontainers.postgresql.PostgreSQLContainer
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 
@@ -36,8 +38,7 @@ class HostedGitIntegrationTest {
         val gitRoot = temporary.resolve("models")
         val rdf4j = HostedRdf4jTestEndpoint(requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_SERVER"),
             requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_REPOSITORY"))
-        val fixture = generateSequence(Path.of("").toAbsolutePath(), Path::getParent)
-            .map { it.resolve("contracts/qualification/branch-interop/shop.trig") }.first(Files::isRegularFile)
+        val fixture = platformFile("contracts/qualification/branch-interop/shop.trig")
         val models = mapOf(
             "git" to PublishedModelStore.git(gitRoot),
             "rdf4j" to PublishedModelStore.rdf4j(rdf4j.server, rdf4j.repository),
@@ -47,7 +48,8 @@ class HostedGitIntegrationTest {
                 val branch = store.provisionNormalized(TENANT, id, Files.readString(fixture), "trig", codec, "la-gram-bundled")
                 val version = branch.getValue("headVersion") as String
                 val published = checkNotNull(store.version(TENANT, id, version))
-                Model(id, backend, branch.getValue("id") as String, version, published.trig.toByteArray())
+                val pin = json.valueToTree<JsonNode>(published.manifest.getValue("assetBundle")).text("sha256")
+                Model(id, backend, branch.getValue("id") as String, version, published.trig.toByteArray(), pin)
             }
         }
         val provider = GitProvider()
@@ -71,6 +73,10 @@ class HostedGitIntegrationTest {
         postgres().use { postgres ->
             postgres.start()
             SyntheticOidcIssuer().use { issuer ->
+                if (System.getenv("LINKED_ARCHI_TEST_LA_GRAM_WEB") != null) {
+                    qualifyEditors(postgres, issuer, models, provider, properties)
+                    return
+                }
                 val evidence = start(postgres, issuer, *properties).use { app ->
                     db(postgres).use { register(it, issuer.issuerUri, models) }
                     models.associateWith { qualify(app, issuer, it, provider) }
@@ -99,6 +105,108 @@ class HostedGitIntegrationTest {
                 }
             }
         }
+    }
+
+    private fun qualifyEditors(postgres: PostgreSQLContainer, issuer: SyntheticOidcIssuer, models: List<Model>,
+                               provider: GitProvider, properties: Array<String>) {
+        val workspace = envPath("LINKED_ARCHI_TEST_WORKSPACE")
+        val archive = json.readTree(Files.readAllBytes(envPath("LINKED_ARCHI_TEST_WORKSPACE_DELIVERY")))
+        val default = models.first { it.backend == "git" }
+        assertTrue(models.all { it.assetSha256 == default.assetSha256 })
+        val deliverySettings = arrayOf(
+            "--linked-archi.web.after-sign-in=/workspace/",
+            "--linked-archi.workspace-delivery.archive=${archive.text("archive")}",
+            "--linked-archi.workspace-delivery.sha256=${archive.text("sha256")}",
+            "--linked-archi.workspace-delivery.metamodel-assets=${workspace.resolve("node_modules/@linked.archi/kernel/assets")}",
+            "--linked-archi.workspace-delivery.metamodel-sha256=${default.assetSha256}",
+            "--linked-archi.workspace-delivery.tenant-id=$TENANT",
+            "--linked-archi.workspace-delivery.model-id=${default.id}",
+        )
+        val proof = start(postgres, issuer, *properties, *deliverySettings).use { app ->
+            db(postgres).use { register(it, issuer.issuerUri, models) }
+            val control = issuer.enableBrowserControl()
+            val evidence = temporary.resolve("two-tool-evidence.json")
+            val browserConfig = mapOf(
+                "baseUrl" to origin(app).toString(),
+                "tenantId" to TENANT,
+                "workspaceRoot" to workspace.toString(),
+                "issuerControlUrl" to control.url,
+                "issuerControlSecret" to control.secret,
+                "modeller" to envPath("LINKED_ARCHI_TEST_LA_GRAM_WEB").toString(),
+                "package" to archive,
+                "git" to mapOf("editorKey" to provider.editor.toString(), "knownHosts" to provider.knownHosts.toString()),
+                "folder" to temporary.toString(),
+                "evidencePath" to evidence.toString(),
+                "models" to models.associate { model ->
+                    model.backend to mapOf("id" to model.id, "backend" to model.backend, "branch" to model.main,
+                        "version" to model.seed, "sha256" to sha(model.rdf), "assetSha256" to model.assetSha256,
+                        "workUrl" to provider.remote("work", model.backend),
+                        "publicationUrl" to provider.remote("published", model.backend))
+                },
+            )
+            runEditors(browserConfig, evidence)
+        }
+        assertEquals(models.map { it.backend }.toSet(), proof.propertyNames().toSet())
+        start(postgres, issuer, *properties).use { app ->
+            browser(app).use { curator ->
+                val csrf = curator.login(issuer, "curator")
+                for (model in models) {
+                    val result = proof.required(model.backend)
+                    checkEditorsPublication(curator, csrf, model, provider, result)
+                    db(postgres).use { checkEditorsAudit(it, issuer.issuerUri, model, result) }
+                }
+            }
+        }
+    }
+
+    private fun runEditors(config: Map<String, Any>, evidence: Path): JsonNode {
+        val script = platformFile("scripts/verify-hosted-two-tool.mjs")
+        val input = temporary.resolve("two-tool-config.json")
+        val log = temporary.resolve("two-tool-browser.log")
+        Files.write(input, json.writeValueAsBytes(config))
+        val process = ProcessBuilder("node", script.toString(), input.toString())
+            .redirectErrorStream(true).redirectOutput(log.toFile()).start()
+        try {
+            assertTrue(process.waitFor(240, TimeUnit.SECONDS)) { Files.readString(log).takeLast(10_000) }
+            assertEquals(0, process.exitValue()) { Files.readString(log).takeLast(10_000) }
+            return json.readTree(Files.readAllBytes(evidence))
+        } finally {
+            if (process.isAlive) {
+                process.descendants().use { children -> children.forEach { it.destroyForcibly() } }
+                process.destroyForcibly()
+            }
+        }
+    }
+
+    private fun checkEditorsPublication(curator: HostedTestBrowser, csrf: HostedCsrf, model: Model,
+                                        provider: GitProvider, proof: JsonNode) {
+        val version = proof.text("versionId")
+        val source = proof.text("sourceVersion")
+        val main = model.branch(model.main)
+        checkHead(curator, main, version)
+        checkHead(curator, model.branch(proof.text("sourceBranch")), source)
+        val manifest = curator.expect(200, model.version(version))
+        assertEquals(listOf(proof.text("workspaceVersion"), source), manifest.required("parents").values().map { it.stringValue() })
+        assertEquals(model.assetSha256, manifest.required("assetBundle").text("sha256"))
+        assertEquals(proof.text("gitCommit"), curator.expect(200, model.version(source)).text("gitCommit"))
+        assertArrayEquals(model.rdf, curator.rdf(model.rdf(model.seed)))
+        val rdf = curator.rdf(model.rdf(version))
+        assertEquals(proof.text("sha256"), sha(rdf))
+        assertEquals(sha(rdf), manifest.text("sha256"))
+        val delivery = curator.post(201, "$main/git-publication", expected(version), csrf)
+        assertEquals(proof.required("publication"), delivery)
+
+        val checkout = Files.createDirectory(temporary.resolve("verified-${model.backend}"))
+        provider.git(checkout, "init", "--quiet")
+        provider.checkout(checkout, provider.remote("published", model.backend), delivery.text("gitRef"))
+        assertEquals(delivery.text("gitCommit"), provider.gitText(checkout, "rev-parse", "HEAD"))
+        assertArrayEquals(rdf, Files.readAllBytes(checkout.resolve(MODEL_FILE)))
+        assertEquals(manifest, json.readTree(Files.readAllBytes(checkout.resolve("linked-archi-version.json"))))
+        val gitParents = provider.gitText(checkout, "rev-list", "--parents", "--max-count=1", "HEAD").split(' ').drop(1)
+        assertEquals(listOf(proof.text("workspaceVersion"), source), gitParents.map { parent ->
+            json.readTree(provider.git(checkout, "show", "$parent:linked-archi-version.json")).text("id")
+        })
+        provider.command(checkout, listOf("node", envPath("LA_GRAM_GIT_CLI").toString(), "check", MODEL_FILE))
     }
 
     private fun qualify(app: ConfigurableApplicationContext, issuer: SyntheticOidcIssuer, model: Model, provider: GitProvider): Proof {
@@ -200,7 +308,8 @@ class HostedGitIntegrationTest {
         mutate(db, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Hosted Git qualification")
         mutate(db, "INSERT INTO workspaces (tenant_id, id, name, review_policy) VALUES (?, ?, ?, ?)",
             TENANT, WORKSPACE, "Hosted Git review", "four-eyes")
-        val roles = mapOf("editor" to "editor", "curator" to "curator", "scoped-editor" to "editor", "scoped-curator" to "curator")
+        val roles = mapOf("editor" to "editor", "git-editor" to "editor", "curator" to "curator", "viewer" to "viewer",
+            "scoped-editor" to "editor", "scoped-curator" to "curator")
         for ((subject, role) in roles) {
             mutate(db, "INSERT INTO principals (issuer, subject) VALUES (?, ?)", issuer, subject)
             mutate(db, "INSERT INTO workspace_memberships (tenant_id, workspace_id, issuer, subject, role) VALUES (?, ?, ?, ?, ?)",
@@ -212,33 +321,58 @@ class HostedGitIntegrationTest {
             for (subject in roles.keys) {
                 val read = if (subject.startsWith("scoped-")) "{model,semantic}" else "{model,semantic,views,provenance}"
                 mutate(db, """INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
-                    VALUES (?, ?, ?, ?, ?::text[], ?::text[])""", TENANT, model.id, issuer, subject, read, read)
+                    VALUES (?, ?, ?, ?, ?::text[], ?::text[])""", TENANT, model.id, issuer, subject, read, if (subject == "viewer") "{}" else read)
             }
         }
         db.commit()
     }
 
     private fun checkAudit(db: Connection, issuer: String, evidence: Map<Model, Proof>) {
-        db.prepareStatement("""SELECT action, actor_subject, version_id, review_id FROM audit_events
-            WHERE tenant_id = ? AND model_id = ? AND branch_id = ? AND actor_issuer = ? AND outcome = 'succeeded'
-            ORDER BY id""").use { statement ->
-            for ((model, proof) in evidence) {
-                statement.setString(1, TENANT)
-                statement.setString(2, model.id)
-                statement.setString(3, proof.branchId)
-                statement.setString(4, issuer)
-                val records = statement.executeQuery().use { rows -> buildList {
-                    while (rows.next()) add(listOf(rows.getString("action"), rows.getString("actor_subject"),
-                        rows.getString("version_id"), rows.getString("review_id")))
-                } }
-                assertTrue(records.contains(listOf("model.git.ingest", "editor", model.seed, proof.reviewId)), records.toString())
-                assertTrue(records.contains(listOf("model.review.publish", "curator", proof.version, proof.reviewId)), records.toString())
-                assertTrue(records.contains(listOf("model.git.deliver", "curator", proof.version, null)), records.toString())
-            }
+        for ((model, proof) in evidence) {
+            val records = auditRecords(db, issuer, model, proof.branchId)
+            assertTrue(records.contains(listOf("model.git.ingest", "editor", model.seed, proof.reviewId)), records.toString())
+            assertTrue(records.contains(listOf("model.review.publish", "curator", proof.version, proof.reviewId)), records.toString())
+            assertTrue(records.contains(listOf("model.git.deliver", "curator", proof.version, null)), records.toString())
         }
     }
 
-    private data class Model(val id: String, val backend: String, val main: String, val seed: String, val rdf: ByteArray) {
+    private fun checkEditorsAudit(db: Connection, issuer: String, model: Model, proof: JsonNode) {
+        val main = auditRecords(db, issuer, model, model.main)
+        val workspaceReview = proof.text("workspaceReviewId")
+        val workspaceVersion = proof.text("workspaceVersion")
+        val mergedReview = proof.text("reviewId")
+        val mergedVersion = proof.text("versionId")
+        assertTrue(main.containsAll(listOf(
+            listOf("model.change.submit", "editor", model.seed, workspaceReview),
+            listOf("model.review.publish", "curator", workspaceVersion, workspaceReview),
+            listOf("model.merge.preview", "editor", workspaceVersion, mergedReview),
+            listOf("model.review.publish", "curator", mergedVersion, mergedReview),
+            listOf("model.git.deliver", "curator", mergedVersion, null),
+        )), main.toString())
+        val work = auditRecords(db, issuer, model, proof.text("sourceBranch"))
+        val gitReview = proof.text("gitReviewId")
+        assertTrue(work.containsAll(listOf(
+            listOf("model.git.ingest", "git-editor", model.seed, gitReview),
+            listOf("model.review.publish", "curator", proof.text("sourceVersion"), gitReview),
+        )), work.toString())
+    }
+
+    private fun auditRecords(db: Connection, issuer: String, model: Model, branch: String): List<List<String?>> =
+        db.prepareStatement("""SELECT action, actor_subject, version_id, review_id FROM audit_events
+            WHERE tenant_id = ? AND model_id = ? AND branch_id = ? AND actor_issuer = ? AND outcome = 'succeeded'
+            ORDER BY id""").use { statement ->
+            statement.setString(1, TENANT)
+            statement.setString(2, model.id)
+            statement.setString(3, branch)
+            statement.setString(4, issuer)
+            statement.executeQuery().use { rows -> buildList {
+                while (rows.next()) add(listOf(rows.getString("action"), rows.getString("actor_subject"),
+                    rows.getString("version_id"), rows.getString("review_id")))
+            } }
+        }
+
+    private data class Model(val id: String, val backend: String, val main: String, val seed: String, val rdf: ByteArray,
+                             val assetSha256: String) {
         val path = "/api/v1/tenants/$TENANT/models/$id"
         val branches = "$path/branches"
         fun branch(id: String) = "$branches/$id"
@@ -252,7 +386,7 @@ class HostedGitIntegrationTest {
     private class GitProvider {
         val knownHosts = envPath("LINKED_ARCHI_TEST_GIT_KNOWN_HOSTS")
         val publisher = envPath("LINKED_ARCHI_TEST_GIT_PUBLISHER_KEY")
-        private val editor = envPath("LINKED_ARCHI_TEST_GIT_EDITOR_KEY")
+        val editor = envPath("LINKED_ARCHI_TEST_GIT_EDITOR_KEY")
         private val port = requiredEnvironment("LINKED_ARCHI_TEST_GIT_PORT").toInt().also { require(it in 1..65535) }
 
         fun remote(role: String, backend: String) = "ssh://git@127.0.0.1:$port/$role-$backend.git"
@@ -319,6 +453,8 @@ class HostedGitIntegrationTest {
         fun JsonNode.text(name: String): String = checkNotNull(required(name).stringValue())
         fun requiredEnvironment(name: String): String = checkNotNull(System.getenv(name)) { "Set $name using make qualify-hosted-git" }
         fun envPath(name: String): Path = Path.of(requiredEnvironment(name)).toRealPath()
+        fun platformFile(relative: String): Path = generateSequence(Path.of("").toAbsolutePath(), Path::getParent)
+            .map { it.resolve(relative) }.first(Files::isRegularFile)
 
         fun checkHead(actor: HostedTestBrowser, branch: String, version: String) =
             assertEquals(version, actor.expect(200, branch).text("headVersion"))

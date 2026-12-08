@@ -108,7 +108,9 @@ def main():
     parser.add_argument("--model-codec", type=Path, help="Built model-codec Node entry point")
     parser.add_argument("--studio-engine", type=Path, help="Published @linked.archi/metamodel-engine 0.1.0 entry point")
     parser.add_argument("--editing", action="store_true", help="Also qualify hosted editing and review")
+    parser.add_argument("--source-refresh", action="store_true", help="Qualify reviewed source refresh over both model stores")
     parser.add_argument("--hosted-git", action="store_true", help="Qualify hosted Git over an isolated authenticated SSH provider")
+    parser.add_argument("--la-gram-web", type=Path, help="Unpacked released la-gram web build for the hosted two-tool run")
     parser.add_argument("--workspace", type=Path, help="Built Workspace checkout for the hosted OIDC browser qualification")
     parser.add_argument("--workspace-package", type=Path, help="Workspace npm archive to serve through Platform")
     parser.add_argument("--workspace-sha256", help="Expected lowercase SHA-256 of the Workspace npm archive")
@@ -119,8 +121,17 @@ def main():
         delivery = workspace_archive_report(args.workspace_package, args.workspace_sha256)
     else:
         delivery = None
-    if args.hosted_git:
-        if not args.model_codec or not args.la_gram_cli or args.workspace or args.editing or args.studio_engine:
+    if args.la_gram_web:
+        if not args.hosted_git or not delivery:
+            parser.error("--la-gram-web requires --hosted-git and a pinned Workspace package")
+        args.la_gram_web = args.la_gram_web.resolve(strict=True)
+        if not (args.la_gram_web / "index.html").is_file():
+            parser.error("--la-gram-web must point to an unpacked web release")
+    if args.source_refresh:
+        if not args.model_codec or any((args.hosted_git, args.workspace, args.editing, args.studio_engine, args.la_gram_cli)):
+            parser.error("--source-refresh requires --model-codec and runs without other qualification modes")
+    elif args.hosted_git:
+        if not args.model_codec or not args.la_gram_cli or (args.workspace and not args.la_gram_web) or args.editing or args.studio_engine:
             parser.error("--hosted-git requires --model-codec and --la-gram-cli")
     elif args.workspace:
         if not args.model_codec or args.editing or args.studio_engine:
@@ -146,6 +157,8 @@ def main():
         if args.workspace:
             env["LINKED_ARCHI_TEST_WORKSPACE"] = str(args.workspace.resolve(strict=True))
             tasks = [":hosted:testWorkspaceOidc"]
+        elif args.source_refresh:
+            tasks = [":hosted:testSourceRefresh"]
         else:
             tasks = [":hosted:testModelReads"]
         if delivery:
@@ -161,6 +174,8 @@ def main():
         if args.editing:
             tasks.append(":hosted:testEditing")
         if args.hosted_git:
+            if args.la_gram_web:
+                env["LINKED_ARCHI_TEST_LA_GRAM_WEB"] = str(args.la_gram_web)
             with ssh_git_fixture(Path(directory)) as git:
                 subprocess.run([str(ROOT / "gradlew"), "--no-daemon", "--console=plain", ":hosted:testHostedGit"],
                                cwd=ROOT, check=True, timeout=360, env={**env, **git})

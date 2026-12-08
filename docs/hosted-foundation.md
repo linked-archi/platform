@@ -252,6 +252,58 @@ require branch edits can be addressed on the branch before a new preview.
 Run the [Workspace sign-in qualification](#qualify-workspace-sign-in) to exercise the resolution flow
 through the hosted API and Review screen.
 
+### Refresh an imported source through review
+
+An editing-enabled model can use a dedicated branch for imported source versions. A model without a
+source branch binding uses the existing platform-owned workflow. Read-only bindings stay read-only.
+
+After enabling hosted editing, use `POST /api/v1/tenants/{tenantId}/models/{modelId}/branches` to
+create a branch named `imported-source`. Set `fromVersion` to the immutable canonical seed that
+represents the initial source snapshot. Keep the existing edited branch as your merge target. Set
+`source_branch_id` to the returned branch `id` as the operator.
+
+```sql
+UPDATE hosted_model_bindings
+SET source_branch_id = :'source_branch_id'
+WHERE tenant_id = 'example' AND model_id = 'shop';
+```
+
+Give the workspace administrator who proposes source refreshes explicit read and write grants for
+`model`, `semantic`, `views` and `provenance`. Use the administrator's OIDC session and the CSRF
+header and token from `GET /api/v1/session`.
+
+1. Read the bound source branch's current head. It must be the canonical seed or a previously
+   published source refresh. Post to
+   `/api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/source-refresh`.
+   Set `expectedHeadVersion` to that head and `sourceRevision` to the source's revision label, such as a
+   commit ID or run ID. Send `snapshot.trig` as the complete canonical TriG snapshot from that revision and
+   `snapshot.sha256` as the checksum of its exact UTF-8 bytes.
+2. The service derives the added and removed quads against the current source head and validates
+   the candidate against the pinned metamodel. A quad absent from the submitted snapshot counts as
+   a removal from the source branch. Check that the input is complete before submitting it. Staging
+   creates an `import` review and leaves all branch heads in place. A stale head returns
+   `head_changed`. Equivalent RDF at the current source head returns `already_integrated`.
+3. Use the existing review and publish endpoints with the exact candidate digest and reviewed head.
+   The workspace review policy applies. With the default four-eyes policy, a separate authorized
+   curator or administrator publishes the review. Publication advances only the source branch.
+   Its immutable version records the prior source version as parent. Readers with full model access
+   can see `sourceRefresh.revision` and `sourceRefresh.sha256` on the source review and version. The
+   submitted digest identifies the input file. Canonical serialization can give the published
+   snapshot a different digest.
+4. Preview a merge on the edited branch, using the bound source branch ID and its published version
+   as the source, and the edited branch's current head as the expected target. Review that merge
+   before publishing. Compatible source changes and approved edits are retained together. An
+   overlapping change appears as a conflict in the review. The earlier approved source version
+   remains in the history and serves as the base for a subsequent refresh.
+
+Ordinary change-set submissions, Git ingress and merge reviews targeting the bound source branch
+are refused. This also applies to publishing an ordinary edit review created before the binding
+was set. The hosted route accepts snapshots supplied by an authorized operator. Connector acquisition
+and scheduling are tracked in [P11](plan.md#first-implementation-backlog).
+
+With Java 25, Node.js and Docker running, exercise source refresh and reviewed merge on both model
+stores with `make qualify-source-refresh`.
+
 ## Connect a hosted Git repository
 
 Bind a platform-owned model after [enabling hosted editing](#enable-hosted-editing). The hosted

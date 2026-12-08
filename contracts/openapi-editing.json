@@ -274,7 +274,7 @@
         "operationId": "submitChangeSet",
         "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Stage a graph-aware change set for review",
-        "description": "Apply removals, then additions, to a candidate based on the expected branch head. A removal must identify a quad present in the base. The server verifies both RDF part hashes, rejects the entire change when any touched graph is forbidden, records the authenticated proposer, and validates with the pinned asset bundle. Keep authored model provenance in its logical graph and platform audit under server control. A review leaves the branch head in place.",
+        "description": "Apply removals, then additions, to a candidate based on the expected branch head. A removal must identify a quad present in the base. The server verifies both RDF part hashes, rejects the entire change when any touched graph is forbidden, records the authenticated proposer, and validates with the pinned asset bundle. Keep authored model provenance in its logical graph and platform audit under server control. A hosted branch bound to source refresh accepts changes through its refresh route. A review leaves the branch head in place.",
         "requestBody": {
           "required": true,
           "content": {
@@ -327,6 +327,38 @@
         }
       }
     },
+    "/models/{modelId}/branches/{branchId}/source-refresh": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/branchId"}
+      ],
+      "post": {
+        "operationId": "stageHostedSourceRefresh",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "summary": "Stage a complete source snapshot for review on its bound branch",
+        "description": "Requires an editing-enabled model with a dedicated source branch and a workspace administrator with full graph read and write grants. Compare the checksummed TriG snapshot against the exact source branch head, derive a graph-aware delta, and validate it with the pinned asset bundle. Record the authenticated proposer and the submitted source revision and digest on an import review. Staging leaves all branch heads in place. Publication advances only the source branch. A separate merge review can bring its changes into the edited branch.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/SourceRefreshRequest"}
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Source refresh review created under the workspace's review policy.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Review"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "422": {"$ref": "#/components/responses/Unprocessable"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/models/{modelId}/branches/{branchId}/git": {
       "parameters": [
         {"$ref": "#/components/parameters/modelId"},
@@ -336,7 +368,7 @@
         "operationId": "ingestHostedGitCommit",
         "security": [{"oidcSession": [], "csrfToken": []}],
         "summary": "Stage the bound Git work ref's current commit for review",
-        "description": "Requires an editing-enabled model and an editor, curator or administrator with full graph read and write grants. The requested commit must be the exact tip of the configured working ref, with a single parent equal to the protected delivery of the current platform branch head. The platform records the authenticated proposer, reads the configured TriG blob and validates the candidate against the base version's asset pin. Staging leaves both branch heads unchanged.",
+        "description": "Requires an editing-enabled model and an editor, curator or administrator with full graph read and write grants. The requested commit must be the exact tip of the configured working ref, with a single parent equal to the protected delivery of the current platform branch head. The platform records the authenticated proposer, reads the configured TriG blob and validates the candidate against the base version's asset pin. A hosted branch bound to source refresh accepts changes through its refresh route. Staging leaves both branch heads unchanged.",
         "requestBody": {
           "required": true,
           "content": {
@@ -404,7 +436,7 @@
         "operationId": "previewMerge",
         "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Create a review for merging two branch versions",
-        "description": "Resolve the common ancestor in the version graph and compare the pinned source with the expected target head using semantic merge rules. Both versions belong to the addressed model, and the source version must be reachable from the source branch. A semantic conflict creates a review in state conflicted. A stale target expectation returns head_changed. An already integrated source returns already_integrated without a new version. Source and target heads remain in place during review.",
+        "description": "Resolve the common ancestor in the version graph and compare the pinned source with the expected target head using semantic merge rules. Both versions belong to the addressed model, and the source version must be reachable from the source branch. A branch bound to hosted source refresh can be a merge source. A semantic conflict creates a review in state conflicted. A stale target expectation returns head_changed. An already integrated source returns already_integrated without a new version. Source and target heads remain in place during review.",
         "requestBody": {
           "required": true,
           "content": {
@@ -564,7 +596,7 @@
         "operationId": "publishReview",
         "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Publish the exact reviewed candidate",
-        "description": "Enforce graph authorization and the workspace review policy, including four-eyes review when configured. For a conflicted review, return merge_conflict before checking the candidate digest. Publication requires a ready review, the full candidate digest, and an expected head matching both the reviewed target and the current branch head. A resolved merge also checks its previewed source head before first publication. Advance the target head atomically after persisting the immutable version. Leave other branch heads in place. Record the authenticated publisher in server audit. Repeating a successful publication for the same review and preconditions returns the already-published version.",
+        "description": "Enforce graph authorization and the workspace review policy, including four-eyes review when configured. For a conflicted review, return merge_conflict before checking the candidate digest. Publication requires a ready review, the full candidate digest, and an expected head matching both the reviewed target and the current branch head. A resolved merge also checks its previewed source head before first publication. The hosted source branch binding is checked when publishing a source refresh review or a review targeting the bound branch. Advance the target head atomically after persisting the immutable version. Leave other branch heads in place. Record the authenticated publisher in server audit. Repeating a successful publication for the same review and preconditions returns the already-published version.",
         "requestBody": {
           "required": true,
           "content": {
@@ -695,7 +727,7 @@
         }
       },
       "Conflict": {
-        "description": "Branch name already exists (branch_exists), the target head moved (head_changed), the source is already in the target history (already_integrated), a merge has conflicts (merge_conflict), the submitted digest differs from the reviewed candidate (candidate_mismatch), or the protected Git ref changed or diverged (git_reference_changed).",
+        "description": "Branch name already exists (branch_exists), the target head moved (head_changed), the merge source is already in the target history or the refresh has equivalent RDF at the source head (already_integrated), a merge has conflicts (merge_conflict), the submitted digest differs from the reviewed candidate (candidate_mismatch), or the protected Git ref changed or diverged (git_reference_changed).",
         "content": {
           "application/json": {
             "schema": {
@@ -886,6 +918,10 @@
           "gitCommit": {
             "$ref": "#/components/schemas/GitCommitId",
             "description": "Full Git object ID for a version originating through Git ingress."
+          },
+          "sourceRefresh": {
+            "$ref": "#/components/schemas/SourceRefreshRecord",
+            "description": "The input snapshot for a version published from a source refresh review. Included only with full model read access. Trace merged refreshes through the version parents."
           }
         },
         "required": [
@@ -917,6 +953,54 @@
           "trig",
           "sha256"
         ],
+        "additionalProperties": false
+      },
+      "SourceRevision": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
+        "description": "Opaque revision label supplied by the source operator."
+      },
+      "SourceRefreshRequest": {
+        "type": "object",
+        "properties": {
+          "expectedHeadVersion": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Current immutable head of the bound source branch."
+          },
+          "sourceRevision": {"$ref": "#/components/schemas/SourceRevision"},
+          "snapshot": {
+            "type": "object",
+            "properties": {
+              "trig": {
+                "type": "string",
+                "minLength": 1,
+                "contentMediaType": "application/trig",
+                "description": "Complete graph-preserving canonical TriG snapshot with the original logical graph IRIs. Missing quads are treated as removals from the source snapshot."
+              },
+              "sha256": {
+                "$ref": "#/components/schemas/Sha256",
+                "description": "Digest of the exact UTF-8 bytes of the submitted TriG string after JSON decoding."
+              }
+            },
+            "required": ["trig", "sha256"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["expectedHeadVersion", "sourceRevision", "snapshot"],
+        "additionalProperties": false
+      },
+      "SourceRefreshRecord": {
+        "type": "object",
+        "properties": {
+          "revision": {"$ref": "#/components/schemas/SourceRevision"},
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "Digest of the submitted snapshot. The canonical candidate can have a different digest."
+          }
+        },
+        "required": ["revision", "sha256"],
         "additionalProperties": false
       },
       "ChangeSet": {
@@ -1081,6 +1165,10 @@
           "sourceVersion": {
             "$ref": "#/components/schemas/Id",
             "description": "Pinned source revision for a merge review."
+          },
+          "sourceRefresh": {
+            "$ref": "#/components/schemas/SourceRefreshRecord",
+            "description": "Input snapshot recorded for a source refresh review, visible with full model read access."
           },
           "state": {
             "enum": [

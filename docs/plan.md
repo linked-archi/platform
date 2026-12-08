@@ -374,7 +374,7 @@ keys on a disposable OpenSSH provider. It checked provider write permissions, gr
 review and publication, immutable RDF bytes, independent branch heads, stale and divergent refs,
 audit attribution and an identical delivery after restart. The two-tool loopback browser journey
 also passed on both stores. The 95 app tests, seven hosted tests, 22 contract tests, both JAR builds
-and strict docs build pass. Live forge permissions and the hosted two-tool journey remain open.
+and strict docs build pass. Live forge permissions remain open.
 [Connect and qualify hosted Git](hosted-foundation.md#connect-a-hosted-git-repository)
 
 **W05 pinned Workspace delivery, 2026-12-08.** The hosted service verifies the external Workspace
@@ -388,6 +388,28 @@ pin `5bfcc619375bf871a1c9c29c2a6e0181b34d359b76dc91cc669af3bc1d4a2062`. The exis
 qualification, six hosted tests, 22 contract tests, hosted JAR and strict docs build also pass.
 Repeat the qualification with the published Workspace archive before promoting it to a hosted release.
 [Serve and qualify the pinned Workspace](hosted-foundation.md#serve-a-pinned-workspace-build)
+
+**F04 hosted two-tool candidate, 2026-12-08.** Chromium passed on Git and RDF4J with the pinned
+Workspace candidate from `6fd4d5c`, la-gram web `0.6.0` and la-gram-git `0.1.2`. The two independent
+branches carried a Workspace fact-sheet edit and a la-gram diagram edit. The service used signed
+OIDC actors for submission, review and publication. la-gram's GitHub-format browser calls used the
+test adapter to fetch and push real commits over SSH. Workspace's refresh received the exact
+reviewed TriG delivered to the protected Git ref, and la-gram's Pull loaded equivalent quads and the
+same diagram geometry. Both stores preserved graph identities, the asset pin, historical provenance,
+both ordered Git parents and the source head. Restart and delivery replay preserved the RDF and audit
+records. The pinned Workspace delivery, hosted Git HTTP and local two-tool regression runs passed.
+[Run the hosted browser round trip](branch-interoperability.md#run-the-hosted-browser-round-trip)
+
+**MOD-04 reviewed source refresh, 2026-12-08.** An operator can register a dedicated source branch for
+an editable model. The hosted service stages the difference from the current source head for review,
+checks the pinned metamodel and records the submitted revision and digest on the immutable source
+version. A separate merge review brings compatible source changes into the edited branch. The
+signed-in qualification passed on Git and RDF4J. A first refresh preserves an approved name and diagram
+position. A later refresh uses the prior source version as common ancestor, reports a same-property
+conflict and retains its separate source change when a curator publishes the resolution. Stale and
+unauthorized submissions leave the heads unchanged. Historical RDF, source metadata and the audit
+sequence survive restart. The hosted two-tool regression, 95 app tests, seven hosted tests and 22
+contract tests pass. [Refresh an imported source through review](hosted-foundation.md#refresh-an-imported-source-through-review)
 
 **Exit:**
 
@@ -653,9 +675,8 @@ Prefixes name where the work happens:
 3. **Qualify hosted E2/B.** Build on F02 canonical import/export, the F03 OIDC editing API and the signed-in
    Workspace flow, including scoped opening and conflict resolution. Repeat pinned host qualification with
    the published Workspace archive. Qualify the SSH binding on the intended forge with authenticated
-   working refs and service-only publication refs. Check source refresh against approved edits and
-   repeat the two-tool publication journey against hosted identity and both stores. Qualify recovery
-   of audit attempts interrupted during publication.
+   working refs and service-only publication refs, then repeat the qualified two-tool scenario on that
+   forge. Qualify recovery of audit attempts interrupted during publication.
    Use the existing [E2 exit](#e2-server-editing-contract).
 4. **Complete hosted Phase C.** W05/F05 supply hosted diagram saves, shared reports, reviewed import
    publication and versioned Studio asset serving. Exercise an authored extension in both tools and

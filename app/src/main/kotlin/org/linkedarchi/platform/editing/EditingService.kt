@@ -2,6 +2,8 @@ package org.linkedarchi.platform.editing
 
 import java.util.ArrayDeque
 import java.util.UUID
+import org.eclipse.rdf4j.model.Model
+import org.eclipse.rdf4j.model.Statement
 import org.eclipse.rdf4j.model.impl.SimpleValueFactory
 import org.eclipse.rdf4j.model.vocabulary.RDF
 
@@ -15,7 +17,7 @@ internal data class Editor(
     }
 }
 
-internal data class WorkspaceReview(val selfPublish: Boolean)
+internal data class WorkspaceReview(val selfPublish: Boolean, val sourceBranchId: String? = null)
 
 internal class EditingService(
     private val store: EditingStore, private val rdf: EditingRdf, private val gitOutbox: GitOutbox? = null,
@@ -64,6 +66,7 @@ internal class EditingService(
         editor.requirePrivilege("edit")
         val definition = definition(key, editor)
         val branch = branch(key, editor, branchId)
+        requireEditableTarget(editor, branch.id)
         requireHead(branch, base)
         verifyDigest(removed, removedSha)
         verifyDigest(added, addedSha)
@@ -71,12 +74,45 @@ internal class EditingService(
         val before = rdf.read(target.trig, definition.graphs.values)
         val subtractions = rdf.read(removed, definition.graphs.values)
         val additions = rdf.read(added, definition.graphs.values)
-        checkWrite(editor, definition, (subtractions.contexts() + additions.contexts()).map { it.stringValue() })
+        return stageDelta(key, editor, definition, branch, target, before, subtractions, additions, origin)
+    }
+
+    fun refreshSource(key: ModelKey, editor: Editor, branchId: String, expected: String, revision: String,
+                      trig: String, sha: String): Review {
+        val definition = definition(key, editor)
+        if (editor.workspaceReview?.sourceBranchId != branchId) missing()
+        editor.requirePrivilege("refresh-source")
+        val branch = branch(key, editor, branchId)
+        if (branch.name == "main")
+            throw EditingFailure(403, "forbidden", "Source refresh requires a dedicated branch.")
+        checkWrite(editor, definition, definition.graphs.values)
+        requireHead(branch, expected)
+        if (!sourceRevisionId.matches(revision))
+            throw EditingFailure(422, "invalid_change_set", "The source revision must be an opaque identifier of up to 128 characters.")
+        verifyDigest(trig, sha)
+        val target = version(key, expected)
+        if (target.parents.isNotEmpty() && target.sourceRefresh == null)
+            throw EditingFailure(422, "invalid_change_set", "The source branch must start from the imported seed or an approved source refresh.")
+        val before = rdf.read(target.trig, definition.graphs.values)
+        val incoming = rdf.read(trig, definition.graphs.values)
+        val removed = before - incoming
+        val added = incoming - before
+        if (removed.isEmpty() && added.isEmpty())
+            throw EditingFailure(409, "already_integrated", "The source branch already contains this RDF snapshot.")
+        return stageDelta(key, editor, definition, branch, target, before, removed, added,
+            "import", SourceRefresh(revision, sha))
+    }
+
+    private fun stageDelta(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, target: Version,
+                           before: Model, subtractions: Collection<Statement>, additions: Collection<Statement>,
+                           origin: String, sourceRefresh: SourceRefresh? = null): Review {
+        val touched = (subtractions.asSequence() + additions.asSequence()).map { checkNotNull(it.context).stringValue() }.toSet()
+        checkWrite(editor, definition, touched)
         if (!before.containsAll(subtractions))
             throw EditingFailure(422, "invalid_change_set", "A removed RDF quad is missing from the base version.")
         val candidate = rdf.write((before - subtractions) + additions)
         return saveCandidate(key, editor, definition.copy(assetBundle = target.pinnedAssets(definition)),
-            branch, base, null, candidate, origin, targetTriG = target.trig)
+            branch, target.id, null, candidate, origin, targetTriG = target.trig, sourceRefresh = sourceRefresh)
     }
 
     fun previewMerge(key: ModelKey, editor: Editor, targetBranch: String, sourceBranch: String,
@@ -85,6 +121,7 @@ internal class EditingService(
         val definition = definition(key, editor)
         checkWrite(editor, definition, definition.graphs.values)
         val branch = branch(key, editor, targetBranch)
+        requireEditableTarget(editor, branch.id)
         requireHead(branch, target)
         val sourceHead = branch(key, editor, sourceBranch).headVersion
         val history = mutableMapOf<String, Version>()
@@ -113,6 +150,7 @@ internal class EditingService(
         val definition = definition(key, editor)
         checkWrite(editor, definition, definition.graphs.values)
         val review = visibleReview(key, editor, reviewId)
+        requireEditableTarget(editor, review.branchId)
         val resolution = review.resolution
         val source = review.sourceVersion
         if (review.state != "conflicted" || resolution == null || source == null)
@@ -154,6 +192,7 @@ internal class EditingService(
         val definition = definition(key, editor)
         checkWrite(editor, definition, definition.graphs.values)
         val branch = branch(key, editor, branchId)
+        requireEditableTarget(editor, branch.id)
         requireHead(branch, expected)
         val base = version(key, expected)
         val trig = git.read(key, branch, commit)
@@ -187,7 +226,7 @@ internal class EditingService(
         // Findings may describe graph content that is out of this editor's scope.
         val visible = definition.graphs.filterKeys { it in editor.read }
         return review.copy(candidate = review.candidate?.let { scopedModelTriG(it, definition, visible.values) },
-            findings = emptyList(), conflicts = emptyList(), resolution = null)
+            findings = emptyList(), conflicts = emptyList(), resolution = null, sourceRefresh = null)
     }
 
     fun publish(key: ModelKey, editor: Editor, reviewId: String, expected: String, sha: String): Map<String, Any> {
@@ -201,6 +240,11 @@ internal class EditingService(
         else if (!editor.read.containsAll(definition.graphs.keys))
             throw EditingFailure(403, "forbidden_graph", "Publication requires access to the full reviewed candidate.")
         val review = store.review(key, reviewId) ?: missing()
+        if (review.sourceRefresh == null) {
+            requireEditableTarget(editor, review.branchId)
+        } else if (editor.workspaceReview?.sourceBranchId != review.branchId || branch(key, editor, review.branchId).name == "main") {
+            throw EditingFailure(403, "forbidden", "This review requires a current source-branch binding.")
+        }
         if (editor.id == review.authorId && editor.workspaceReview?.selfPublish != true)
             throw EditingFailure(403, "review_policy", "A separate reviewer must publish this candidate.")
         if (review.state == "conflicted")
@@ -219,7 +263,7 @@ internal class EditingService(
         }
         val versionId = "version-${review.id}"
         val candidate = Version(versionId, listOfNotNull(expected, review.sourceVersion), review.candidate,
-            review.gitCommit, editor.id, target.pinnedAssets(definition))
+            review.gitCommit, editor.id, target.pinnedAssets(definition), review.sourceRefresh)
         val created = if (store.version(key, versionId) == null) {
             requireHead(branch(key, editor, review.branchId), expected)
             if (review.resolvedFrom != null) {
@@ -259,14 +303,20 @@ internal class EditingService(
 
     private fun saveCandidate(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, base: String,
                               source: String?, candidate: String, origin: String, commit: String? = null,
-                              targetTriG: String, resolution: ReviewResolution? = null, resolvedFrom: String? = null): Review {
+                              targetTriG: String, resolution: ReviewResolution? = null, resolvedFrom: String? = null,
+                              sourceRefresh: SourceRefresh? = null): Review {
         verifyModel(candidate, definition)
         val validation = rdf.validate(candidate, definition, targetTriG)
         val portable = if (commit == null) validation.canonical ?: candidate else candidate
         return Review(newId("review"), branch.id, base, branch.headVersion, source,
             if (validation.blocked) "blocked" else "ready", editor.id, origin,
             if (validation.blocked) null else portable, commit, findings = validation.findings,
-            resolution = resolution, resolvedFrom = resolvedFrom).also { store.saveReview(key, it) }
+            resolution = resolution, resolvedFrom = resolvedFrom, sourceRefresh = sourceRefresh).also { store.saveReview(key, it) }
+    }
+
+    private fun requireEditableTarget(editor: Editor, branchId: String) {
+        if (editor.workspaceReview?.sourceBranchId == branchId)
+            throw EditingFailure(403, "forbidden", "This branch accepts only reviewed source refreshes.")
     }
 
     private fun requireSourceHead(key: ModelKey, editor: Editor, resolution: ReviewResolution, expected: String) {
