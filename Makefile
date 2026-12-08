@@ -84,7 +84,7 @@ build-model-codec:
 	npm --prefix model-codec ci
 	npm --prefix model-codec run build
 
-.PHONY: qualify-canonical-models qualify-hosted-editing qualify-workspace-oidc qualify-workspace-delivery
+.PHONY: qualify-canonical-models qualify-hosted-editing qualify-hosted-git qualify-workspace-oidc qualify-workspace-delivery
 qualify-canonical-models: qualification-setup check-docker build-model-codec
 	@test -n "$(LA_GRAM_GIT_CLI)" && test -n "$(STUDIO_ENGINE)" || { \
 		echo "Set LA_GRAM_GIT_CLI and STUDIO_ENGINE to the installed release entry points."; exit 2; \
@@ -98,6 +98,11 @@ qualify-hosted-editing: qualification-setup check-docker build-model-codec
 	}
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --editing --la-gram-cli "$(LA_GRAM_GIT_CLI)" \
 		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" --studio-engine "$(STUDIO_ENGINE)"
+
+qualify-hosted-git: qualification-setup check-docker build-model-codec
+	@test -n "$(LA_GRAM_GIT_CLI)" || { echo "Set LA_GRAM_GIT_CLI to the installed la-gram-git entry point."; exit 2; }
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --hosted-git --la-gram-cli "$(LA_GRAM_GIT_CLI)" \
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
 
 qualify-workspace-oidc: qualification-setup check-docker build-model-codec
 	@test -n "$(WORKSPACE_CHECKOUT)" || { echo "Set WORKSPACE_CHECKOUT to the built Workspace checkout."; exit 2; }

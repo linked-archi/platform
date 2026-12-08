@@ -252,6 +252,79 @@ require branch edits can be addressed on the branch before a new preview.
 Run the [Workspace sign-in qualification](#qualify-workspace-sign-in) to exercise the resolution flow
 through the hosted API and Review screen.
 
+## Connect a hosted Git repository
+
+Bind a platform-owned model after [enabling hosted editing](#enable-hosted-editing). The hosted
+service uses the same Git binding with either the Git or RDF4J model store. Configure one binding per
+model and use explicit SSH URLs. Use repositories with the SHA-1 object format for this adapter.
+Register the trusted forge host keys in the service's known-hosts file and grant the service's SSH
+identity access to the bound repositories.
+
+```yaml
+linked-archi:
+  git:
+    outbox-root: /var/lib/linked-archi/git-delivery
+    model-file: model.trig
+    known-hosts: /etc/linked-archi/git-known-hosts
+    repositories:
+      - tenant-id: example
+        model-id: shop
+        work-url: ssh://git@git.example.org/architecture/shop-work.git
+        publication-url: ssh://git@git.example.org/architecture/shop-published.git
+        identity-file: /etc/linked-archi/keys/shop-git
+```
+
+Keep the outbox persistent and writable by the service account. It stores the immutable mapping from
+platform versions to their delivery commits. Keep it separate from the authoritative model store and
+include it in backup and restore. Keep the private key readable by the service account.
+
+A branch named `main` uses `refs/heads/work/main` for editor submissions and
+`refs/heads/published/main` for reviewed delivery. Git access covers the complete RDF model and
+its history. Admit only complete-model readers to the Git repositories. Grant editors write access
+to the working refs and reserve publication writes for the service identity. Use separate private
+repositories to enforce these permissions with repository ACLs. If a single repository holds both
+roles, enforce distinct working and publication ref permissions on the forge. Protect publication
+refs against deletion and non-fast-forward updates. Verify the configured permissions with the
+intended service and editor identities before enabling a live binding.
+
+Use the OIDC session and the CSRF header returned by `GET /api/v1/session` for both requests below.
+The branch API supplies the opaque branch ID and its current `headVersion`.
+
+1. A curator or administrator with full graph read grants calls
+   `POST /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/git-publication` with
+   `{"expectedHeadVersion":"version-…"}`. The receipt gives the exact commit ID, publication
+   repository and ref, plus the working ref to push to. The commit contains the exact stored TriG
+   and `linked-archi-version.json`, with Git parents corresponding to the platform version's
+   parents. Delivery can be retried for the same current head and reuses the same commit.
+2. The editor starts from that delivered commit, saves the model in la-gram, and pushes a single
+   child commit containing the updated TriG to the bound working ref. For a later edit, start
+   from its newly delivered base. If the working ref still points to a previously reviewed
+   submission, its owner can recreate it from that base or replace it with an explicit lease
+   against the reviewed working commit, as permitted by the forge.
+3. An editor, curator or administrator with all four graph read and write grants calls
+   `POST /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/git` with
+   `{"expectedHeadVersion":"version-…","gitCommit":"<full-working-tip-oid>"}`. Platform checks
+   that the supplied commit is the current working tip and has exactly one parent, the current
+   branch's protected delivery. The codec validates the candidate using the pinned metamodel and
+   creates a review with origin `la-gram`. The OIDC principal identifies the submitter in the
+   platform audit. The Git commit ID preserves its source lineage.
+4. Publish the review through the existing review API and policy. Deliver the new branch head
+   separately when it should be available on the protected Git ref.
+
+If the platform head moves, open the current head and prepare the change against its protected
+delivery. If the protected Git ref diverges, fix the binding or reconcile the remote ref before
+retrying. The service uses a conditional fast-forward for delivery and leaves the working ref in
+place. The API derives the repository and ref from the operator binding and hosted branch.
+
+Run the hosted Git qualification with Java 25, Node.js, Docker and the released la-gram Git CLI.
+The runner uses disposable Git repositories with separate SSH identities and exercises the binding
+on both model stores.
+
+```sh
+make qualify-hosted-git \
+  LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
+```
+
 ## Qualify Workspace sign-in
 
 Run `npm ci` and `npm run build` in the Workspace checkout. With Java 25, Node.js, Docker and a Chromium

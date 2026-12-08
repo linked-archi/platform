@@ -239,14 +239,15 @@ internal fun gitOid(oid: String): String {
 private const val BLOB_LIMIT = 64 * 1024 * 1024
 private const val OUTPUT_LIMIT = 1024 * 1024
 
-internal fun runGit(repo: Path, args: List<String>, input: ByteArray = byteArrayOf(), outputLimit: Int = OUTPUT_LIMIT): GitResult {
+internal fun runGit(repo: Path, args: List<String>, input: ByteArray = byteArrayOf(), outputLimit: Int = OUTPUT_LIMIT,
+                    sshCommand: String? = null): GitResult {
     require(input.size <= BLOB_LIMIT) { "Editing object exceeds the storage limit" }
     val command = listOf(
         "git", "--no-replace-objects", "--git-dir=$repo",
         "-c", "core.hooksPath=/dev/null", "-c", "core.filesRefLockTimeout=5000",
         "-c", "gc.auto=0", "-c", "maintenance.auto=false",
         "-c", "user.name=Linked.Archi", "-c", "user.email=editing@linked.archi",
-    ) + args
+    ) + (if (sshCommand == null) emptyList() else listOf("-c", "protocol.allow=never", "-c", "protocol.ssh.allow=always")) + args
     val process = ProcessBuilder(command).apply {
         environment().apply {
             keys.removeIf { it.startsWith("GIT_") }
@@ -254,6 +255,10 @@ internal fun runGit(repo: Path, args: List<String>, input: ByteArray = byteArray
             put("GIT_CONFIG_GLOBAL", "/dev/null")
             put("GIT_TERMINAL_PROMPT", "0")
             put("LC_ALL", "C")
+            if (sshCommand != null) {
+                put("GIT_SSH_VARIANT", "ssh")
+                put("GIT_SSH_COMMAND", sshCommand)
+            }
         }
     }.start()
     Executors.newVirtualThreadPerTaskExecutor().use { io ->

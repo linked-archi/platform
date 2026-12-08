@@ -3,7 +3,7 @@
   "info": {
     "title": "Linked.Archi Phase B editing API draft",
     "version": "0.1.0",
-    "description": "Backend-neutral draft for branch-aware editing, immutable model versions and reviewed publication. The hosted service uses an OIDC session with CSRF protection. The loopback qualification service uses bearer credentials. Seed provisioning and Git ingestion have separate integration boundaries."
+    "description": "Backend-neutral draft for branch-aware editing, immutable model versions and reviewed publication. The hosted service uses an OIDC session with CSRF protection. The loopback qualification service uses bearer credentials. Hosted Git routes use repository bindings configured by the operator."
   },
   "servers": [
     {
@@ -327,6 +327,70 @@
         }
       }
     },
+    "/models/{modelId}/branches/{branchId}/git": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/branchId"}
+      ],
+      "post": {
+        "operationId": "ingestHostedGitCommit",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "summary": "Stage the bound Git work ref's current commit for review",
+        "description": "Requires an editing-enabled model and an editor, curator or administrator with full graph read and write grants. The requested commit must be the exact tip of the configured working ref, with a single parent equal to the protected delivery of the current platform branch head. The platform records the authenticated proposer, reads the configured TriG blob and validates the candidate against the base version's asset pin. Staging leaves both branch heads unchanged.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/GitIngress"}
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Git edit review created under the workspace's review policy.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Review"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "422": {"$ref": "#/components/responses/Unprocessable"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/models/{modelId}/branches/{branchId}/git-publication": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/branchId"}
+      ],
+      "post": {
+        "operationId": "deliverHostedGitPublication",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "summary": "Deliver the current published model version to its protected Git ref",
+        "description": "Requires an editing-enabled model and a curator or administrator with full graph read access. The service delivers the exact published TriG, version manifest and parent lineage. The publication ref can only advance by conditional fast-forward, or be created if absent. Repeating delivery while the exact version remains current returns the same commit. The operation leaves the model head and Git working ref unchanged.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/GitDelivery"}
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Delivery verified at the protected Git ref.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitDeliveryReceipt"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "422": {"$ref": "#/components/responses/Unprocessable"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/models/{modelId}/branches/{branchId}/merges": {
       "parameters": [
         {
@@ -631,7 +695,7 @@
         }
       },
       "Conflict": {
-        "description": "Branch name already exists (branch_exists), the target head moved (head_changed), the source is already in the target history (already_integrated), a merge has conflicts (merge_conflict), or the submitted digest differs from the reviewed candidate (candidate_mismatch).",
+        "description": "Branch name already exists (branch_exists), the target head moved (head_changed), the source is already in the target history (already_integrated), a merge has conflicts (merge_conflict), the submitted digest differs from the reviewed candidate (candidate_mismatch), or the protected Git ref changed or diverged (git_reference_changed).",
         "content": {
           "application/json": {
             "schema": {
@@ -651,6 +715,14 @@
             "schema": {
               "$ref": "#/components/schemas/Error"
             }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "The service cannot complete the operation at this time (unavailable).",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/Error"}
           }
         }
       }
@@ -812,18 +884,7 @@
             "description": "True when all model data is visible to the caller. A scoped editor may submit deltas for explicitly writable graphs."
           },
           "gitCommit": {
-            "type": "string",
-            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
-            "anyOf": [
-              {
-                "minLength": 40,
-                "maxLength": 40
-              },
-              {
-                "minLength": 64,
-                "maxLength": 64
-              }
-            ],
+            "$ref": "#/components/schemas/GitCommitId",
             "description": "Full Git object ID for a version originating through Git ingress."
           }
         },
@@ -1092,6 +1153,55 @@
         ],
         "additionalProperties": false
       },
+      "GitCommitId": {
+        "type": "string",
+        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+        "anyOf": [
+          {"minLength": 40, "maxLength": 40},
+          {"minLength": 64, "maxLength": 64}
+        ],
+        "description": "Exact Git commit object ID."
+      },
+      "GitIngress": {
+        "type": "object",
+        "properties": {
+          "expectedHeadVersion": {"$ref": "#/components/schemas/Id"},
+          "gitCommit": {"$ref": "#/components/schemas/GitCommitId"}
+        },
+        "required": ["expectedHeadVersion", "gitCommit"],
+        "additionalProperties": false
+      },
+      "GitDelivery": {
+        "type": "object",
+        "properties": {
+          "expectedHeadVersion": {"$ref": "#/components/schemas/Id"}
+        },
+        "required": ["expectedHeadVersion"],
+        "additionalProperties": false
+      },
+      "GitDeliveryReceipt": {
+        "type": "object",
+        "properties": {
+          "versionId": {"$ref": "#/components/schemas/Id"},
+          "gitRef": {
+            "type": "string",
+            "pattern": "^refs/heads/published/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "gitCommit": {"$ref": "#/components/schemas/GitCommitId"},
+          "gitRepository": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^ssh://",
+            "description": "Operator-configured SSH URL of the publication repository."
+          },
+          "workingRef": {
+            "type": "string",
+            "pattern": "^refs/heads/work/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          }
+        },
+        "required": ["versionId", "gitRef", "gitCommit", "gitRepository", "workingRef"],
+        "additionalProperties": false
+      },
       "Error": {
         "type": "object",
         "properties": {
@@ -1104,6 +1214,7 @@
               "not_found",
               "branch_exists",
               "head_changed",
+              "git_reference_changed",
               "already_integrated",
               "merge_conflict",
               "candidate_mismatch",

@@ -148,6 +148,19 @@ internal class EditingService(
             branch, expected, null, trig, "la-gram", commit, targetTriG = base.trig)
     }
 
+    fun ingestHostedGit(key: ModelKey, editor: Editor, branchId: String, expected: String, commit: String,
+                        git: HostedGitBinding): Review {
+        editor.requirePrivilege("ingest")
+        val definition = definition(key, editor)
+        checkWrite(editor, definition, definition.graphs.values)
+        val branch = branch(key, editor, branchId)
+        requireHead(branch, expected)
+        val base = version(key, expected)
+        val trig = git.read(key, branch, commit)
+        return saveCandidate(key, editor, definition.copy(assetBundle = base.pinnedAssets(definition)),
+            branch, expected, null, trig, "la-gram", commit, targetTriG = base.trig)
+    }
+
     fun getReview(key: ModelKey, editor: Editor, reviewId: String): Map<String, Any> =
         visibleReview(key, editor, reviewId).json(key)
 
@@ -231,6 +244,17 @@ internal class EditingService(
         return outbox.publish(key, branch, { version(key, it) }) {
             versionManifest(key, definition, it)
         }
+    }
+
+    fun deliverHostedGit(key: ModelKey, editor: Editor, branchId: String, expected: String,
+                         git: HostedGitBinding): Map<String, Any> {
+        editor.requirePrivilege("export")
+        val definition = definition(key, editor)
+        if (!editor.read.containsAll(definition.graphs.keys))
+            throw EditingFailure(403, "forbidden_graph", "Git publication requires read access to all model graphs.")
+        val branch = branch(key, editor, branchId)
+        requireHead(branch, expected)
+        return git.deliver(key, branch, { version(key, it) }) { versionManifest(key, definition, it) }
     }
 
     private fun saveCandidate(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, base: String,

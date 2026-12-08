@@ -7,6 +7,7 @@ class PublishedModelEditor internal constructor(
     private val service: EditingService,
     private val key: ModelKey,
     private val actor: Editor,
+    private val git: HostedGitBinding? = null,
 ) {
     fun createBranch(name: String, fromVersion: String): Map<String, Any> =
         service.createBranch(key, actor, name, requestId(fromVersion)).json(key)
@@ -35,6 +36,16 @@ class PublishedModelEditor internal constructor(
 
     fun publish(id: String, expectedHeadVersion: String, candidateSha256: String): PublishedModelPublication =
         service.publishVersion(key, actor, pathId(id), requestId(expectedHeadVersion), candidateSha256)
+
+    fun ingestGit(branchId: String, expectedHeadVersion: String, gitCommit: String): Map<String, Any> {
+        val binding = git ?: throw EditingFailure(404, "not_found", "The model has no registered Git binding.")
+        val review = service.ingestHostedGit(key, actor, pathId(branchId), requestId(expectedHeadVersion), gitCommit, binding)
+        return service.getReview(key, actor, review.id)
+    }
+
+    fun deliverGit(branchId: String, expectedHeadVersion: String): Map<String, Any> =
+        service.deliverHostedGit(key, actor, pathId(branchId), requestId(expectedHeadVersion),
+            git ?: throw EditingFailure(404, "not_found", "The model has no registered Git binding."))
 
     private fun pathId(id: String): String = id.takeIf(editingId::matches)
         ?: throw EditingFailure(404, "not_found", "The requested resource was not found.")

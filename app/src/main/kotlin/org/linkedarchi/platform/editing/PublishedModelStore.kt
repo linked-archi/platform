@@ -30,7 +30,8 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
 
     /** The hosted caller supplies authority after checking the live workspace binding and graph grants. */
     fun editor(tenantId: String, modelId: String, actorId: String, readRoles: Set<String>, writeRoles: Set<String>,
-               canEdit: Boolean, canPublish: Boolean, selfPublish: Boolean, codec: CanonicalModelCodec?): PublishedModelEditor {
+               canEdit: Boolean, canPublish: Boolean, selfPublish: Boolean, codec: CanonicalModelCodec?,
+               git: HostedGitBinding? = null): PublishedModelEditor {
         val key = ModelKey(tenantId, modelId)
         require(editingId.matches(actorId) && readRoles.all { it in graphRoles } && readRoles.containsAll(writeRoles)) {
             "Invalid hosted editing authority."
@@ -38,9 +39,11 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         val privileges = buildSet {
             if (canEdit) add("edit")
             if (canPublish) add("publish")
+            if (git != null && canEdit) add("ingest")
+            if (git != null && canPublish) add("export")
         }
         val actor = Editor(actorId, tenantId, privileges, readRoles.toSet(), writeRoles.toSet(), WorkspaceReview(selfPublish))
-        return PublishedModelEditor(EditingService(store, EditingRdf(null, codec)), key, actor)
+        return PublishedModelEditor(EditingService(store, EditingRdf(null, codec)), key, actor, git)
     }
 
     fun storageManifest(tenantId: String, modelId: String, versionId: String): Map<String, Any>? {

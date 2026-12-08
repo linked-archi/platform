@@ -60,6 +60,22 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
             MutationResponse(editor.previewMerge(branchId, body.text("sourceBranchId"), body.text("expectedHeadVersion"), body.text("sourceVersion")))
         }
 
+    @PostMapping("/branches/{branchId}/git", consumes = ["application/json"])
+    fun ingestGit(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+                  @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.INGEST_GIT, ModelWriteTarget(branchId = pathId(branchId)), request,
+            setOf("expectedHeadVersion", "gitCommit")) { editor, body ->
+            MutationResponse(editor.ingestGit(branchId, body.text("expectedHeadVersion"), body.text("gitCommit")))
+        }
+
+    @PostMapping("/branches/{branchId}/git-publication", consumes = ["application/json"])
+    fun deliverGit(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+                   @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.DELIVER_GIT, ModelWriteTarget(branchId = pathId(branchId)), request,
+            setOf("expectedHeadVersion")) { editor, body ->
+            MutationResponse(editor.deliverGit(branchId, body.text("expectedHeadVersion")))
+        }
+
     @GetMapping("/reviews/{reviewId}")
     fun review(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
                @AuthenticationPrincipal user: OidcUser) = writes.read(tenantId, modelId, user.hostedPrincipal()).getReview(reviewId)
@@ -118,6 +134,7 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
             val resource = when (action) {
                 ModelWriteAction.CREATE_BRANCH -> ModelWriteTarget(branchId = result["id"] as String, versionId = result["headVersion"] as String)
                 ModelWriteAction.PUBLISH -> target.copy(branchId = response.publishedBranch, versionId = result["id"] as String)
+                ModelWriteAction.DELIVER_GIT -> target.copy(versionId = result["versionId"] as String)
                 else -> target.copy(branchId = result["branchId"] as String, reviewId = result["id"] as String,
                     versionId = result["targetVersion"] as String)
             }

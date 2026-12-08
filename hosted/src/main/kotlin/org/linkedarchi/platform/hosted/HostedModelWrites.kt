@@ -16,12 +16,15 @@ internal enum class ModelWriteAction(val label: String) {
     PREVIEW_MERGE("model.merge.preview"),
     RESOLVE_MERGE("model.merge.resolve"),
     PUBLISH("model.review.publish"),
+    INGEST_GIT("model.git.ingest"),
+    DELIVER_GIT("model.git.deliver"),
 }
 
 internal data class ModelWriteTarget(val branchId: String? = null, val reviewId: String? = null, val versionId: String? = null)
 
 @Service
-internal class HostedModelWrites(private val registry: HostedModelRegistry, private val backends: HostedModelBackends) {
+internal class HostedModelWrites(private val registry: HostedModelRegistry, private val backends: HostedModelBackends,
+                                 private val git: HostedGitBindings) {
     @Transactional
     fun <T> perform(tenant: String, model: String, principal: HostedPrincipal, expectedWorkspace: String,
                     write: (PublishedModelEditor) -> T): T {
@@ -45,7 +48,7 @@ internal class HostedModelWrites(private val registry: HostedModelRegistry, priv
             .digest(Json.encode(listOf(principal.issuer, principal.subject)).toByteArray(Charsets.UTF_8)))
         return store.editor(tenant, model, "oidc-$authorId", binding.readRoles, binding.writeRoles,
             canEdit = binding.canDraft, canPublish = binding.canReview,
-            selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec)
+            selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec, git = git.find(tenant, model))
     }
 }
 

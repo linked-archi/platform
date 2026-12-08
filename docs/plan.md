@@ -365,6 +365,18 @@ the hosted read, canonical import and editing qualification also pass. The loopb
 checks nine Git deliveries against their manifests and RDF bytes on each store.
 [Resolve a hosted merge conflict](hosted-foundation.md#resolve-a-hosted-merge-conflict)
 
+**F04 hosted Git binding, 2026-12-08.** An operator binds each model to authenticated SSH repositories.
+Editors submit the exact working tip as a reviewed change against the current protected delivery.
+Curators deliver the current published version with its complete TriG, graph and asset pins, and Git
+parent history. Delivery verifies ancestry and takes an explicit lease on the observed publication
+ref. The signed OIDC qualification passed on Git and RDF4J with separate working and publishing
+keys on a disposable OpenSSH provider. It checked provider write permissions, graph grants, CSRF,
+review and publication, immutable RDF bytes, independent branch heads, stale and divergent refs,
+audit attribution and an identical delivery after restart. The two-tool loopback browser journey
+also passed on both stores. The 95 app tests, seven hosted tests, 22 contract tests, both JAR builds
+and strict docs build pass. Live forge permissions and the hosted two-tool journey remain open.
+[Connect and qualify hosted Git](hosted-foundation.md#connect-a-hosted-git-repository)
+
 **W05 pinned Workspace delivery, 2026-12-08.** The hosted service verifies the external Workspace
 npm archive and the separately pinned kernel assets at startup. Its authenticated landing page loads
 the release files by SHA-256 on the same origin. Chromium loaded the served module and WebAssembly,
@@ -640,10 +652,10 @@ Prefixes name where the work happens:
    independent branch review, merge, reload and repeat delivery on the released pins.
 3. **Qualify hosted E2/B.** Build on F02 canonical import/export, the F03 OIDC editing API and the signed-in
    Workspace flow, including scoped opening and conflict resolution. Repeat pinned host qualification with
-   the published Workspace archive. Bind the hosted Git forge with authenticated working refs and
-   service-only publication refs. Check source refresh against approved edits and repeat the two-tool
-   publication journey against hosted identity and both stores. Qualify recovery of audit attempts
-   interrupted during publication.
+   the published Workspace archive. Qualify the SSH binding on the intended forge with authenticated
+   working refs and service-only publication refs. Check source refresh against approved edits and
+   repeat the two-tool publication journey against hosted identity and both stores. Qualify recovery
+   of audit attempts interrupted during publication.
    Use the existing [E2 exit](#e2-server-editing-contract).
 4. **Complete hosted Phase C.** W05/F05 supply hosted diagram saves, shared reports, reviewed import
    publication and versioned Studio asset serving. Exercise an authored extension in both tools and
