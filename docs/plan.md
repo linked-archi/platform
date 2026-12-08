@@ -365,6 +365,18 @@ the hosted read, canonical import and editing qualification also pass. The loopb
 checks nine Git deliveries against their manifests and RDF bytes on each store.
 [Resolve a hosted merge conflict](hosted-foundation.md#resolve-a-hosted-merge-conflict)
 
+**W05 pinned Workspace delivery, 2026-12-08.** The hosted service verifies the external Workspace
+npm archive and the separately pinned kernel assets at startup. Its authenticated landing page loads
+the release files by SHA-256 on the same origin. Chromium loaded the served module and WebAssembly,
+opened and cancelled the staged la-gram editor, and published and refreshed exact reviewed TriG on
+Git and RDF4J. The server restart preserved both published versions and audit receipts. The
+qualification used `@linked.archi/workspace@0.0.0` packed from Workspace commit `6fd4d5c`, archive
+SHA-256 `3302a504550871c8d3653cf0b07c86fd12ac115eef0a49b28b2e8ceabbfe070c`, and the bundled kernel
+pin `5bfcc619375bf871a1c9c29c2a6e0181b34d359b76dc91cc669af3bc1d4a2062`. The existing OIDC browser
+qualification, six hosted tests, 22 contract tests, hosted JAR and strict docs build also pass.
+Repeat the qualification with the published Workspace archive before promoting it to a hosted release.
+[Serve and qualify the pinned Workspace](hosted-foundation.md#serve-a-pinned-workspace-build)
+
 **Exit:**
 
 - a workspace API edit and a la-gram Git edit of the same ArchiMate model/base merge into one version; **F04 is required for this B exit**;
@@ -627,10 +639,11 @@ Prefixes name where the work happens:
 2. **Local F04 qualified on Git and RDF4J.** The HTTP and browser runs exercise outbound Git publication,
    independent branch review, merge, reload and repeat delivery on the released pins.
 3. **Qualify hosted E2/B.** Build on F02 canonical import/export, the F03 OIDC editing API and the signed-in
-   Workspace flow, including scoped opening and conflict resolution. Qualify pinned host delivery. Bind the hosted
-   Git forge with authenticated working refs and service-only
-   publication refs. Check source refresh against approved edits and repeat the two-tool publication journey
-   against hosted identity and both stores. Qualify recovery of audit attempts interrupted during publication.
+   Workspace flow, including scoped opening and conflict resolution. Repeat pinned host qualification with
+   the published Workspace archive. Bind the hosted Git forge with authenticated working refs and
+   service-only publication refs. Check source refresh against approved edits and repeat the two-tool
+   publication journey against hosted identity and both stores. Qualify recovery of audit attempts
+   interrupted during publication.
    Use the existing [E2 exit](#e2-server-editing-contract).
 4. **Complete hosted Phase C.** W05/F05 supply hosted diagram saves, shared reports, reviewed import
    publication and versioned Studio asset serving. Exercise an authored extension in both tools and

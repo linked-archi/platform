@@ -84,7 +84,7 @@ build-model-codec:
 	npm --prefix model-codec ci
 	npm --prefix model-codec run build
 
-.PHONY: qualify-canonical-models qualify-hosted-editing qualify-workspace-oidc
+.PHONY: qualify-canonical-models qualify-hosted-editing qualify-workspace-oidc qualify-workspace-delivery
 qualify-canonical-models: qualification-setup check-docker build-model-codec
 	@test -n "$(LA_GRAM_GIT_CLI)" && test -n "$(STUDIO_ENGINE)" || { \
 		echo "Set LA_GRAM_GIT_CLI and STUDIO_ENGINE to the installed release entry points."; exit 2; \
@@ -102,6 +102,14 @@ qualify-hosted-editing: qualification-setup check-docker build-model-codec
 qualify-workspace-oidc: qualification-setup check-docker build-model-codec
 	@test -n "$(WORKSPACE_CHECKOUT)" || { echo "Set WORKSPACE_CHECKOUT to the built Workspace checkout."; exit 2; }
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --workspace "$(WORKSPACE_CHECKOUT)" \
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
+
+qualify-workspace-delivery: qualification-setup check-docker build-model-codec
+	@test -n "$(WORKSPACE_CHECKOUT)" && test -n "$(WORKSPACE_PACKAGE)" && test -n "$(WORKSPACE_SHA256)" || { \
+		echo "Set WORKSPACE_CHECKOUT, WORKSPACE_PACKAGE and WORKSPACE_SHA256."; exit 2; \
+	}
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --workspace "$(WORKSPACE_CHECKOUT)" \
+		--workspace-package "$(WORKSPACE_PACKAGE)" --workspace-sha256 "$(WORKSPACE_SHA256)" \
 		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
 
 QUALIFICATION_VENV ?= .local/qualification-venv

@@ -34,6 +34,9 @@ class HostedWorkspaceOidcIntegrationTest {
     fun `signed in Workspace editors publish reviewed models to both hosted stores`() {
         val codecEntry = envPath("LINKED_ARCHI_TEST_MODEL_CODEC")
         val workspace = envPath("LINKED_ARCHI_TEST_WORKSPACE")
+        val delivery = System.getenv("LINKED_ARCHI_TEST_WORKSPACE_DELIVERY")?.let {
+            json.readTree(Files.readAllBytes(Path.of(it)))
+        }
         val endpoint = HostedRdf4jTestEndpoint(requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_SERVER"),
             requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_REPOSITORY"))
         val gitRoot = temporary.resolve("git")
@@ -43,19 +46,15 @@ class HostedWorkspaceOidcIntegrationTest {
             "git" to PublishedModelStore.git(gitRoot).use { seed(it, codec, "shop-git", seed) },
             "rdf4j" to PublishedModelStore.rdf4j(endpoint.server, endpoint.repository).use { seed(it, codec, "shop-rdf4j", seed) },
         )
-        val staticRoot = temporary.resolve("static")
-        val landingPage = staticRoot.resolve("host-test/platform.html")
-        Files.createDirectories(landingPage.parent)
-        Files.copy(workspace.resolve("host-test/platform.html"), landingPage)
+        val hostProperties = if (delivery == null) qualificationHost(workspace) else pinnedHost(workspace, delivery, models)
         val properties = arrayOf("--linked-archi.models.git-root=$gitRoot", "--linked-archi.models.codec=$codecEntry",
             "--linked-archi.models.rdf4j.server=${endpoint.server}", "--linked-archi.models.rdf4j.repository=${endpoint.repository}")
         postgres().use { postgres ->
             postgres.start()
             SyntheticOidcIssuer().use { issuer ->
-                val evidence = start(postgres, issuer, *properties, "--linked-archi.web.after-sign-in=/host-test/platform.html",
-                    "--spring.web.resources.static-locations=${staticRoot.toUri()}").use { app ->
+                val evidence = start(postgres, issuer, *properties, *hostProperties).use { app ->
                     db(postgres).use { seedRegistry(it, issuer.issuerUri, models) }
-                    runWorkspace(workspace, app, issuer.enableBrowserControl(), models)
+                    runWorkspace(workspace, app, issuer.enableBrowserControl(), models, delivery)
                 }
                 assertEquals(models.keys, evidence.propertyNames().toSet())
                 start(postgres, issuer, *properties).use { app ->
@@ -64,17 +63,19 @@ class HostedWorkspaceOidcIntegrationTest {
                         for ((backend, model) in models) {
                             val published = evidence.required(backend)
                             checkPublication(viewer, model, published)
-                            val merge = published.required("merge")
-                            checkResolution(viewer, model, merge)
                             db(postgres).use {
                                 checkAudit(it, model, published.text("reviewId"), model.branch, issuer.issuerUri, listOf(
                                     Triple("model.change.submit", "editor", model.version),
                                     Triple("model.review.publish", "curator", published.text("versionId")),
                                 ))
-                                checkAudit(it, model, merge.text("reviewId"), merge.text("targetBranch"), issuer.issuerUri, listOf(
-                                    Triple("model.merge.resolve", "editor", merge.text("targetVersion")),
-                                    Triple("model.review.publish", "curator", merge.text("versionId")),
-                                ))
+                                if (delivery == null) {
+                                    val merge = published.required("merge")
+                                    checkResolution(viewer, model, merge)
+                                    checkAudit(it, model, merge.text("reviewId"), merge.text("targetBranch"), issuer.issuerUri, listOf(
+                                        Triple("model.merge.resolve", "editor", merge.text("targetVersion")),
+                                        Triple("model.review.publish", "curator", merge.text("versionId")),
+                                    ))
+                                }
                             }
                         }
                     }
@@ -83,11 +84,36 @@ class HostedWorkspaceOidcIntegrationTest {
         }
     }
 
+    private fun qualificationHost(workspace: Path): Array<String> {
+        val staticRoot = temporary.resolve("static")
+        val landingPage = staticRoot.resolve("host-test/platform.html")
+        Files.createDirectories(landingPage.parent)
+        Files.copy(workspace.resolve("host-test/platform.html"), landingPage)
+        return arrayOf("--linked-archi.web.after-sign-in=/host-test/platform.html",
+            "--spring.web.resources.static-locations=${staticRoot.toUri()}")
+    }
+
+    private fun pinnedHost(workspace: Path, delivery: JsonNode, models: Map<String, Seed>): Array<String> {
+        val model = models.getValue("git")
+        assertTrue(models.values.all { it.assetSha256 == model.assetSha256 })
+        val assets = workspace.resolve("node_modules/@linked.archi/kernel/assets").toRealPath()
+        return arrayOf(
+            "--linked-archi.web.after-sign-in=/workspace/",
+            "--linked-archi.workspace-delivery.archive=${delivery.text("archive")}",
+            "--linked-archi.workspace-delivery.sha256=${delivery.text("sha256")}",
+            "--linked-archi.workspace-delivery.metamodel-assets=$assets",
+            "--linked-archi.workspace-delivery.metamodel-sha256=${model.assetSha256}",
+            "--linked-archi.workspace-delivery.tenant-id=$TENANT",
+            "--linked-archi.workspace-delivery.model-id=${model.id}",
+        )
+    }
+
     private fun seed(store: PublishedModelStore, codec: CanonicalModelCodec, model: String, input: String): Seed {
         val branch = store.provisionNormalized(TENANT, model, input, "trig", codec, "la-gram-bundled")
         val version = branch.getValue("headVersion") as String
         val stored = checkNotNull(store.version(TENANT, model, version))
-        return Seed(model, branch.getValue("id") as String, version, stored.trig.toByteArray())
+        val pin = json.valueToTree<JsonNode>(stored.manifest.getValue("assetBundle"))
+        return Seed(model, branch.getValue("id") as String, version, stored.trig.toByteArray(), pin.text("sha256"))
     }
 
     private fun seedRegistry(connection: Connection, issuer: String, models: Map<String, Seed>) {
@@ -124,22 +150,33 @@ class HostedWorkspaceOidcIntegrationTest {
     }
 
     private fun runWorkspace(workspace: Path, app: ConfigurableApplicationContext, control: SyntheticOidcIssuer.BrowserControl,
-                             models: Map<String, Seed>): JsonNode {
-        val fixture = workspace.resolve("scripts/verify-hosted-oidc.mjs")
-        check(Files.isRegularFile(fixture)) { "The Workspace checkout must contain scripts/verify-hosted-oidc.mjs" }
+                             models: Map<String, Seed>, delivery: JsonNode?): JsonNode {
+        val fixture = if (delivery == null) workspace.resolve("scripts/verify-hosted-oidc.mjs")
+            else platformFile("scripts/verify-hosted-workspace-delivery.mjs")
+        check(Files.isRegularFile(fixture)) { "The Workspace browser qualification script is missing" }
         val config = temporary.resolve("workspace-oidc.json")
         val evidence = temporary.resolve("workspace-evidence.json")
         val log = temporary.resolve("workspace-playwright.log")
-        Files.write(config, json.writeValueAsBytes(mapOf(
+        val common = mapOf(
             "baseUrl" to origin(app).toString(),
             "tenantId" to TENANT,
-            "models" to models.mapValues { (_, model) -> model.id },
-            "assetBase" to "/pinned/",
-            "assetManifestUrl" to "/platform-assets.json",
             "issuerControlUrl" to control.url,
             "issuerControlSecret" to control.secret,
             "evidencePath" to evidence.toString(),
-        )))
+        )
+        val inputs = if (delivery == null) mapOf(
+            "models" to models.mapValues { (_, model) -> model.id },
+            "assetBase" to "/pinned/",
+            "assetManifestUrl" to "/platform-assets.json",
+        ) else mapOf(
+            "workspaceRoot" to workspace.toString(),
+            "package" to delivery,
+            "models" to models.mapValues { (_, model) ->
+                mapOf("id" to model.id, "branch" to model.branch, "version" to model.version, "sha256" to digest(model.trig),
+                    "assetSha256" to model.assetSha256)
+            },
+        )
+        Files.write(config, json.writeValueAsBytes(common + inputs))
         val process = ProcessBuilder("node", fixture.toString(), config.toString()).directory(workspace.toFile())
             .redirectErrorStream(true).redirectOutput(log.toFile()).start()
         try {
@@ -209,7 +246,7 @@ class HostedWorkspaceOidcIntegrationTest {
         }
     }
 
-    private data class Seed(val id: String, val branch: String, val version: String, val trig: ByteArray) {
+    private data class Seed(val id: String, val branch: String, val version: String, val trig: ByteArray, val assetSha256: String) {
         val path = "/api/v1/tenants/$TENANT/models/$id"
     }
 
@@ -227,7 +264,8 @@ class HostedWorkspaceOidcIntegrationTest {
         fun envPath(name: String): Path = Path.of(requiredEnvironment(name)).toRealPath()
         fun digest(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
         fun JsonNode.text(name: String): String = checkNotNull(required(name).stringValue())
-        fun shopFixture(): Path = generateSequence(Path.of("").toAbsolutePath(), Path::getParent)
-            .map { it.resolve("contracts/qualification/branch-interop/shop.trig") }.first(Files::isRegularFile)
+        fun shopFixture(): Path = platformFile("contracts/qualification/branch-interop/shop.trig")
+        fun platformFile(relative: String): Path = generateSequence(Path.of("").toAbsolutePath(), Path::getParent)
+            .map { it.resolve(relative) }.first(Files::isRegularFile)
     }
 }

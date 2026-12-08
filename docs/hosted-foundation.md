@@ -35,16 +35,7 @@ The listener is on `127.0.0.1`. Serve it through an HTTPS reverse proxy for brow
 `/oauth2/authorization/platform` to sign in. The application session uses an HttpOnly, Secure, SameSite=Lax
 cookie, with a 30-minute idle timeout. Sign in again after an application restart.
 
-When Workspace is hosted at `/workspace/` on the same origin, set the fixed post-login landing path.
-
-```yaml
-linked-archi:
-  web:
-    after-sign-in: /workspace/
-```
-
-The default landing path is `/api/v1/session`. The reverse proxy serves the configured Workspace page
-and its pinned assets and passes the API and OIDC routes to the hosted service.
+The default landing path is `/api/v1/session`. To land in Workspace, [install its pinned package](#serve-a-pinned-workspace-build).
 
 Provision each workspace and its memberships after the migration. For example, an operator can use `psql`
 with `issuer` and `admin_subject` set to the exact issuer URI and the provider's subject for the account.
@@ -278,3 +269,50 @@ It also checks that a user with fewer graphs sees the authorized projection afte
 refresh, and that Workspace reports when the grant excludes the model graph. The conflict scenarios
 exercise both choices for same-field and catalog delete-versus-edit conflicts, check that staging
 keeps both heads intact, and verify that stale heads and the four-eyes policy block publication.
+
+## Serve a pinned Workspace build
+
+Obtain the exact `@linked.archi/workspace` npm archive and its independently recorded SHA-256 from
+the release handoff. Keep the archive as a file readable by the hosted service. Configure the
+matching kernel's complete `assets/` directory and the metamodel SHA-256 from the model's version
+manifest. The Workspace archive and the model's metamodel bundle have separate digests.
+
+```yaml
+linked-archi:
+  web:
+    after-sign-in: /workspace/
+  workspace-delivery:
+    archive: /opt/linked-archi/releases/linked.archi-workspace-<version>.tgz
+    sha256: <workspace-archive-sha256>
+    metamodel-assets: /opt/linked-archi/releases/kernel-assets
+    metamodel-sha256: <model-asset-bundle-sha256>
+    tenant-id: example
+    model-id: shop
+```
+
+Proxy `/workspace/`, `/api/`, `/oauth2/` and the OIDC callback to the hosted service on the same
+HTTPS origin. Sign in at `/oauth2/authorization/platform`. Workspace opens the configured model.
+An authenticated link such as `/workspace/?tenant=example&model=another-model` opens another model
+when the account has access and its model version uses the installed bundle.
+
+The service checks both pins at startup. It serves the verified client modules, workers, WebAssembly
+and staged la-gram editor under `/workspace/build/<archive-sha256>/`. The model's bundled public
+catalogue and its checksum manifest are under `/workspace/metamodel/<bundle-sha256>/`. These
+checksummed static paths can be fetched without a session. The page and all model data use the
+authenticated session and current grants. Workspace still checks the metamodel manifest against
+each opened model version. An unavailable pin produces an opening error. This installation serves
+one bundled kernel asset set and tracks versioned organisation extensions under F05.
+
+To qualify the same bytes intended for deployment, pass the archive and its pin directly. The
+Workspace checkout supplies the browser test dependencies and the installed kernel assets.
+
+```sh
+make qualify-workspace-delivery \
+  WORKSPACE_CHECKOUT=../linked-archi-workspace \
+  WORKSPACE_PACKAGE=/path/to/linked.archi-workspace-<version>.tgz \
+  WORKSPACE_SHA256=<workspace-archive-sha256>
+```
+
+A pre-release candidate can be built in a clean Workspace checkout with `npm ci`, `npm run build`
+and `npm pack --ignore-scripts`. Record the checkout commit and the archive SHA-256 for the
+qualification. Repeat it with the published archive before promoting a release.

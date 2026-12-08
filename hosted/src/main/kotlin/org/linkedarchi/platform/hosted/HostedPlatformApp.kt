@@ -5,6 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.runApplication
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.web.SecurityFilterChain
@@ -30,7 +31,16 @@ internal class HostedSecurity(@param:Value("\${linked-archi.web.after-sign-in:/a
     fun hostedSecurityFilterChain(http: HttpSecurity): SecurityFilterChain = http
         .authorizeHttpRequests { it
             .requestMatchers("/health", "/oauth2/authorization/platform", "/login/oauth2/code/platform", "/login").permitAll()
+            .requestMatchers(HttpMethod.GET, "/workspace/build/**", "/workspace/metamodel/**").permitAll()
+            .requestMatchers(HttpMethod.HEAD, "/workspace/build/**", "/workspace/metamodel/**").permitAll()
             .anyRequest().authenticated()
+        }
+        .headers { headers ->
+            headers.frameOptions { it.disable() }
+            headers.addHeaderWriter { _, response ->
+                // The pinned desktop-style editor document sets SAMEORIGIN so Workspace can mount it.
+                if (!response.containsHeader("X-Frame-Options")) response.setHeader("X-Frame-Options", "DENY")
+            }
         }
         .exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }
         .oauth2Login { it.defaultSuccessUrl(afterSignIn, true) }
