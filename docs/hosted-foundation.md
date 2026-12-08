@@ -217,6 +217,11 @@ with the assets pinned to the target version. A write that touches any unauthori
 in full. Scoped TriG reads include only permitted graphs and return a matching version digest. Turtle and
 the administrator storage manifest require a complete graph read grant.
 
+Workspace opens a scoped version for read-only inspection when its grant includes the model graph and
+the pinned metamodel can be resolved. The model graph carries the RDF identity and metamodel declaration
+needed to present the model. The TriG endpoint still exports the exact permitted graphs for narrower
+grants. Diagram geometry in Workspace requires access to the views graph.
+
 Workspace can use `authentication: 'session'` for a platform source. Its model-specific
 `GET /api/v1/tenants/{tenantId}/models/{modelId}/editing-access` reads the current `propose` and `publish`
 flags for the session. These flags drive the available controls. The service checks its live grants and
@@ -256,3 +261,5 @@ The proof uses the built Workspace, a signed loopback OIDC issuer, PostgreSQL an
 An editor submits through the Workspace UI, a different curator reviews and publishes, and a viewer
 refreshes to the same RDF. The assertions cover scoped action flags, CSRF, a stale draft, the metamodel
 pin, exact publication bytes and audit attribution after a server restart.
+It also checks that a user with fewer graphs sees the authorized projection after publication and
+refresh, and that Workspace reports when the grant excludes the model graph.

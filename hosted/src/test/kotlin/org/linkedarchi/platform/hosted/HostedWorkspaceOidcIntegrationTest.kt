@@ -83,11 +83,17 @@ class HostedWorkspaceOidcIntegrationTest {
         connection.autoCommit = false
         mutate(connection, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Workspace OIDC qualification")
         mutate(connection, "INSERT INTO workspaces (tenant_id, id, name) VALUES (?, ?, ?)", TENANT, WORKSPACE, "Architecture")
-        val subjects = listOf("viewer", "editor", "curator")
-        for (subject in subjects) {
+        val grants = listOf(
+            ModelGrant("viewer", "viewer", ALL_GRAPHS, "{}"),
+            ModelGrant("editor", "editor", ALL_GRAPHS, ALL_GRAPHS),
+            ModelGrant("curator", "curator", ALL_GRAPHS, ALL_GRAPHS),
+            ModelGrant("scoped-editor", "editor", "{model,semantic}", "{semantic}"),
+            ModelGrant("scoped-curator", "curator", "{semantic}", "{}"),
+        )
+        for ((subject, role) in grants) {
             mutate(connection, "INSERT INTO principals (issuer, subject) VALUES (?, ?)", issuer, subject)
             mutate(connection, "INSERT INTO workspace_memberships (tenant_id, workspace_id, issuer, subject, role) VALUES (?, ?, ?, ?, ?)",
-                TENANT, WORKSPACE, issuer, subject, subject)
+                TENANT, WORKSPACE, issuer, subject, role)
         }
         val insertModel = """
             INSERT INTO hosted_model_bindings (tenant_id, model_id, workspace_id, model_iri, backend, editing_enabled, require_graph_grants)
@@ -97,11 +103,10 @@ class HostedWorkspaceOidcIntegrationTest {
             INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
             VALUES (?, ?, ?, ?, ?::text[], ?::text[])
         """.trimIndent()
-        val all = "{model,semantic,views,provenance}"
         for ((backend, model) in models) {
             mutate(connection, insertModel, TENANT, model.id, WORKSPACE, MODEL_IRI, backend)
-            for (subject in subjects) {
-                mutate(connection, insertGrant, TENANT, model.id, issuer, subject, all, if (subject == "viewer") "{}" else all)
+            for ((subject, _, readGraphs, writeGraphs) in grants) {
+                mutate(connection, insertGrant, TENANT, model.id, issuer, subject, readGraphs, writeGraphs)
             }
         }
         connection.commit()
@@ -185,10 +190,13 @@ class HostedWorkspaceOidcIntegrationTest {
         val path = "/api/v1/tenants/$TENANT/models/$id"
     }
 
+    private data class ModelGrant(val subject: String, val role: String, val readGraphs: String, val writeGraphs: String)
+
     private companion object {
         const val TENANT = "workspace-oidc"
         const val WORKSPACE = "architecture"
         const val MODEL_IRI = "https://example.org/acme/shop/model"
+        const val ALL_GRAPHS = "{model,semantic,views,provenance}"
         val TRIG = mapOf("Accept" to "application/trig")
         val json: JsonMapper = JsonMapper.builder().build()
 

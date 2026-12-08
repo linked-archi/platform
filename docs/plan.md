@@ -347,6 +347,13 @@ Git and RDF4J proves editor submission, separate curator publication, viewer ref
 stale draft retention, and audit attribution after restart. The asset files come from the installed
 kernel pin. [Qualify Workspace sign-in](hosted-foundation.md#qualify-workspace-sign-in)
 
+**W05 graph-scoped opening, 2026-12-08.** A signed-in Workspace user with access to the model graph
+can inspect the authorized projection with the selected metamodel. Git and RDF4J browser runs verify
+the exact scoped RDF and checksum, visible facts, unavailable geometry when the views graph is outside
+the grant, read-only controls and the same scope after publication and refresh. A grant without the
+model graph still serves scoped TriG and the Workspace reports the metadata requirement. [Run the
+scope qualification](hosted-foundation.md#qualify-workspace-sign-in)
+
 **Exit:**
 
 - a workspace API edit and a la-gram Git edit of the same ArchiMate model/base merge into one version; **F04 is required for this B exit**;
@@ -609,7 +616,7 @@ Prefixes name where the work happens:
 2. **Local F04 qualified on Git and RDF4J.** The HTTP and browser runs exercise outbound Git publication,
    independent branch review, merge, reload and repeat delivery on the released pins.
 3. **Qualify hosted E2/B.** Build on F02 canonical import/export, the F03 OIDC editing API and the signed-in
-   Workspace flow. Qualify scoped opening, conflict resolution and pinned host delivery. Bind the hosted Git
+   Workspace flow, including scoped opening. Qualify conflict resolution and pinned host delivery. Bind the hosted Git
    forge with authenticated working refs and service-only
    publication refs. Check source refresh against approved edits and repeat the two-tool publication journey
    against hosted identity and both stores. Qualify recovery of audit attempts interrupted during publication.
