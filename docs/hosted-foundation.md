@@ -248,6 +248,19 @@ make qualify-hosted-editing \
   STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs
 ```
 
+### Resolve a hosted merge conflict
+
+When a preview includes a `resolution` plan, its groups describe the kernel's target and source choices.
+A hosted editor with full graph read and write grants can post one choice per group to
+`POST /api/v1/tenants/{tenantId}/models/{modelId}/reviews/{reviewId}/resolve`. Send the expected target
+and source heads from the reviewed merge. The platform recomputes the merge under the target's asset
+pin, retains compatible changes and creates a fresh review with the resolver's identity. The candidate
+still goes through validation and the workspace publication policy. A published resolution records both
+parents and advances the target only. If either head has moved, preview the merge again. Conflicts that
+require branch edits can be addressed on the branch before a new preview.
+Run the [Workspace sign-in qualification](#qualify-workspace-sign-in) to exercise the resolution flow
+through the hosted API and Review screen.
+
 ## Qualify Workspace sign-in
 
 Run `npm ci` and `npm run build` in the Workspace checkout. With Java 25, Node.js, Docker and a Chromium
@@ -262,4 +275,6 @@ An editor submits through the Workspace UI, a different curator reviews and publ
 refreshes to the same RDF. The assertions cover scoped action flags, CSRF, a stale draft, the metamodel
 pin, exact publication bytes and audit attribution after a server restart.
 It also checks that a user with fewer graphs sees the authorized projection after publication and
-refresh, and that Workspace reports when the grant excludes the model graph.
+refresh, and that Workspace reports when the grant excludes the model graph. The conflict scenarios
+exercise both choices for same-field and catalog delete-versus-edit conflicts, check that staging
+keeps both heads intact, and verify that stale heads and the four-eyes policy block publication.

@@ -102,7 +102,34 @@ internal class EditingService(
         return if (result.trig != null) saveCandidate(key, editor, pinned, branch, base, source, result.trig, "merge",
             targetTriG = get(target).trig)
         else Review(newId("review"), targetBranch, base, target, source, "conflicted", editor.id,
-            "merge", null, conflicts = result.conflicts).also { store.saveReview(key, it) }
+            "merge", null, conflicts = result.conflicts,
+            resolution = result.resolutionGroups.takeIf { it.isNotEmpty() }?.let { ReviewResolution(sourceBranch, sourceHead, it) },
+        ).also { store.saveReview(key, it) }
+    }
+
+    fun resolveMerge(key: ModelKey, editor: Editor, reviewId: String, expected: String,
+                     expectedSource: String, choices: Map<String, String>): Review {
+        editor.requirePrivilege("edit")
+        val definition = definition(key, editor)
+        checkWrite(editor, definition, definition.graphs.values)
+        val review = visibleReview(key, editor, reviewId)
+        val resolution = review.resolution
+        val source = review.sourceVersion
+        if (review.state != "conflicted" || resolution == null || source == null)
+            throw EditingFailure(409, "merge_conflict", "This review requires a new merge preview or edits on a branch.")
+        val targetBranch = branch(key, editor, review.branchId)
+        if (expected != review.targetVersion) headChanged()
+        requireHead(targetBranch, expected)
+        requireSourceHead(key, editor, resolution, expectedSource)
+        if (choices.keys != resolution.groups.map { it.id }.toSet() || choices.values.any { it != "target" && it != "source" })
+            throw EditingFailure(422, "invalid_change_set", "Choose a side for every displayed conflict group.")
+
+        val target = version(key, expected)
+        val pinned = definition.copy(assetBundle = target.pinnedAssets(definition))
+        val candidate = rdf.merge(version(key, review.baseVersion).trig, target.trig, version(key, source).trig,
+            pinned, choices).trig ?: throw EditingFailure(422, "validation_failed", "The choices leave unresolved conflicts.")
+        return saveCandidate(key, editor, pinned, targetBranch, review.baseVersion, source, candidate, "merge",
+            targetTriG = target.trig, resolution = resolution.copy(groups = emptyList()), resolvedFrom = review.id)
     }
 
     fun ingestGit(key: ModelKey, editor: Editor, branchId: String, expected: String, commit: String, git: GitInbox): Review {
@@ -141,12 +168,13 @@ internal class EditingService(
             val reviewer = fullRead && "publish" in editor.privileges
             if (!ownDraft && !reviewer) missing()
         }
-        if (fullRead) return review
+        if (fullRead) return if ("edit" in editor.privileges && editor.write.containsAll(definition.graphs.keys)) review
+            else review.copy(resolution = null)
         if (review.authorId != editor.id) missing()
         // Findings may describe graph content that is out of this editor's scope.
         val visible = definition.graphs.filterKeys { it in editor.read }
         return review.copy(candidate = review.candidate?.let { scopedModelTriG(it, definition, visible.values) },
-            findings = emptyList(), conflicts = emptyList())
+            findings = emptyList(), conflicts = emptyList(), resolution = null)
     }
 
     fun publish(key: ModelKey, editor: Editor, reviewId: String, expected: String, sha: String): Map<String, Any> {
@@ -181,6 +209,10 @@ internal class EditingService(
             review.gitCommit, editor.id, target.pinnedAssets(definition))
         val created = if (store.version(key, versionId) == null) {
             requireHead(branch(key, editor, review.branchId), expected)
+            if (review.resolvedFrom != null) {
+                val resolution = checkNotNull(review.resolution)
+                requireSourceHead(key, editor, resolution, resolution.sourceHeadVersion)
+            }
             store.publish(key, review.branchId, expected, candidate).also { published ->
                 if (!published && store.version(key, versionId) == null) headChanged()
             }
@@ -203,13 +235,19 @@ internal class EditingService(
 
     private fun saveCandidate(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, base: String,
                               source: String?, candidate: String, origin: String, commit: String? = null,
-                              targetTriG: String): Review {
+                              targetTriG: String, resolution: ReviewResolution? = null, resolvedFrom: String? = null): Review {
         verifyModel(candidate, definition)
         val validation = rdf.validate(candidate, definition, targetTriG)
         val portable = if (commit == null) validation.canonical ?: candidate else candidate
         return Review(newId("review"), branch.id, base, branch.headVersion, source,
             if (validation.blocked) "blocked" else "ready", editor.id, origin,
-            if (validation.blocked) null else portable, commit, findings = validation.findings).also { store.saveReview(key, it) }
+            if (validation.blocked) null else portable, commit, findings = validation.findings,
+            resolution = resolution, resolvedFrom = resolvedFrom).also { store.saveReview(key, it) }
+    }
+
+    private fun requireSourceHead(key: ModelKey, editor: Editor, resolution: ReviewResolution, expected: String) {
+        if (expected != resolution.sourceHeadVersion || branch(key, editor, resolution.sourceBranchId).headVersion != expected)
+            throw EditingFailure(409, "head_changed", "The source head differs from the preview. Preview the merge again.")
     }
 
     private fun definition(key: ModelKey, editor: Editor): ModelDefinition {

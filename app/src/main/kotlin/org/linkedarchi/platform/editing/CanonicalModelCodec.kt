@@ -15,8 +15,9 @@ import org.linkedarchi.platform.RdfStore
 internal data class CanonicalModel(
     val definition: ModelDefinition, val rdf: String, val validation: Validation? = null,
     val conflicts: List<Map<String, String>> = emptyList(),
+    val resolutionGroups: List<MergeResolutionGroup> = emptyList(),
 )
-internal data class MergeInputs(val base: String, val source: String)
+internal data class MergeInputs(val base: String, val source: String, val choices: Map<String, String>? = null)
 
 /** Invokes a locally installed, version-pinned kernel codec with operator-managed assets. */
 class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null) {
@@ -54,7 +55,11 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null) {
                 put("validate", validate)
                 if (reportValidation) put("reportValidation", true)
                 if (baseline != null) put("baseline", "baseline.trig")
-                if (merge != null) put("merge", mapOf("base" to "base.trig", "source" to "source.trig"))
+                if (merge != null) put("merge", buildMap {
+                    put("base", "base.trig")
+                    put("source", "source.trig")
+                    merge.choices?.let { put("choices", it) }
+                })
             }))
 
             val result = tool(directory, listOf("node", entry.toString(), requestFile.fileName.toString()),
@@ -80,7 +85,12 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null) {
                 if (details.any { it["kind"].isNullOrBlank() || it["subject"]?.let(::absolute) != true ||
                         it["graph"] !in graphs.values || it["predicate"]?.let(::absolute) == false })
                     throw IOException("The model codec returned conflicts outside the published model.")
-                return@scratch CanonicalModel(definition, "", conflicts = details)
+                val groups = if (response.hasNonNull("resolutionGroups"))
+                    EditingRecords.resolutionGroups(response.path("resolutionGroups")) else emptyList()
+                val indexes = groups.flatMap { it.conflictIndexes }
+                if (groups.isNotEmpty() && (indexes.sorted() != details.indices.toList() || groups.map { it.id }.toSet().size != groups.size))
+                    throw IOException("The model codec returned an incomplete resolution plan.")
+                return@scratch CanonicalModel(definition, "", conflicts = details, resolutionGroups = groups)
             }
             val output = readUtf8File(outputFile, RdfStore.MAX_RDF_BYTES.toInt())
             val validation = if (reportValidation) {

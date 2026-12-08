@@ -463,6 +463,30 @@
         }
       }
     },
+    "/models/{modelId}/reviews/{reviewId}/resolve": {
+      "parameters": [{"$ref": "#/components/parameters/modelId"}, {"$ref": "#/components/parameters/reviewId"}],
+      "post": {
+        "operationId": "resolveHostedMerge",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "summary": "Stage a resolution for a conflicted merge",
+        "description": "Hosted editor with read and write grants for the full model. Choose one side for every provided conflict group. The server recomputes the merge and validates a new review against the pinned assets. The original review and both branch heads remain intact. A source or target head change returns head_changed.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResolveMerge"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "New ready or blocked review with the original merge parents and resolution lineage.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Review"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
     "/models/{modelId}/reviews/{reviewId}/publish": {
       "parameters": [
         {
@@ -476,7 +500,7 @@
         "operationId": "publishReview",
         "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Publish the exact reviewed candidate",
-        "description": "Enforce graph authorization and the workspace review policy, including four-eyes review when configured. For a conflicted review, return merge_conflict before checking the candidate digest. Publication requires a ready review, the full candidate digest, and an expected head matching both the reviewed target and the current branch head. Advance the target head atomically after persisting the immutable version. Leave other branch heads in place. Record the authenticated publisher in server audit. Repeating a successful publication for the same review and preconditions returns the already-published version.",
+        "description": "Enforce graph authorization and the workspace review policy, including four-eyes review when configured. For a conflicted review, return merge_conflict before checking the candidate digest. Publication requires a ready review, the full candidate digest, and an expected head matching both the reviewed target and the current branch head. A resolved merge also checks its previewed source head before first publication. Advance the target head atomically after persisting the immutable version. Leave other branch heads in place. Record the authenticated publisher in server audit. Repeating a successful publication for the same review and preconditions returns the already-published version.",
         "requestBody": {
           "required": true,
           "content": {
@@ -915,6 +939,51 @@
         ],
         "additionalProperties": false
       },
+      "ConflictGroup": {
+        "type": "object",
+        "properties": {
+          "id": {"$ref": "#/components/schemas/Sha256"},
+          "conflictIndexes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer", "minimum": 0}},
+          "target": {"type": "array", "items": {"type": "string"}, "description": "RDF statements for the target alternative."},
+          "source": {"type": "array", "items": {"type": "string"}, "description": "RDF statements for the source alternative."}
+        },
+        "required": ["id", "conflictIndexes", "target", "source"],
+        "additionalProperties": false
+      },
+      "ResolutionPlan": {
+        "type": "object",
+        "properties": {
+          "sourceBranchId": {"$ref": "#/components/schemas/Id"},
+          "sourceHeadVersion": {"$ref": "#/components/schemas/Id"},
+          "groups": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"$ref": "#/components/schemas/ConflictGroup"}}
+        },
+        "required": ["sourceBranchId", "sourceHeadVersion", "groups"],
+        "additionalProperties": false
+      },
+      "ResolveMerge": {
+        "type": "object",
+        "properties": {
+          "expectedHeadVersion": {"$ref": "#/components/schemas/Id"},
+          "expectedSourceHeadVersion": {"$ref": "#/components/schemas/Id"},
+          "choices": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"$ref": "#/components/schemas/Sha256"},
+                "side": {"enum": ["target", "source"]}
+              },
+              "required": ["id", "side"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["expectedHeadVersion", "expectedSourceHeadVersion", "choices"],
+        "additionalProperties": false
+      },
       "Review": {
         "type": "object",
         "properties": {
@@ -970,6 +1039,8 @@
             },
             "description": "Semantic conflicts within the caller's permitted scope."
           },
+          "resolution": {"$ref": "#/components/schemas/ResolutionPlan"},
+          "resolvedFrom": {"$ref": "#/components/schemas/Id", "description": "Original immutable conflicted review."},
           "findings": {
             "type": "array",
             "items": {

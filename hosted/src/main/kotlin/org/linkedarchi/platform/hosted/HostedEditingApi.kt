@@ -64,6 +64,15 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun review(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
                @AuthenticationPrincipal user: OidcUser) = writes.read(tenantId, modelId, user.hostedPrincipal()).getReview(reviewId)
 
+    @PostMapping("/reviews/{reviewId}/resolve", consumes = ["application/json"])
+    fun resolveMerge(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
+                     @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.RESOLVE_MERGE, ModelWriteTarget(reviewId = pathId(reviewId)), request,
+            setOf("expectedHeadVersion", "expectedSourceHeadVersion", "choices")) { editor, body ->
+            MutationResponse(editor.resolveMerge(reviewId, body.text("expectedHeadVersion"),
+                body.text("expectedSourceHeadVersion"), body.path("choices").resolutionChoices()))
+        }
+
     @GetMapping("/reviews/{reviewId}/rdf", produces = ["application/trig"])
     fun reviewRdf(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
                   @AuthenticationPrincipal user: OidcUser) = ResponseEntity.ok()
@@ -109,7 +118,8 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
             val resource = when (action) {
                 ModelWriteAction.CREATE_BRANCH -> ModelWriteTarget(branchId = result["id"] as String, versionId = result["headVersion"] as String)
                 ModelWriteAction.PUBLISH -> target.copy(branchId = response.publishedBranch, versionId = result["id"] as String)
-                else -> target.copy(reviewId = result["id"] as String, versionId = result["targetVersion"] as String)
+                else -> target.copy(branchId = result["branchId"] as String, reviewId = result["id"] as String,
+                    versionId = result["targetVersion"] as String)
             }
             audit.append(operation, tenant, binding, principal, action, outcome, resource)
             return ResponseEntity.status(201).body(result)
@@ -155,6 +165,17 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
         fun JsonNode.text(name: String): String = try { path(name).stringValue() ?: invalid() }
             catch (_: JacksonException) { invalid() }
         fun JsonNode.digest(name: String): String = text(name).takeIf(sha256::matches) ?: invalid()
+        fun JsonNode.resolutionChoices(): Map<String, String> {
+            if (!isArray || size() !in 1..128) invalid()
+            val choices = values().associate { choice ->
+                if (!choice.isObject || choice.propertyNames().toSet() != setOf("id", "side")) invalid()
+                val side = choice.text("side")
+                if (side != "target" && side != "source") invalid()
+                choice.digest("id") to side
+            }
+            if (choices.size != size()) invalid()
+            return choices
+        }
         fun JsonNode.part(): Pair<String, String> {
             if (!isObject || propertyNames().toSet() != setOf("trig", "sha256")) invalid()
             return text("trig") to digest("sha256")

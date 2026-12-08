@@ -14,6 +14,7 @@ internal enum class ModelWriteAction(val label: String) {
     CREATE_BRANCH("model.branch.create"),
     SUBMIT("model.change.submit"),
     PREVIEW_MERGE("model.merge.preview"),
+    RESOLVE_MERGE("model.merge.resolve"),
     PUBLISH("model.review.publish"),
 }
 

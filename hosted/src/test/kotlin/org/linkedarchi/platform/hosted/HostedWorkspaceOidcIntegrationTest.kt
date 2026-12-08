@@ -64,7 +64,18 @@ class HostedWorkspaceOidcIntegrationTest {
                         for ((backend, model) in models) {
                             val published = evidence.required(backend)
                             checkPublication(viewer, model, published)
-                            db(postgres).use { checkAudit(it, model, published, issuer.issuerUri) }
+                            val merge = published.required("merge")
+                            checkResolution(viewer, model, merge)
+                            db(postgres).use {
+                                checkAudit(it, model, published.text("reviewId"), model.branch, issuer.issuerUri, listOf(
+                                    Triple("model.change.submit", "editor", model.version),
+                                    Triple("model.review.publish", "curator", published.text("versionId")),
+                                ))
+                                checkAudit(it, model, merge.text("reviewId"), merge.text("targetBranch"), issuer.issuerUri, listOf(
+                                    Triple("model.merge.resolve", "editor", merge.text("targetVersion")),
+                                    Triple("model.review.publish", "curator", merge.text("versionId")),
+                                ))
+                            }
                         }
                     }
                 }
@@ -158,7 +169,23 @@ class HostedWorkspaceOidcIntegrationTest {
         assertArrayEquals(model.trig, before)
     }
 
-    private fun checkAudit(db: Connection, model: Seed, evidence: JsonNode, issuer: String) {
+    private fun checkResolution(browser: HostedTestBrowser, model: Seed, evidence: JsonNode) {
+        val versionId = evidence.text("versionId")
+        val sourceVersion = evidence.text("sourceVersion")
+        val targetVersion = evidence.text("targetVersion")
+        val target = browser.expect(200, "${model.path}/branches/${evidence.text("targetBranch")}")
+        val source = browser.expect(200, "${model.path}/branches/${evidence.text("sourceBranch")}")
+        assertEquals(versionId, target.text("headVersion"))
+        assertEquals(sourceVersion, source.text("headVersion"))
+        val metadata = browser.expect(200, "${model.path}/versions/$versionId")
+        assertEquals(listOf(targetVersion, sourceVersion), metadata.required("parents").values().map { it.stringValue() })
+        val rdf = browser.expectResponse(200, "${model.path}/versions/$versionId/rdf", headers = TRIG).body()
+        assertEquals(evidence.text("sha256"), digest(rdf))
+        assertEquals(metadata.text("sha256"), digest(rdf))
+    }
+
+    private fun checkAudit(db: Connection, model: Seed, reviewId: String, branchId: String, issuer: String,
+                           expected: List<Triple<String, String, String>>) {
         db.prepareStatement("""
             SELECT action, actor_issuer, actor_subject, workspace_id, branch_id, version_id
               FROM audit_events WHERE tenant_id = ? AND model_id = ? AND review_id = ? AND outcome = 'succeeded'
@@ -166,19 +193,15 @@ class HostedWorkspaceOidcIntegrationTest {
         """.trimIndent()).use { statement ->
             statement.setString(1, TENANT)
             statement.setString(2, model.id)
-            statement.setString(3, evidence.text("reviewId"))
+            statement.setString(3, reviewId)
             statement.executeQuery().use { rows ->
-                val expected = listOf(
-                    Triple("model.change.submit", "editor", model.version),
-                    Triple("model.review.publish", "curator", evidence.text("versionId")),
-                )
                 for ((action, subject, version) in expected) {
                     assertTrue(rows.next(), "Missing durable audit receipt for $action by $subject on ${model.id}")
                     assertEquals(action, rows.getString("action"))
                     assertEquals(issuer, rows.getString("actor_issuer"))
                     assertEquals(subject, rows.getString("actor_subject"))
                     assertEquals(WORKSPACE, rows.getString("workspace_id"))
-                    assertEquals(model.branch, rows.getString("branch_id"))
+                    assertEquals(branchId, rows.getString("branch_id"))
                     assertEquals(version, rows.getString("version_id"))
                 }
                 assertTrue(!rows.next(), "Repeated successful audit receipts for one tested publication")

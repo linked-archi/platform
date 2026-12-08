@@ -16,7 +16,7 @@ import { predicatesNamedBy, sparqlConstraintsOf } from '@linked.archi/kernel/rdf
 import { encodeQuads } from '@linked.archi/kernel/rdf-engine/term-codec.js';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
 import { ValidationEngine } from '@linked.archi/kernel/rdf-engine/validation-engine.js';
-import { mergeModel } from './merge.js';
+import { MAX_MERGE_CHOICE_GROUPS, mergeModel, type MergeChoice } from './merge.js';
 import {
   BUNDLE_ID, DEFAULT_BUNDLE, InputError, SHA256, decodeUtf8, isRecord, openAssetBundle, requireInput,
 } from './assets.js';
@@ -38,7 +38,7 @@ interface Request {
   validate: boolean;
   reportValidation: boolean;
   baseline?: string;
-  merge?: { base: string; source: string };
+  merge?: { base: string; source: string; choices?: Readonly<Record<string, MergeChoice>> };
 }
 
 function readInputFile(path: string, limit: number, description: string): string {
@@ -80,9 +80,18 @@ function readRequest(path: string): Request {
   requireInput(merge == null || (isRecord(merge) && typeof merge.base === 'string' && typeof merge.source === 'string' &&
     inputFormat === 'trig' && outputFormat === 'trig' && !validate && baseline == null),
     'A model merge requires three TriG inputs.');
+  const choices = merge?.choices;
+  if (choices !== undefined) {
+    requireInput(isRecord(choices), 'Merge choices must be a record of conflict groups and sides.');
+    const entries = Object.entries(choices);
+    requireInput(entries.length > 0 && entries.length <= MAX_MERGE_CHOICE_GROUPS &&
+      entries.every(([id, side]) => SHA256.test(id) && (side === 'target' || side === 'source')),
+      'Merge choices must identify up to 128 conflict groups and select their target or source side.');
+  }
   return { input, output, inputFormat, outputFormat, bundleId, bundleDirectory: bundleDirectory ?? undefined,
     expectedBundleSha256: expectedBundleSha256 ?? undefined, validate, reportValidation, baseline: baseline ?? undefined,
-    merge: merge == null ? undefined : { base: merge.base, source: merge.source } };
+    merge: merge == null ? undefined : { base: merge.base, source: merge.source,
+      choices: choices as Readonly<Record<string, MergeChoice>> | undefined } };
 }
 
 function checkTerm(term: Term): void {
@@ -287,8 +296,10 @@ async function convert(request: Request) {
       const source = readParent(request.merge.source);
       store.removeQuads(io.modelQuads());
       const shapes = [...shapeGraphs].flatMap(graph => store.getQuads(null, null, null, nn(graph)));
-      const merged = mergeModel(base, input, source, store, shapes);
-      if (merged.conflicts.length) return { modelIri, assetBundle: pin, graphs, conflicts: merged.conflicts };
+      const merged = mergeModel(base, input, source, store, shapes, request.merge.choices);
+      if (merged.conflicts.length) {
+        return { modelIri, assetBundle: pin, graphs, conflicts: merged.conflicts, resolutionGroups: merged.resolutionGroups };
+      }
       const mergedTriples = parse(merged.text, 'ntriples');
       requireInput(identify(mergedTriples) === modelIri &&
         sameMetamodels(declaredMetamodels(mergedTriples, modelIri), declared), 'The merge would change the model or metamodel.');

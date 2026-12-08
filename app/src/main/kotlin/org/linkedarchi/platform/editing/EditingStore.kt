@@ -55,10 +55,21 @@ internal fun versionManifest(
     version.gitCommit?.takeIf { complete }?.let { put("gitCommit", it) }
 }
 
+internal data class MergeResolutionGroup(val id: String, val conflictIndexes: List<Int>, val target: List<String>, val source: List<String>) {
+    fun json() = mapOf("id" to id, "conflictIndexes" to conflictIndexes, "target" to target, "source" to source)
+}
+
+internal data class ReviewResolution(val sourceBranchId: String, val sourceHeadVersion: String,
+                                    val groups: List<MergeResolutionGroup>) {
+    fun json() = mapOf("sourceBranchId" to sourceBranchId, "sourceHeadVersion" to sourceHeadVersion,
+        "groups" to groups.map { it.json() })
+}
+
 internal data class Review(
     val id: String, val branchId: String, val baseVersion: String, val targetVersion: String, val sourceVersion: String?,
     val state: String, val authorId: String, val origin: String, val candidate: String?, val gitCommit: String? = null,
     val conflicts: List<Map<String, String>> = emptyList(), val findings: List<Map<String, String>> = emptyList(),
+    val resolution: ReviewResolution? = null, val resolvedFrom: String? = null,
 ) {
     fun json(model: ModelKey): Map<String, Any> = buildMap {
         put("id", id)
@@ -73,6 +84,8 @@ internal data class Review(
         candidate?.let { put("candidateSha256", sha256(it)) }
         if (conflicts.isNotEmpty()) put("conflicts", conflicts)
         if (findings.isNotEmpty()) put("findings", findings)
+        resolution?.takeIf { it.groups.isNotEmpty() }?.let { put("resolution", it.json()) }
+        resolvedFrom?.let { put("resolvedFrom", it) }
     }
 }
 
@@ -118,12 +131,29 @@ internal object EditingRecords {
         "targetVersion" to review.targetVersion, "sourceVersion" to review.sourceVersion, "state" to review.state,
         "authorId" to review.authorId, "origin" to review.origin, "candidate" to review.candidate,
         "gitCommit" to review.gitCommit, "conflicts" to review.conflicts, "findings" to review.findings,
+        "resolution" to review.resolution?.json(), "resolvedFrom" to review.resolvedFrom,
     ))
     fun decodeReview(text: String): Review = parse(text).let {
         Review(it.text("id"), it.text("branchId"), it.text("baseVersion"), it.text("targetVersion"),
             it.optionalText("sourceVersion"), it.text("state"), it.text("authorId"), it.text("origin"),
             it.optionalText("candidate"), it.optionalText("gitCommit"),
-            it.path("conflicts").values().map(::stringMap), it.path("findings").values().map(::stringMap))
+            it.path("conflicts").values().map(::stringMap), it.path("findings").values().map(::stringMap),
+            if (it.hasNonNull("resolution")) reviewResolution(it.path("resolution")) else null, it.optionalText("resolvedFrom"))
+    }
+    private fun reviewResolution(node: JsonNode): ReviewResolution = ReviewResolution(node.text("sourceBranchId"),
+        node.text("sourceHeadVersion"), resolutionGroups(node.path("groups")))
+
+    fun resolutionGroups(node: JsonNode): List<MergeResolutionGroup> {
+        require(node.isArray)
+        return node.values().map { group ->
+            val id = group.text("id")
+            val indexes = group.path("conflictIndexes")
+            require(sha256Pattern.matches(id) && indexes.isArray && !indexes.isEmpty)
+            MergeResolutionGroup(id, indexes.values().map { index ->
+                require(index.isInt)
+                index.intValue()
+            }, strings(group.path("target")), strings(group.path("source")))
+        }
     }
     fun asset(node: JsonNode): AssetBundle = AssetBundle(node.text("id"), node.text("sha256")).also {
         require(editingId.matches(it.id) && sha256Pattern.matches(it.sha256))

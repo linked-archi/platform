@@ -21,7 +21,8 @@ import org.eclipse.rdf4j.rio.helpers.StatementCollector
 import org.eclipse.rdf4j.rio.turtle.TurtleWriterSettings
 import org.linkedarchi.platform.RdfStore
 
-internal data class MergeResult(val trig: String?, val conflicts: List<Map<String, String>> = emptyList())
+internal data class MergeResult(val trig: String?, val conflicts: List<Map<String, String>> = emptyList(),
+                                val resolutionGroups: List<MergeResolutionGroup> = emptyList())
 internal data class Validation(val blocked: Boolean, val findings: List<Map<String, String>>, val canonical: String? = null)
 
 internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = null) {
@@ -47,14 +48,18 @@ internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = 
         return checkNotNull(result.validation)
     }
 
-    fun merge(base: String, target: String, source: String, definition: ModelDefinition): MergeResult {
-        val canonical = codec ?: return mergeWithCli(base, target, source, definition)
+    fun merge(base: String, target: String, source: String, definition: ModelDefinition,
+              choices: Map<String, String>? = null): MergeResult {
+        val canonical = codec ?: run {
+            check(choices == null) { "Conflict resolution requires the hosted model codec." }
+            return mergeWithCli(base, target, source, definition)
+        }
         val bundle = definition.assetBundle
         val result = codecOperation(definition) {
             canonical.convert(target, "trig", "trig", bundle.id, bundle.sha256, validate = false,
-                merge = MergeInputs(base, source))
+                merge = MergeInputs(base, source, choices))
         }
-        return if (result.conflicts.isEmpty()) MergeResult(result.rdf) else MergeResult(null, result.conflicts)
+        return if (result.conflicts.isEmpty()) MergeResult(result.rdf) else MergeResult(null, result.conflicts, result.resolutionGroups)
     }
 
     private fun codecOperation(definition: ModelDefinition, action: () -> CanonicalModel): CanonicalModel {

@@ -354,6 +354,17 @@ the grant, read-only controls and the same scope after publication and refresh. 
 model graph still serves scoped TriG and the Workspace reports the metadata requirement. [Run the
 scope qualification](hosted-foundation.md#qualify-workspace-sign-in)
 
+**W05 hosted conflict resolution, 2026-12-08.** An editor with full model access can choose the target
+or source for each supported conflict group. The server preserves clean changes on both branches,
+validates with the target's pinned metamodel and stages a separate review linked to the original conflict.
+Resolution and first publication both check the target and source heads. Four-eyes policy applies to
+the new review. The signed-in Chromium qualification passed on Git and RDF4J for both alternatives
+in same-field and catalog delete-versus-edit conflicts. It checks exact RDF, ordered parents, the
+asset pin, stale heads and audit attribution after restart. The 95 app tests, 22 contract tests and
+the hosted read, canonical import and editing qualification also pass. The loopback regression
+checks nine Git deliveries against their manifests and RDF bytes on each store.
+[Resolve a hosted merge conflict](hosted-foundation.md#resolve-a-hosted-merge-conflict)
+
 **Exit:**
 
 - a workspace API edit and a la-gram Git edit of the same ArchiMate model/base merge into one version; **F04 is required for this B exit**;
@@ -616,8 +627,8 @@ Prefixes name where the work happens:
 2. **Local F04 qualified on Git and RDF4J.** The HTTP and browser runs exercise outbound Git publication,
    independent branch review, merge, reload and repeat delivery on the released pins.
 3. **Qualify hosted E2/B.** Build on F02 canonical import/export, the F03 OIDC editing API and the signed-in
-   Workspace flow, including scoped opening. Qualify conflict resolution and pinned host delivery. Bind the hosted Git
-   forge with authenticated working refs and service-only
+   Workspace flow, including scoped opening and conflict resolution. Qualify pinned host delivery. Bind the hosted
+   Git forge with authenticated working refs and service-only
    publication refs. Check source refresh against approved edits and repeat the two-tool publication journey
    against hosted identity and both stores. Qualify recovery of audit attempts interrupted during publication.
    Use the existing [E2 exit](#e2-server-editing-contract).

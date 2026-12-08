@@ -27,6 +27,10 @@ class PublishedModelEditor internal constructor(
 
     fun getReview(id: String): Map<String, Any> = service.getReview(key, actor, pathId(id))
 
+    fun resolveMerge(id: String, expectedHeadVersion: String, expectedSourceHeadVersion: String,
+                     choices: Map<String, String>): Map<String, Any> =
+        service.resolveMerge(key, actor, pathId(id), requestId(expectedHeadVersion), requestId(expectedSourceHeadVersion), choices).json(key)
+
     fun reviewRdf(id: String): String = service.reviewRdf(key, actor, pathId(id))
 
     fun publish(id: String, expectedHeadVersion: String, candidateSha256: String): PublishedModelPublication =

@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import type { Quad } from '@rdfjs/types';
 import { readPermittedPermissions } from '@linked.archi/kernel/model-manager/direct-permissions.js';
-import { mergeSnapshots, shaclCountCheck, type MergeConflict } from '@linked.archi/kernel/model-manager/model-merge.js';
+import { mergeSnapshots, settleEditProvenance, shaclCountCheck, type MergeConflict, type MergeSide } from '@linked.archi/kernel/model-manager/model-merge.js';
 import { typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { splitTableShapes } from '@linked.archi/kernel/model-manager/relationship-validity.js';
 import { snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
@@ -10,6 +11,12 @@ import type { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observa
 import { RdfShaclValidator } from '@linked.archi/kernel/rdf-engine/shacl-validator.js';
 import { SingleValued } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import { requireInput } from './assets.js';
+
+export type MergeChoice = 'target' | 'source';
+export const MAX_MERGE_CHOICE_GROUPS = 128;
+
+const MAX_CONFLICT_BYTES = 40 * 1024;
+type ConflictDetail = { kind: string; subject: string; graph: string; predicate?: string };
 
 function describeConflicts(conflicts: MergeConflict[], parents: readonly Quad[][]) {
   const subjects = new Set(conflicts.flatMap(conflict => conflict.subjects));
@@ -26,23 +33,101 @@ function describeConflicts(conflicts: MergeConflict[], parents: readonly Quad[][
       record(JSON.stringify([quad.subject.value, quad.predicate.value]), quad.graph.value);
     }
   }
-  const details: Array<{ kind: string; subject: string; graph: string; predicate?: string }> = [];
+  const details: ConflictDetail[] = [];
+  const indexes: number[][] = [];
   let bytes = 0;
   for (const { kind, subjects, predicate } of conflicts) {
+    const rows: number[] = [];
     for (const subject of subjects) {
       const exact = predicate ? graphs.get(JSON.stringify([subject, predicate])) : undefined;
       for (const graph of exact ?? graphs.get(subject) ?? []) {
         const detail = { kind, subject, graph, ...(exact && { predicate }) };
         bytes += Buffer.byteLength(JSON.stringify(detail), 'utf8') + 1;
-        if (bytes > 40 * 1024) return details;
+        if (bytes > MAX_CONFLICT_BYTES) return { details, indexes, truncated: true };
+        rows.push(details.length);
         details.push(detail);
       }
     }
+    indexes.push(rows);
   }
-  return details;
+  return { details, indexes, truncated: false };
 }
 
-export function mergeModel(base: Quad[], target: Quad[], source: Quad[], store: ObservableRdfStore, shapes: Quad[]) {
+function overlapGroups(conflicts: readonly MergeConflict[]): number[][] {
+  const parents = conflicts.map((_, index) => index);
+  const byLine = new Map<string, number>();
+  function root(index: number): number {
+    while (parents[index] !== index) {
+      parents[index] = parents[parents[index]!]!;
+      index = parents[index]!;
+    }
+    return index;
+  }
+  conflicts.forEach((conflict, index) => {
+    for (const lines of [conflict.held, conflict.options.ours, conflict.options.theirs]) {
+      for (const line of lines) {
+        const owner = byLine.get(line);
+        if (owner === undefined) byLine.set(line, index);
+        else parents[root(index)] = root(owner);
+      }
+    }
+  });
+  const groups = new Map<number, number[]>();
+  conflicts.forEach((_, index) => {
+    const key = root(index);
+    const members = groups.get(key) ?? [];
+    members.push(index);
+    groups.set(key, members);
+  });
+  return [...groups.values()];
+}
+
+function groupEffect(conflicts: readonly MergeConflict[], side: MergeSide) {
+  const added = new Set<string>();
+  const removed = new Set<string>();
+  for (const conflict of conflicts) {
+    const chosen = new Set(conflict.options[side]);
+    for (const line of conflict.held) if (!chosen.has(line)) removed.add(line);
+    for (const line of chosen) added.add(line);
+  }
+  // Two overlapping kernel choices may disagree about a statement. Refuse that plan instead of using last choice wins.
+  if ([...added].some(line => removed.has(line))) return undefined;
+  return { added: [...added].sort(), removed };
+}
+
+function resolutionPlan(conflicts: MergeConflict[], described: ReturnType<typeof describeConflicts>) {
+  if (described.truncated || described.indexes.some(indexes => !indexes.length) ||
+      conflicts.some(conflict => !conflict.held.length && !conflict.options.ours.length && !conflict.options.theirs.length))
+    return undefined;
+
+  const groupedIndexes = overlapGroups(conflicts);
+  if (groupedIndexes.length > MAX_MERGE_CHOICE_GROUPS) return undefined;
+  const groups = [];
+  let bytes = Buffer.byteLength(JSON.stringify(described.details), 'utf8');
+  for (const indexes of groupedIndexes) {
+    const members = indexes.map(index => conflicts[index]!);
+    const target = groupEffect(members, 'ours');
+    const source = groupEffect(members, 'theirs');
+    if (!target || !source) return undefined;
+    // Check first without serializing an arbitrarily large graph into the bounded metadata response.
+    for (const lines of [target.added, source.added]) {
+      for (const line of lines) {
+        bytes += Buffer.byteLength(line, 'utf8');
+        if (bytes > MAX_CONFLICT_BYTES) return undefined;
+      }
+    }
+    const id = createHash('sha256').update(JSON.stringify(members)).digest('hex');
+    const preview = { id, conflictIndexes: indexes.flatMap(index => described.indexes[index]!), target: target.added, source: source.added };
+    groups.push({ preview, target, source });
+  }
+  const resolutionGroups = groups.map(group => group.preview);
+  if (Buffer.byteLength(JSON.stringify({ conflicts: described.details, resolutionGroups }), 'utf8') > MAX_CONFLICT_BYTES)
+    return undefined;
+  return { groups, resolutionGroups };
+}
+
+export function mergeModel(base: Quad[], target: Quad[], source: Quad[], store: ObservableRdfStore, shapes: Quad[],
+                           choices?: Readonly<Record<string, MergeChoice>>) {
   // Use the target version's sealed metamodel for the same constraints as la-gram's Git driver.
   const tables = readPermittedPermissions(store);
   const forms = new Map<string, string>();
@@ -60,7 +145,22 @@ export function mergeModel(base: Quad[], target: Quad[], source: Quad[], store: 
     counts: shaclCountCheck(new RdfShaclValidator(), shacl.kept, store.getQuads(null, nn(NAMESPACES.rdfs + 'subClassOf'), null)),
   });
   requireInput(!result.moved, 'A merge must keep the published model namespace.');
-  const conflicts = describeConflicts(result.conflicts, parents);
+  const described = describeConflicts(result.conflicts, parents);
+  const conflicts = described.details;
   requireInput(!result.conflicts.length || conflicts.length > 0, 'The merge conflicts could not be located in the published graphs.');
-  return { text: result.merged.join('\n') + '\n', conflicts };
+  const plan = result.conflicts.length ? resolutionPlan(result.conflicts, described) : undefined;
+  if (choices !== undefined) {
+    requireInput(plan, 'This merge cannot be resolved with a complete set of branch choices.');
+    requireInput(Object.keys(choices).length === plan.groups.length &&
+      plan.groups.every(({ preview }) => Object.hasOwn(choices, preview.id)),
+    'Choose a side for every conflict group in this review.');
+    const settled = new Set(result.merged);
+    for (const group of plan.groups) {
+      const effect = group[choices[group.preview.id]!];
+      for (const line of effect.removed) settled.delete(line);
+      for (const line of effect.added) settled.add(line);
+    }
+    return { text: settleEditProvenance([...settled].sort()).join('\n') + '\n', conflicts: [] };
+  }
+  return { text: result.merged.join('\n') + '\n', conflicts, resolutionGroups: plan?.resolutionGroups };
 }
