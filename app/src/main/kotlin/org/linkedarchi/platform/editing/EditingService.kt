@@ -233,7 +233,8 @@ internal class EditingService(
         return publishVersion(key, editor, reviewId, expected, sha).manifest
     }
 
-    fun publishVersion(key: ModelKey, editor: Editor, reviewId: String, expected: String, sha: String): PublishedModelPublication {
+    fun publishVersion(key: ModelKey, editor: Editor, reviewId: String, expected: String, sha: String,
+                       operationId: UUID? = null): PublishedModelPublication {
         editor.requirePrivilege("publish")
         val definition = definition(key, editor)
         if (editor.workspaceReview == null) checkWrite(editor, definition, definition.graphs.values)
@@ -263,7 +264,7 @@ internal class EditingService(
         }
         val versionId = "version-${review.id}"
         val candidate = Version(versionId, listOfNotNull(expected, review.sourceVersion), review.candidate,
-            review.gitCommit, editor.id, target.pinnedAssets(definition), review.sourceRefresh)
+            review.gitCommit, editor.id, target.pinnedAssets(definition), review.sourceRefresh, operationId)
         val created = if (store.version(key, versionId) == null) {
             requireHead(branch(key, editor, review.branchId), expected)
             if (review.resolvedFrom != null) {

@@ -229,14 +229,33 @@ Clients may submit and remove model provenance quads within their grants. Those 
 made by the submitting client. The reviewer, author and audit actor come from the verified OIDC session.
 The audit log is stored separately in PostgreSQL and includes the actor, model and applicable branch,
 review and version IDs. It records an attempt before a backend mutation and appends its outcome. A repeat
-publication has its own `repeated` outcome. If a process stops between a backend commit and its outcome
-record, the attempt must be reconciled against backend state. Git and RDF4J commits have their own durable
-boundaries.
+publication has its own `repeated` outcome.
 
 ```sh
 make qualify-hosted-editing \
   LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js \
   STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs
+```
+
+### Recover interrupted review publications
+
+Git and RDF4J persist the server-generated operation ID with each new hosted review version. If the
+backend commits and PostgreSQL loses the outcome, Platform checks pending attempts automatically when
+it starts and in periodic batches. Recovery appends one `recovered` audit event when the immutable
+version matches the original attempt and reviewer. The event carries the original verified actor and
+the published branch and version. This works after the branch has advanced again. Recovery only reads
+model storage.
+
+Attempts without matching evidence stay pending, including those from older versions that did not store
+an operation ID. A recorded request failure can still get a `recovered` event if the backend later shows
+that it committed. Clients can retry with the same review, digest and expected head to obtain the original
+version if publication succeeded. SSH delivery has a separate [retry procedure](branch-interoperability.md#publish-reviewed-versions-to-git).
+
+Run the interruption qualification against disposable PostgreSQL, Git and RDF4J with Java 25, Node.js
+and Docker running.
+
+```sh
+make qualify-publication-recovery
 ```
 
 ### Resolve a hosted merge conflict

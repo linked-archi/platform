@@ -36,7 +36,7 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun createBranch(@PathVariable tenantId: String, @PathVariable modelId: String,
                      @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.CREATE_BRANCH, ModelWriteTarget(), request,
-            setOf("name", "fromVersion")) { editor, body ->
+            setOf("name", "fromVersion")) { editor, body, _ ->
             MutationResponse(editor.createBranch(body.text("name"), body.text("fromVersion")))
         }
 
@@ -44,7 +44,7 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun submit(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
                @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.SUBMIT, ModelWriteTarget(branchId = pathId(branchId)), request,
-            setOf("baseVersion", "removed", "added"), setOf("message", "origin")) { editor, body ->
+            setOf("baseVersion", "removed", "added"), setOf("message", "origin")) { editor, body, _ ->
             val removed = body.path("removed").part()
             val added = body.path("added").part()
             if (body.has("message")) body.text("message")
@@ -56,7 +56,7 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun refreshSource(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
                       @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.REFRESH_SOURCE, ModelWriteTarget(branchId = pathId(branchId)), request,
-            setOf("expectedHeadVersion", "sourceRevision", "snapshot")) { editor, body ->
+            setOf("expectedHeadVersion", "sourceRevision", "snapshot")) { editor, body, _ ->
             val (trig, sha256) = body.path("snapshot").part()
             MutationResponse(editor.refreshSource(branchId, body.text("expectedHeadVersion"), body.text("sourceRevision"), trig, sha256))
         }
@@ -65,7 +65,7 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun merge(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
               @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.PREVIEW_MERGE, ModelWriteTarget(branchId = pathId(branchId)), request,
-            setOf("sourceBranchId", "sourceVersion", "expectedHeadVersion")) { editor, body ->
+            setOf("sourceBranchId", "sourceVersion", "expectedHeadVersion")) { editor, body, _ ->
             MutationResponse(editor.previewMerge(branchId, body.text("sourceBranchId"), body.text("expectedHeadVersion"), body.text("sourceVersion")))
         }
 
@@ -73,7 +73,7 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun ingestGit(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
                   @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.INGEST_GIT, ModelWriteTarget(branchId = pathId(branchId)), request,
-            setOf("expectedHeadVersion", "gitCommit")) { editor, body ->
+            setOf("expectedHeadVersion", "gitCommit")) { editor, body, _ ->
             MutationResponse(editor.ingestGit(branchId, body.text("expectedHeadVersion"), body.text("gitCommit")))
         }
 
@@ -81,7 +81,7 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun deliverGit(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
                    @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.DELIVER_GIT, ModelWriteTarget(branchId = pathId(branchId)), request,
-            setOf("expectedHeadVersion")) { editor, body ->
+            setOf("expectedHeadVersion")) { editor, body, _ ->
             MutationResponse(editor.deliverGit(branchId, body.text("expectedHeadVersion")))
         }
 
@@ -93,7 +93,7 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun resolveMerge(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
                      @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.RESOLVE_MERGE, ModelWriteTarget(reviewId = pathId(reviewId)), request,
-            setOf("expectedHeadVersion", "expectedSourceHeadVersion", "choices")) { editor, body ->
+            setOf("expectedHeadVersion", "expectedSourceHeadVersion", "choices")) { editor, body, _ ->
             MutationResponse(editor.resolveMerge(reviewId, body.text("expectedHeadVersion"),
                 body.text("expectedSourceHeadVersion"), body.path("choices").resolutionChoices()))
         }
@@ -108,8 +108,8 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun publish(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
                 @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.PUBLISH, ModelWriteTarget(reviewId = pathId(reviewId)), request,
-            setOf("expectedHeadVersion", "candidateSha256")) { editor, body ->
-            val publication = editor.publish(reviewId, body.text("expectedHeadVersion"), body.digest("candidateSha256"))
+            setOf("expectedHeadVersion", "candidateSha256")) { editor, body, operation ->
+            val publication = editor.publish(reviewId, body.text("expectedHeadVersion"), body.digest("candidateSha256"), operation)
             MutationResponse(publication.manifest, publication.branchId, repeated = !publication.created)
         }
 
@@ -117,7 +117,7 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
 
     private fun mutate(tenant: String, model: String, user: OidcUser, action: ModelWriteAction, target: ModelWriteTarget,
                        request: HttpServletRequest, required: Set<String>, optional: Set<String> = emptySet(),
-                       apply: (PublishedModelEditor, JsonNode) -> MutationResponse): ResponseEntity<Map<String, Any>> {
+                       apply: (PublishedModelEditor, JsonNode, UUID) -> MutationResponse): ResponseEntity<Map<String, Any>> {
         val principal = user.hostedPrincipal()
         val binding = registry.find(tenant, model, principal) ?: missingModel()
         if (!mutationSlots.tryAcquire()) throw EditingFailure(503, "unavailable", "Model editing is busy. Retry shortly.")
@@ -127,31 +127,41 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
             val response = try {
                 // Decode the bounded request before acquiring a database lock on this binding.
                 val body = readBody(request, required, optional)
-                writes.perform(tenant, model, principal, binding.workspaceId) { editor -> apply(editor, body) }
+                writes.perform(tenant, model, principal, binding.workspaceId) { editor ->
+                    val result = apply(editor, body, operation)
+                    // Recovery uses the same model lock as the live publication and its audit outcome.
+                    if (action == ModelWriteAction.PUBLISH) recordOutcome(operation, tenant, binding, principal, action, target, result)
+                    result
+                }
             } catch (failure: Exception) {
                 val rejected = failure is EditingFailure && failure.status in 400..499
                 audit.append(operation, tenant, binding, principal, action, if (rejected) "rejected" else "failed", target)
                 throw failure
             }
-            val result = response.body
-            val outcome = when {
-                response.repeated -> "repeated"
-                result["state"] == "blocked" -> "blocked"
-                result["state"] == "conflicted" -> "conflicted"
-                else -> "succeeded"
-            }
-            val resource = when (action) {
-                ModelWriteAction.CREATE_BRANCH -> ModelWriteTarget(branchId = result["id"] as String, versionId = result["headVersion"] as String)
-                ModelWriteAction.PUBLISH -> target.copy(branchId = response.publishedBranch, versionId = result["id"] as String)
-                ModelWriteAction.DELIVER_GIT -> target.copy(versionId = result["versionId"] as String)
-                else -> target.copy(branchId = result["branchId"] as String, reviewId = result["id"] as String,
-                    versionId = result["targetVersion"] as String)
-            }
-            audit.append(operation, tenant, binding, principal, action, outcome, resource)
-            return ResponseEntity.status(201).body(result)
+            if (action != ModelWriteAction.PUBLISH) recordOutcome(operation, tenant, binding, principal, action, target, response)
+            return ResponseEntity.status(201).body(response.body)
         } finally {
             mutationSlots.release()
         }
+    }
+
+    private fun recordOutcome(operation: UUID, tenant: String, binding: HostedModelBinding, principal: HostedPrincipal,
+                              action: ModelWriteAction, target: ModelWriteTarget, response: MutationResponse) {
+        val result = response.body
+        val outcome = when {
+            response.repeated -> "repeated"
+            result["state"] == "blocked" -> "blocked"
+            result["state"] == "conflicted" -> "conflicted"
+            else -> "succeeded"
+        }
+        val resource = when (action) {
+            ModelWriteAction.CREATE_BRANCH -> ModelWriteTarget(branchId = result["id"] as String, versionId = result["headVersion"] as String)
+            ModelWriteAction.PUBLISH -> target.copy(branchId = response.publishedBranch, versionId = result["id"] as String)
+            ModelWriteAction.DELIVER_GIT -> target.copy(versionId = result["versionId"] as String)
+            else -> target.copy(branchId = result["branchId"] as String, reviewId = result["id"] as String,
+                versionId = result["targetVersion"] as String)
+        }
+        audit.append(operation, tenant, binding, principal, action, outcome, resource)
     }
 
     @ExceptionHandler(EditingFailure::class)

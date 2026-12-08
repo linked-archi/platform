@@ -2,12 +2,15 @@ package org.linkedarchi.platform.editing
 
 import java.io.StringWriter
 import java.nio.file.Path
+import java.util.UUID
 import org.eclipse.rdf4j.model.Statement
 import org.eclipse.rdf4j.rio.RDFFormat
 import org.eclipse.rdf4j.rio.Rio
 import org.eclipse.rdf4j.rio.helpers.BasicWriterSettings
 
 data class PublishedModelVersion(val manifest: Map<String, Any>, val trig: String)
+
+data class PublishedModelReceipt(val branchId: String, val versionId: String)
 
 /** Access to published model artifacts for server callers that already checked workspace and graph authorization. */
 class PublishedModelStore private constructor(private val store: EditingStore) : AutoCloseable {
@@ -26,6 +29,20 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         val definition = store.model(key) ?: return null
         val version = store.version(key, versionId) ?: return null
         return scopedVersion(key, definition, version, readRoles)
+    }
+
+    /** Match a server audit attempt to the immutable record of a committed review publication. */
+    fun publicationReceipt(tenantId: String, modelId: String, reviewId: String, operationId: UUID,
+                           reviewerId: String): PublishedModelReceipt? {
+        val versionId = "version-$reviewId"
+        if (!editingId.matches(reviewId) || !editingId.matches(versionId) || !editingId.matches(reviewerId)) return null
+        val key = ModelKey(tenantId, modelId)
+        val version = store.version(key, versionId) ?: return null
+        if (version.id != versionId || version.publicationOperationId != operationId || version.reviewerId != reviewerId) return null
+        val review = store.review(key, reviewId) ?: return null
+        if (review.id != reviewId || review.state != "ready" || version.trig != review.candidate ||
+            version.parents != listOfNotNull(review.targetVersion, review.sourceVersion)) return null
+        return PublishedModelReceipt(review.branchId, versionId)
     }
 
     /** The hosted caller supplies authority after checking the live workspace binding and graph grants. */

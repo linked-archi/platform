@@ -45,13 +45,17 @@ internal class HostedModelWrites(private val registry: HostedModelRegistry, priv
             ?: throw EditingFailure(503, "unavailable", "The model storage is unavailable.")
         if (store.modelIri(tenant, model) != binding.modelIri)
             throw EditingFailure(503, "unavailable", "The model storage is unavailable.")
-        val authorId = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-            .digest(Json.encode(listOf(principal.issuer, principal.subject)).toByteArray(Charsets.UTF_8)))
-        return store.editor(tenant, model, "oidc-$authorId", binding.readRoles, binding.writeRoles,
+        return store.editor(tenant, model, principal.editingActorId(), binding.readRoles, binding.writeRoles,
             canEdit = binding.canDraft, canPublish = binding.canReview,
             selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec, git = git.find(tenant, model),
             sourceBranchId = binding.sourceBranchId, canRefreshSource = binding.role == "administrator")
     }
+}
+
+internal fun HostedPrincipal.editingActorId(): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest(Json.encode(listOf(issuer, subject)).toByteArray(Charsets.UTF_8))
+    return "oidc-${HexFormat.of().formatHex(digest)}"
 }
 
 @Service

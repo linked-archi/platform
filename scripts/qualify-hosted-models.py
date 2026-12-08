@@ -109,6 +109,8 @@ def main():
     parser.add_argument("--studio-engine", type=Path, help="Published @linked.archi/metamodel-engine 0.1.0 entry point")
     parser.add_argument("--editing", action="store_true", help="Also qualify hosted editing and review")
     parser.add_argument("--source-refresh", action="store_true", help="Qualify reviewed source refresh over both model stores")
+    parser.add_argument("--publication-recovery", action="store_true",
+                        help="Qualify interrupted reviewed publication over both model stores")
     parser.add_argument("--hosted-git", action="store_true", help="Qualify hosted Git over an isolated authenticated SSH provider")
     parser.add_argument("--la-gram-web", type=Path, help="Unpacked released la-gram web build for the hosted two-tool run")
     parser.add_argument("--workspace", type=Path, help="Built Workspace checkout for the hosted OIDC browser qualification")
@@ -127,9 +129,11 @@ def main():
         args.la_gram_web = args.la_gram_web.resolve(strict=True)
         if not (args.la_gram_web / "index.html").is_file():
             parser.error("--la-gram-web must point to an unpacked web release")
-    if args.source_refresh:
-        if not args.model_codec or any((args.hosted_git, args.workspace, args.editing, args.studio_engine, args.la_gram_cli)):
-            parser.error("--source-refresh requires --model-codec and runs without other qualification modes")
+    if args.source_refresh or args.publication_recovery:
+        mode = "--source-refresh" if args.source_refresh else "--publication-recovery"
+        if (not args.model_codec or (args.source_refresh and args.publication_recovery) or
+                any((args.hosted_git, args.workspace, args.editing, args.studio_engine, args.la_gram_cli))):
+            parser.error(f"{mode} requires --model-codec and runs without other qualification modes")
     elif args.hosted_git:
         if not args.model_codec or not args.la_gram_cli or (args.workspace and not args.la_gram_web) or args.editing or args.studio_engine:
             parser.error("--hosted-git requires --model-codec and --la-gram-cli")
@@ -159,6 +163,8 @@ def main():
             tasks = [":hosted:testWorkspaceOidc"]
         elif args.source_refresh:
             tasks = [":hosted:testSourceRefresh"]
+        elif args.publication_recovery:
+            tasks = [":hosted:testPublicationRecovery"]
         else:
             tasks = [":hosted:testModelReads"]
         if delivery:

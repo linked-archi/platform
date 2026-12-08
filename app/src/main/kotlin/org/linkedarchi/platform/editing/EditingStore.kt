@@ -3,6 +3,7 @@ package org.linkedarchi.platform.editing
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.MessageDigest
 import java.util.HexFormat
+import java.util.UUID
 import org.linkedarchi.platform.Json
 import tools.jackson.core.StreamReadFeature
 import tools.jackson.databind.JsonNode
@@ -43,6 +44,7 @@ internal data class Version(
     val id: String, val parents: List<String>, val trig: String, val gitCommit: String? = null,
     val reviewerId: String? = null, val assetBundle: AssetBundle? = null,
     val sourceRefresh: SourceRefresh? = null,
+    val publicationOperationId: UUID? = null,
 ) {
     fun pinnedAssets(definition: ModelDefinition): AssetBundle = assetBundle ?: definition.assetBundle
 }
@@ -123,13 +125,19 @@ internal object EditingRecords {
     fun decodeModel(text: String): ModelDefinition = parse(text).let {
         ModelDefinition(it.text("modelIri"), asset(it.path("assetBundle")), stringMap(it.path("graphs")))
     }
-    fun encodeVersion(version: Version): String = Json.encode(mapOf(
-        "id" to version.id, "parents" to version.parents, "gitCommit" to version.gitCommit, "reviewerId" to version.reviewerId,
-        "assetBundle" to version.assetBundle?.json(), "sourceRefresh" to version.sourceRefresh?.json(),
-    ))
+    fun encodeVersion(version: Version): String = Json.encode(buildMap {
+        put("id", version.id)
+        put("parents", version.parents)
+        put("gitCommit", version.gitCommit)
+        put("reviewerId", version.reviewerId)
+        put("assetBundle", version.assetBundle?.json())
+        put("sourceRefresh", version.sourceRefresh?.json())
+        version.publicationOperationId?.let { put("publicationOperationId", it.toString()) }
+    })
     fun decodeVersion(text: String, trig: String): Version = parse(text).let {
         Version(it.text("id"), strings(it.path("parents")), trig, it.optionalText("gitCommit"), it.optionalText("reviewerId"),
-            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, sourceRefresh(it))
+            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, sourceRefresh(it),
+            it.optionalText("publicationOperationId")?.let(UUID::fromString))
     }
     fun encodeBranch(branch: Branch): String = Json.encode(mapOf(
         "id" to branch.id, "name" to branch.name, "headVersion" to branch.headVersion,

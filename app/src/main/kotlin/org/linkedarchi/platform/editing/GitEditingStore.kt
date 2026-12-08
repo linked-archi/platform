@@ -115,22 +115,16 @@ internal class GitEditingStore(root: Path) : EditingStore {
         val oldHead = readGitRef(repo, branch) ?: return false
         val versionRef = versionRef(version.id)
         if (versionId(repo, oldHead) != expectedHead) return false
+        val indexed = readGitRef(repo, versionRef)
+        if (publishedCommit(repo, version.id, indexed) != null) return false
         val parents = mutableListOf(oldHead)
         version.parents.drop(1).forEach { id ->
             parents += publishedCommit(repo, id) ?: throw IOException("Publication parent is not visible")
         }
-        var prepared = readGitRef(repo, versionRef)
-        if (prepared == null) {
-            val commit = writeVersion(repo, version, parents)
-            prepared = if (saveImmutableRef(repo, versionRef, commit)) commit else readGitRef(repo, versionRef)
-        }
-        val next = checkNotNull(prepared)
-        val saved = EditingRecords.decodeVersion(readTreeBlob(repo, next, VERSION_METADATA), readTreeBlob(repo, next, VERSION_RDF))
-        // A prepared version survives interruption. Only a branch ref makes it public.
-        val legacyPin by lazy { checkNotNull(model(key)).assetBundle }
-        check(saved.copy(reviewerId = version.reviewerId, assetBundle = saved.assetBundle ?: legacyPin) ==
-            version.copy(assetBundle = version.assetBundle ?: legacyPin)) { "Prepared publication differs from its review" }
-        val result = updateGitRefs(repo, listOf("update $branch $next $oldHead"))
+        // A legacy or interrupted index can point to an unpublished attempt. Store this attempt's metadata.
+        val next = writeVersion(repo, version, parents)
+        val indexUpdate = if (indexed == null) "create $versionRef $next" else "update $versionRef $next $indexed"
+        val result = updateGitRefs(repo, listOf(indexUpdate, "update $branch $next $oldHead"))
         if (result.code == 0) return true
         if (readGitRef(repo, branch) != oldHead) return false
         result.checked()
@@ -143,15 +137,15 @@ internal class GitEditingStore(root: Path) : EditingStore {
     private fun repository(key: ModelKey): Path? =
         repositoryPath(key).takeIf { Files.isDirectory(it, NOFOLLOW_LINKS) }
 
-    private fun publishedCommit(repo: Path, id: String): String? {
-        val index = readGitRef(repo, versionRef(id))
+    private fun publishedCommit(repo: Path, id: String, index: String? = readGitRef(repo, versionRef(id))): String? {
+        safeId(id)
         if (index != null) {
             val containing = runGit(repo, listOf(
                 "for-each-ref", "--count=1", "--contains=$index", "--format=%(objectname)", BRANCHES,
             )).checked()
-            return index.takeIf { containing.isNotEmpty() }
+            if (containing.isNotEmpty()) return index
         }
-        // A concurrent reader can briefly see the new branch ref before the index ref.
+        // Branch history is authoritative when an index is missing or still points at an interrupted attempt.
         val history = runGit(repo, listOf(
             "log", "--format=%H", "--max-count=1", "--grep=^version $id$", "--glob=$BRANCHES/*", "--",
         )).checked()

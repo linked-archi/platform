@@ -411,6 +411,15 @@ unauthorized submissions leave the heads unchanged. Historical RDF, source metad
 sequence survive restart. The hosted two-tool regression, 95 app tests, seven hosted tests and 22
 contract tests pass. [Refresh an imported source through review](hosted-foundation.md#refresh-an-imported-source-through-review)
 
+**F03 interrupted publication recovery, 2026-12-08.** The signed-in qualification passed on Git and
+RDF4J. It forced PostgreSQL audit writes to fail after each backend committed a reviewed version, then
+restarted Platform against the same stores. Recovery recorded the original curator and the exact branch
+and version once. A later branch advance and another curator's idempotent retry preserved the original
+version and RDF. A started attempt for the same review with no matching operation ID stayed pending.
+The source-refresh and hosted two-tool regressions passed on both stores. The 96 app tests, seven
+hosted baseline tests, 22 contract tests, hosted JAR and strict docs build also passed.
+[Run the interruption qualification](hosted-foundation.md#recover-interrupted-review-publications)
+
 **Exit:**
 
 - a workspace API edit and a la-gram Git edit of the same ArchiMate model/base merge into one version; **F04 is required for this B exit**;
@@ -672,11 +681,11 @@ Prefixes name where the work happens:
    import commits and CI. The tests use the published package baseline and carry forward the W05 evidence.
 2. **Local F04 qualified on Git and RDF4J.** The HTTP and browser runs exercise outbound Git publication,
    independent branch review, merge, reload and repeat delivery on the released pins.
-3. **Qualify hosted E2/B.** Build on F02 canonical import/export, the F03 OIDC editing API and the signed-in
-   Workspace flow, including scoped opening and conflict resolution. Repeat pinned host qualification with
-   the published Workspace archive. Qualify the SSH binding on the intended forge with authenticated
-   working refs and service-only publication refs, then repeat the qualified two-tool scenario on that
-   forge. Qualify recovery of audit attempts interrupted during publication.
+3. **Qualify hosted E2/B.** Local evidence covers F02 canonical import/export, the F03 OIDC editing API
+   and publication recovery, and the signed-in Workspace flow with scoped opening and conflict resolution.
+   Repeat pinned host qualification with the published Workspace archive. Qualify the SSH binding on the
+   intended forge with authenticated working refs and service-only publication refs, then repeat the
+   qualified two-tool scenario on that forge.
    Use the existing [E2 exit](#e2-server-editing-contract).
 4. **Complete hosted Phase C.** W05/F05 supply hosted diagram saves, shared reports, reviewed import
    publication and versioned Studio asset serving. Exercise an authored extension in both tools and

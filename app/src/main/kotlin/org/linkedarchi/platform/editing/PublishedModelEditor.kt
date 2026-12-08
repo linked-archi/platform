@@ -1,5 +1,7 @@
 package org.linkedarchi.platform.editing
 
+import java.util.UUID
+
 data class PublishedModelPublication(val manifest: Map<String, Any>, val branchId: String, val created: Boolean)
 
 /** Editing operations scoped to one model and one request's authenticated actor and grants. */
@@ -39,8 +41,9 @@ class PublishedModelEditor internal constructor(
 
     fun reviewRdf(id: String): String = service.reviewRdf(key, actor, pathId(id))
 
-    fun publish(id: String, expectedHeadVersion: String, candidateSha256: String): PublishedModelPublication =
-        service.publishVersion(key, actor, pathId(id), requestId(expectedHeadVersion), candidateSha256)
+    fun publish(id: String, expectedHeadVersion: String, candidateSha256: String,
+                operationId: UUID? = null): PublishedModelPublication =
+        service.publishVersion(key, actor, pathId(id), requestId(expectedHeadVersion), candidateSha256, operationId)
 
     fun ingestGit(branchId: String, expectedHeadVersion: String, gitCommit: String): Map<String, Any> {
         val binding = git ?: throw EditingFailure(404, "not_found", "The model has no registered Git binding.")
