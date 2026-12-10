@@ -17,7 +17,7 @@ internal data class Editor(
     }
 }
 
-internal data class WorkspaceReview(val selfPublish: Boolean, val sourceBranchId: String? = null)
+internal data class WorkspaceReview(val selfPublish: Boolean, val sourceBranchId: String? = null, val optional: Boolean = false)
 
 internal class EditingService(
     private val store: EditingStore, private val rdf: EditingRdf, private val gitOutbox: GitOutbox? = null,
@@ -62,7 +62,7 @@ internal class EditingService(
     }
 
     fun submit(key: ModelKey, editor: Editor, branchId: String, base: String, removed: String, removedSha: String,
-               added: String, addedSha: String, origin: String): Review {
+               added: String, addedSha: String, origin: String, message: String? = null): Review {
         editor.requirePrivilege("edit")
         val definition = definition(key, editor)
         val branch = branch(key, editor, branchId)
@@ -74,7 +74,7 @@ internal class EditingService(
         val before = rdf.read(target.trig, definition.graphs.values)
         val subtractions = rdf.read(removed, definition.graphs.values)
         val additions = rdf.read(added, definition.graphs.values)
-        return stageDelta(key, editor, definition, branch, target, before, subtractions, additions, origin)
+        return stageDelta(key, editor, definition, branch, target, before, subtractions, additions, origin, message = message?.trim()?.takeIf(String::isNotEmpty))
     }
 
     fun refreshSource(key: ModelKey, editor: Editor, branchId: String, expected: String, revision: String,
@@ -105,14 +105,14 @@ internal class EditingService(
 
     private fun stageDelta(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, target: Version,
                            before: Model, subtractions: Collection<Statement>, additions: Collection<Statement>,
-                           origin: String, sourceRefresh: SourceRefresh? = null): Review {
+                           origin: String, sourceRefresh: SourceRefresh? = null, message: String? = null): Review {
         val touched = (subtractions.asSequence() + additions.asSequence()).map { checkNotNull(it.context).stringValue() }.toSet()
         checkWrite(editor, definition, touched)
         if (!before.containsAll(subtractions))
             throw EditingFailure(422, "invalid_change_set", "A removed RDF quad is missing from the base version.")
         val candidate = rdf.write((before - subtractions) + additions)
         return saveCandidate(key, editor, definition.copy(assetBundle = target.pinnedAssets(definition)),
-            branch, target.id, null, candidate, origin, targetTriG = target.trig, sourceRefresh = sourceRefresh)
+            branch, target.id, null, candidate, origin, targetTriG = target.trig, sourceRefresh = sourceRefresh, message = message)
     }
 
     fun previewMerge(key: ModelKey, editor: Editor, targetBranch: String, sourceBranch: String,
@@ -200,6 +200,23 @@ internal class EditingService(
             branch, expected, null, trig, "la-gram", commit, targetTriG = base.trig)
     }
 
+    fun listReviews(key: ModelKey, editor: Editor, branchId: String): List<Map<String, Any>> {
+        val branch = branch(key, editor, branchId)
+        val fullRead = editor.read.containsAll(definition(key, editor).graphs.keys)
+        return store.reviewSummaries(key, branchId).asSequence()
+            .filter { canSeeReview(editor, it.authorId, fullRead) }
+            .map { if (it.state != "published" && it.targetVersion != branch.headVersion) it.copy(state = "stale") else it }
+            .sortedWith(compareBy<ReviewSummary> { it.state == "published" || it.state == "stale" }
+                .thenByDescending { it.createdAt }.thenBy { it.id })
+            .map(ReviewSummary::json).toList()
+    }
+
+    private fun canSeeReview(editor: Editor, authorId: String, fullRead: Boolean): Boolean {
+        val own = authorId == editor.id
+        if (editor.workspaceReview == null) return fullRead || own
+        return (own && "edit" in editor.privileges) || (fullRead && "publish" in editor.privileges)
+    }
+
     fun getReview(key: ModelKey, editor: Editor, reviewId: String): Map<String, Any> =
         visibleReview(key, editor, reviewId).json(key)
 
@@ -215,14 +232,9 @@ internal class EditingService(
         val definition = definition(key, editor)
         val review = store.review(key, reviewId) ?: missing()
         val fullRead = editor.read.containsAll(definition.graphs.keys)
-        if (editor.workspaceReview != null) {
-            val ownDraft = editor.id == review.authorId && "edit" in editor.privileges
-            val reviewer = fullRead && "publish" in editor.privileges
-            if (!ownDraft && !reviewer) missing()
-        }
+        if (!canSeeReview(editor, review.authorId, fullRead)) missing()
         if (fullRead) return if ("edit" in editor.privileges && editor.write.containsAll(definition.graphs.keys)) review
             else review.copy(resolution = null)
-        if (review.authorId != editor.id) missing()
         // Findings may describe graph content that is out of this editor's scope.
         val visible = definition.graphs.filterKeys { it in editor.read }
         return review.copy(candidate = review.candidate?.let { scopedModelTriG(it, definition, visible.values) },
@@ -234,19 +246,28 @@ internal class EditingService(
     }
 
     fun publishVersion(key: ModelKey, editor: Editor, reviewId: String, expected: String, sha: String,
-                       operationId: UUID? = null): PublishedModelPublication {
-        editor.requirePrivilege("publish")
+                       operationId: UUID? = null, direct: Boolean = false): PublishedModelPublication {
+        if (direct) {
+            editor.requirePrivilege("edit")
+            if (editor.workspaceReview?.optional != true)
+                throw EditingFailure(403, "review_policy", "Direct saves require optional workspace review.")
+        } else editor.requirePrivilege("publish")
         val definition = definition(key, editor)
         if (editor.workspaceReview == null) checkWrite(editor, definition, definition.graphs.values)
         else if (!editor.read.containsAll(definition.graphs.keys))
             throw EditingFailure(403, "forbidden_graph", "Publication requires access to the full reviewed candidate.")
         val review = store.review(key, reviewId) ?: missing()
+        if (direct) {
+            if (editor.id != review.authorId) missing()
+            if (review.origin != "workspace" || review.sourceVersion != null || review.gitCommit != null || review.sourceRefresh != null)
+                throw EditingFailure(403, "review_policy", "Only the author's own workspace change set can be saved directly.")
+        }
         if (review.sourceRefresh == null) {
             requireEditableTarget(editor, review.branchId)
         } else if (editor.workspaceReview?.sourceBranchId != review.branchId || branch(key, editor, review.branchId).name == "main") {
             throw EditingFailure(403, "forbidden", "This review requires a current source-branch binding.")
         }
-        if (editor.id == review.authorId && editor.workspaceReview?.selfPublish != true)
+        if (!direct && editor.id == review.authorId && editor.workspaceReview?.selfPublish != true)
             throw EditingFailure(403, "review_policy", "A separate reviewer must publish this candidate.")
         if (review.state == "conflicted")
             throw EditingFailure(409, "merge_conflict", "Resolve the merge conflict before publication.")
@@ -305,14 +326,14 @@ internal class EditingService(
     private fun saveCandidate(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, base: String,
                               source: String?, candidate: String, origin: String, commit: String? = null,
                               targetTriG: String, resolution: ReviewResolution? = null, resolvedFrom: String? = null,
-                              sourceRefresh: SourceRefresh? = null): Review {
+                              sourceRefresh: SourceRefresh? = null, message: String? = null): Review {
         verifyModel(candidate, definition)
         val validation = rdf.validate(candidate, definition, targetTriG)
         val portable = if (commit == null) validation.canonical ?: candidate else candidate
         return Review(newId("review"), branch.id, base, branch.headVersion, source,
             if (validation.blocked) "blocked" else "ready", editor.id, origin,
             if (validation.blocked) null else portable, commit, findings = validation.findings,
-            resolution = resolution, resolvedFrom = resolvedFrom, sourceRefresh = sourceRefresh).also { store.saveReview(key, it) }
+            resolution = resolution, resolvedFrom = resolvedFrom, sourceRefresh = sourceRefresh, message = message).also { store.saveReview(key, it) }
     }
 
     private fun requireEditableTarget(editor: Editor, branchId: String) {

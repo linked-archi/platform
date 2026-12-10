@@ -26,6 +26,7 @@ export function hostedWorkspaceBrowser(config) {
   const require = createRequire(join(config.workspaceRoot, 'package.json'));
   const { chromium, request } = require('playwright');
   const hostPath = '/workspace/';
+  const legacyReviewForm = config.package.sha256 === '88db77791df3de7523fb1695b85c1f1a4eaf635f1645889e8abecd67ccf66ada';
   const buildPath = `${hostPath}build/${config.package.sha256}/`;
   const entryPath = `${buildPath}la-workspace.js`;
   const stagedFile = 'la-gram-session/index.html';
@@ -145,9 +146,25 @@ export function hostedWorkspaceBrowser(config) {
     return response.json();
   }
 
+  async function inspectReview(actor, review) {
+    const path = `${actor.modelPath}/reviews/${review.id}`;
+    if (legacyReviewForm) {
+      // The released 0.1.0 archive predates the branch review collection.
+      await actor.workspace.getByRole('textbox', { name: 'Review ID', exact: true }).fill(review.id);
+      return clickApi(actor, button(actor, 'Load review'), path, 'GET', 200);
+    }
+    const selector = actor.workspace.getByRole('combobox', { name: 'Review to inspect', exact: true });
+    const [response] = await Promise.all([
+      actor.page.waitForResponse(item => item.url() === config.baseUrl + path && item.request().method() === 'GET'),
+      selector.selectOption(review.id),
+    ]);
+    assert.equal(response.status(), 200);
+    return response.json();
+  }
+
   const systemChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const executablePath = process.env.BROWSER_EXECUTABLE ?? (existsSync(systemChrome) ? systemChrome : undefined);
   const launch = () => chromium.launch({ headless: true, executablePath });
 
-  return { hostPath, stagedFile, stagedPath, launch, get, json, clickApi, openWorkspace, checkBundledMetamodel, checkPackagedRuntime };
+  return { legacyReviewForm, hostPath, stagedFile, stagedPath, launch, get, json, clickApi, inspectReview, openWorkspace, checkBundledMetamodel, checkPackagedRuntime };
 }

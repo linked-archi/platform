@@ -23,8 +23,8 @@ build and tests for its packages.
 All 12 versions in the table resolve on public npm. The workspace installs each one it uses from npm by exact
 version: the kernel; la-gram's canvas and session, released with la-gram since 0.6.0
 ([PD-19](decisions.md#pd-19)); the view contracts, capability map and report view; and rdf2docs'
-diagram viewport. The workspace package itself is not published. The Portal, static explorer and
-view adapters use the scope through local workspace links. The workspace lockfile integrities
+diagram viewport. The Portal, static explorer and view adapters use the scope through local
+workspace links. The workspace lockfile integrities
 for all seven packages agree with the registry. Canvas and session both declare kernel `0.1.8` as
 an exact peer. [Release and consumer evidence](https://github.com/linked-archi/workspace/blob/main/.agents/tasks/phase-c-release/tasks.md#published-2026-12-06)
 
@@ -68,6 +68,30 @@ npm pack @linked.archi/kernel@0.1.5 --ignore-scripts --pack-destination registry
   --registry=https://registry.npmjs.org/
 cmp linked.archi-kernel-0.1.5.tgz registry/linked.archi-kernel-0.1.5.tgz
 ```
+
+## Workspace first release
+
+Workspace release tags trigger GitHub Actions to build, test and pack the app. A reviewer approves
+the `npm` environment so the workflow can stage the verified artifact through trusted publishing.
+A maintainer approves publication on npm with 2FA.
+[Workspace release guide](https://github.com/linked-archi/workspace/blob/main/RELEASING.md)
+
+`@linked.archi/workspace@0.1.0` was published on 9 December 2026 from tag `v0.1.0`, commit
+`ec42965`. The registry tarball matches the GitHub Actions artifact and has SHA-256
+`88db77791df3de7523fb1695b85c1f1a4eaf635f1645889e8abecd67ccf66ada`.
+[Workspace on npm](https://www.npmjs.com/package/@linked.archi/workspace/v/0.1.0)
+[Release run](https://github.com/linked-archi/workspace/actions/runs/48227770180)
+
+After publication, download the exact version and compare it with the reviewed archive.
+
+```sh
+npm pack "@linked.archi/workspace@$workspace_version" --ignore-scripts \
+  --pack-destination "$registry_directory" --registry=https://registry.npmjs.org/
+cmp "$reviewed_archive" "$registry_directory/linked.archi-workspace-$workspace_version.tgz"
+```
+
+Repeat pinned delivery with the registry archive and use those same bytes for the
+[forge qualification](branch-interoperability.md#run-the-two-tool-scenario-against-forge-test-repositories).
 
 ## CLI and container release
 

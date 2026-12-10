@@ -1,5 +1,6 @@
 package org.linkedarchi.platform.hosted
 
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -15,13 +16,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.linkedarchi.platform.editing.CanonicalModelCodec
 import org.linkedarchi.platform.editing.PublishedModelStore
-import org.linkedarchi.platform.hosted.HostedTestRuntime.browser
 import org.linkedarchi.platform.hosted.HostedTestRuntime.db
 import org.linkedarchi.platform.hosted.HostedTestRuntime.mutate
 import org.linkedarchi.platform.hosted.HostedTestRuntime.origin
 import org.linkedarchi.platform.hosted.HostedTestRuntime.postgres
 import org.linkedarchi.platform.hosted.HostedTestRuntime.start
-import org.springframework.context.ConfigurableApplicationContext
+import org.testcontainers.postgresql.PostgreSQLContainer
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 
@@ -37,6 +37,8 @@ class HostedWorkspaceOidcIntegrationTest {
         val delivery = System.getenv("LINKED_ARCHI_TEST_WORKSPACE_DELIVERY")?.let {
             json.readTree(Files.readAllBytes(Path.of(it)))
         }
+        val hostedJar = System.getenv("LINKED_ARCHI_TEST_HOSTED_JAR")?.let { Path.of(it).toRealPath() }
+        require(hostedJar == null || delivery != null) { "The packaged test requires a pinned Workspace archive." }
         val endpoint = HostedRdf4jTestEndpoint(requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_SERVER"),
             requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_REPOSITORY"))
         val gitRoot = temporary.resolve("git")
@@ -46,19 +48,21 @@ class HostedWorkspaceOidcIntegrationTest {
             "git" to PublishedModelStore.git(gitRoot).use { seed(it, codec, "shop-git", seed) },
             "rdf4j" to PublishedModelStore.rdf4j(endpoint.server, endpoint.repository).use { seed(it, codec, "shop-rdf4j", seed) },
         )
-        val hostProperties = if (delivery == null) qualificationHost(workspace) else pinnedHost(workspace, delivery, models)
+        val kernelAssets = (if (hostedJar == null) workspace else codecEntry.parent.parent)
+            .resolve("node_modules/@linked.archi/kernel/assets")
+        val hostProperties = if (delivery == null) qualificationHost(workspace) else pinnedHost(kernelAssets, delivery, models)
         val properties = arrayOf("--linked-archi.models.git-root=$gitRoot", "--linked-archi.models.codec=$codecEntry",
             "--linked-archi.models.rdf4j.server=${endpoint.server}", "--linked-archi.models.rdf4j.repository=${endpoint.repository}")
         postgres().use { postgres ->
             postgres.start()
             SyntheticOidcIssuer().use { issuer ->
-                val evidence = start(postgres, issuer, *properties, *hostProperties).use { app ->
+                val evidence = withHost(hostedJar, postgres, issuer, *properties, *hostProperties) { baseUrl ->
                     db(postgres).use { seedRegistry(it, issuer.issuerUri, models) }
-                    runWorkspace(workspace, app, issuer.enableBrowserControl(), models, delivery)
+                    runWorkspace(workspace, baseUrl, issuer.enableBrowserControl(), models, delivery)
                 }
                 assertEquals(models.keys, evidence.propertyNames().toSet())
-                start(postgres, issuer, *properties).use { app ->
-                    browser(app).use { viewer ->
+                withHost(hostedJar, postgres, issuer, *properties) { baseUrl ->
+                    HostedTestBrowser(baseUrl).use { viewer ->
                         viewer.login(issuer, "viewer")
                         for ((backend, model) in models) {
                             val published = evidence.required(backend)
@@ -84,6 +88,11 @@ class HostedWorkspaceOidcIntegrationTest {
         }
     }
 
+    private fun <T> withHost(jar: Path?, postgres: PostgreSQLContainer, issuer: SyntheticOidcIssuer,
+                             vararg properties: String, run: (URI) -> T): T =
+        if (jar == null) start(postgres, issuer, *properties).use { run(origin(it)) }
+        else PackagedHostedTestServer.start(jar, postgres, issuer, temporary, *properties).use { run(it.origin) }
+
     private fun qualificationHost(workspace: Path): Array<String> {
         val staticRoot = temporary.resolve("static")
         val landingPage = staticRoot.resolve("host-test/platform.html")
@@ -93,10 +102,10 @@ class HostedWorkspaceOidcIntegrationTest {
             "--spring.web.resources.static-locations=${staticRoot.toUri()}")
     }
 
-    private fun pinnedHost(workspace: Path, delivery: JsonNode, models: Map<String, Seed>): Array<String> {
+    private fun pinnedHost(kernelAssets: Path, delivery: JsonNode, models: Map<String, Seed>): Array<String> {
         val model = models.getValue("git")
         assertTrue(models.values.all { it.assetSha256 == model.assetSha256 })
-        val assets = workspace.resolve("node_modules/@linked.archi/kernel/assets").toRealPath()
+        val assets = kernelAssets.toRealPath()
         return arrayOf(
             "--linked-archi.web.after-sign-in=/workspace/",
             "--linked-archi.workspace-delivery.archive=${delivery.text("archive")}",
@@ -121,6 +130,7 @@ class HostedWorkspaceOidcIntegrationTest {
         mutate(connection, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Workspace OIDC qualification")
         mutate(connection, "INSERT INTO workspaces (tenant_id, id, name) VALUES (?, ?, ?)", TENANT, WORKSPACE, "Architecture")
         val grants = listOf(
+            ModelGrant("admin", "administrator", ALL_GRAPHS, ALL_GRAPHS),
             ModelGrant("viewer", "viewer", ALL_GRAPHS, "{}"),
             ModelGrant("editor", "editor", ALL_GRAPHS, ALL_GRAPHS),
             ModelGrant("curator", "curator", ALL_GRAPHS, ALL_GRAPHS),
@@ -149,7 +159,7 @@ class HostedWorkspaceOidcIntegrationTest {
         connection.commit()
     }
 
-    private fun runWorkspace(workspace: Path, app: ConfigurableApplicationContext, control: SyntheticOidcIssuer.BrowserControl,
+    private fun runWorkspace(workspace: Path, baseUrl: URI, control: SyntheticOidcIssuer.BrowserControl,
                              models: Map<String, Seed>, delivery: JsonNode?): JsonNode {
         val fixture = if (delivery == null) workspace.resolve("scripts/verify-hosted-oidc.mjs")
             else platformFile("scripts/verify-hosted-workspace-delivery.mjs")
@@ -158,7 +168,7 @@ class HostedWorkspaceOidcIntegrationTest {
         val evidence = temporary.resolve("workspace-evidence.json")
         val log = temporary.resolve("workspace-playwright.log")
         val common = mapOf(
-            "baseUrl" to origin(app).toString(),
+            "baseUrl" to baseUrl.toString(),
             "tenantId" to TENANT,
             "issuerControlUrl" to control.url,
             "issuerControlSecret" to control.secret,

@@ -47,9 +47,9 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
             setOf("baseVersion", "removed", "added"), setOf("message", "origin")) { editor, body, _ ->
             val removed = body.path("removed").part()
             val added = body.path("added").part()
-            if (body.has("message")) body.text("message")
+            val message = if (body.has("message")) body.text("message") else null
             val origin = if (body.has("origin")) body.text("origin") else "workspace"
-            MutationResponse(editor.submit(branchId, body.text("baseVersion"), removed.first, removed.second, added.first, added.second, origin))
+            MutationResponse(editor.submit(branchId, body.text("baseVersion"), removed.first, removed.second, added.first, added.second, origin, message))
         }
 
     @PostMapping("/branches/{branchId}/source-refresh", consumes = ["application/json"])
@@ -85,6 +85,11 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
             MutationResponse(editor.deliverGit(branchId, body.text("expectedHeadVersion")))
         }
 
+    @GetMapping("/branches/{branchId}/reviews")
+    fun listReviews(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+                    @AuthenticationPrincipal user: OidcUser) =
+        mapOf("reviews" to writes.read(tenantId, modelId, user.hostedPrincipal()).listReviews(branchId))
+
     @GetMapping("/reviews/{reviewId}")
     fun review(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
                @AuthenticationPrincipal user: OidcUser) = writes.read(tenantId, modelId, user.hostedPrincipal()).getReview(reviewId)
@@ -108,8 +113,10 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun publish(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
                 @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.PUBLISH, ModelWriteTarget(reviewId = pathId(reviewId)), request,
-            setOf("expectedHeadVersion", "candidateSha256")) { editor, body, operation ->
-            val publication = editor.publish(reviewId, body.text("expectedHeadVersion"), body.digest("candidateSha256"), operation)
+            setOf("expectedHeadVersion", "candidateSha256"), setOf("mode")) { editor, body, operation ->
+            val direct = body.has("mode")
+            if (direct && body.text("mode") != "direct") invalid()
+            val publication = editor.publish(reviewId, body.text("expectedHeadVersion"), body.digest("candidateSha256"), operation, direct)
             MutationResponse(publication.manifest, publication.branchId, repeated = !publication.created)
         }
 
@@ -123,22 +130,35 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
         if (!mutationSlots.tryAcquire()) throw EditingFailure(503, "unavailable", "Model editing is busy. Retry shortly.")
         try {
             val operation = UUID.randomUUID()
-            audit.append(operation, tenant, binding, principal, action, "started", target)
+            // Decode before locking, retaining failures so every recognized attempt still has an audit outcome.
+            val input = try { Result.success(readBody(request, required, optional)) }
+                catch (failure: Exception) { Result.failure(failure) }
+            val policy = binding.reviewPolicy.takeIf { action == ModelWriteAction.PUBLISH }
+            val audited = if (policy == null) target else {
+                val body = input.getOrNull()
+                val mode = when {
+                    body == null -> "invalid"
+                    !body.has("mode") -> "review"
+                    body.path("mode").asString("") == "direct" -> "direct"
+                    else -> "invalid"
+                }
+                target.copy(details = mapOf("reviewPolicy" to policy, "mode" to mode))
+            }
+            audit.append(operation, tenant, binding, principal, action, "started", audited)
             val response = try {
-                // Decode the bounded request before acquiring a database lock on this binding.
-                val body = readBody(request, required, optional)
-                writes.perform(tenant, model, principal, binding.workspaceId) { editor ->
+                val body = input.getOrThrow()
+                writes.perform(tenant, model, principal, binding.workspaceId, policy) { editor ->
                     val result = apply(editor, body, operation)
                     // Recovery uses the same model lock as the live publication and its audit outcome.
-                    if (action == ModelWriteAction.PUBLISH) recordOutcome(operation, tenant, binding, principal, action, target, result)
+                    if (action == ModelWriteAction.PUBLISH) recordOutcome(operation, tenant, binding, principal, action, audited, result)
                     result
                 }
             } catch (failure: Exception) {
                 val rejected = failure is EditingFailure && failure.status in 400..499
-                audit.append(operation, tenant, binding, principal, action, if (rejected) "rejected" else "failed", target)
+                audit.append(operation, tenant, binding, principal, action, if (rejected) "rejected" else "failed", audited)
                 throw failure
             }
-            if (action != ModelWriteAction.PUBLISH) recordOutcome(operation, tenant, binding, principal, action, target, response)
+            if (action != ModelWriteAction.PUBLISH) recordOutcome(operation, tenant, binding, principal, action, audited, response)
             return ResponseEntity.status(201).body(response.body)
         } finally {
             mutationSlots.release()

@@ -11,17 +11,28 @@ const localRef = `refs/heads/${alias}`;
 const branchName = '[A-Za-z0-9][A-Za-z0-9._-]{0,80}';
 const publishedRef = new RegExp(`^refs/heads/published/${branchName}$`);
 const workingRef = new RegExp(`^refs/heads/work/${branchName}$`);
+const sshName = '[A-Za-z0-9][A-Za-z0-9_.-]*';
+const sshHost = '(?:[A-Za-z0-9.-]+|\\[[A-Fa-f0-9:.]+\\])';
+const forgeRepository = new RegExp(`^ssh://${sshName}@${sshHost}(?::[0-9]{1,5})?(?:/${sshName})+$`);
 const shellWord = value => `'${value.replaceAll("'", "'\\''")}'`;
 
-function assertProvider(model, role) {
+function providerRepository(model, role, externalForge) {
   assert(['git', 'rdf4j'].includes(model.backend));
-  const uri = new URL(role === 'work' ? model.workUrl : model.publicationUrl);
+  const url = role === 'work' ? model.workUrl : model.publicationUrl;
+  if (externalForge) {
+    assert(typeof url === 'string' && url.trim() === url && forgeRepository.test(url),
+      'A forge repository must be a fixed ssh://user@host/repository URL');
+    const uri = new URL(url);
+    assert(uri.hostname && uri.port !== '0', 'Invalid forge SSH hostname or port');
+    return { url };
+  }
+  const uri = new URL(url);
   assert.equal(uri.protocol, 'ssh:');
   assert.equal(uri.hostname, '127.0.0.1');
   assert.equal(uri.username, 'git');
   assert(uri.port && !uri.password && !uri.search && !uri.hash);
   assert.equal(uri.pathname, `/${role}-${model.backend}.git`);
-  return uri;
+  return { url: uri.href, port: uri.port };
 }
 
 async function sshCredentials({ editorKey, knownHosts }) {
@@ -37,9 +48,10 @@ async function sshCredentials({ editorKey, knownHosts }) {
 }
 
 export async function createHostedModeller(config, model) {
-  const workingUrl = assertProvider(model, 'work');
-  const publicationUrl = assertProvider(model, 'published');
-  assert.equal(workingUrl.port, publicationUrl.port);
+  const externalForge = config.git.externalForge === true;
+  const work = providerRepository(model, 'work', externalForge);
+  const publication = providerRepository(model, 'published', externalForge);
+  if (!externalForge) assert.equal(work.port, publication.port);
   const git = gitRunner(await sshCredentials(config.git));
   const gitText = async (repo, ...args) => (await git(repo, args)).toString().trim();
   const modelFile = config.modelFile ?? 'model.trig';
@@ -54,7 +66,7 @@ export async function createHostedModeller(config, model) {
 
   async function fetchTip(repo, url, remoteRef) {
     await gitText(repo, '-c', 'fetch.fsckObjects=true', 'fetch', '--no-tags', '--no-recurse-submodules',
-      '--no-write-fetch-head', '--', url.href, `+${remoteRef}:${localRef}`);
+      '--no-write-fetch-head', '--', url, `+${remoteRef}:${localRef}`);
     const tip = await gitText(repo, 'rev-parse', '--verify', localRef);
     assert.match(tip, gitOid);
     return tip;
@@ -65,13 +77,13 @@ export async function createHostedModeller(config, model) {
     assert.match(delivery.gitRef, publishedRef);
     assert.match(delivery.workingRef, workingRef);
     assert.equal(delivery.gitRef.replace('/published/', '/work/'), delivery.workingRef);
-    assert.equal(delivery.gitRepository, publicationUrl.href);
+    assert.equal(delivery.gitRepository, publication.url);
   }
 
   async function pushWork(commit, expected, ref) {
     await gitText(workRepo, 'push', '--no-follow-tags', `--force-with-lease=${ref}:${expected}`,
-      '--', workingUrl.href, `${commit}:${ref}`);
-    assert.equal(await fetchTip(workRepo, workingUrl, ref), commit);
+      '--', work.url, `${commit}:${ref}`);
+    assert.equal(await fetchTip(workRepo, work.url, ref), commit);
   }
 
   const sources = {};
@@ -99,11 +111,11 @@ export async function createHostedModeller(config, model) {
       checkDelivery(delivery);
       assert(!sources.working, 'The fixture working ref is already bound');
       const { gitRef, workingRef, gitCommit } = delivery;
-      assert.equal(await fetchTip(workRepo, publicationUrl, gitRef), gitCommit);
+      assert.equal(await fetchTip(workRepo, publication.url, gitRef), gitCommit);
       await pushWork(gitCommit, '', workingRef);
       sources.working = {
         repo: workRepo, branch: alias, writable: true,
-        refresh: () => fetchTip(workRepo, workingUrl, workingRef),
+        refresh: () => fetchTip(workRepo, work.url, workingRef),
         publish: (commit, expected) => pushWork(commit, expected, workingRef),
       };
     },
@@ -112,10 +124,10 @@ export async function createHostedModeller(config, model) {
       checkDelivery(delivery);
       assert(!sources.published, 'The fixture publication ref is already bound');
       const { gitRef, gitCommit } = delivery;
-      assert.equal(await fetchTip(publicationRepo, publicationUrl, gitRef), gitCommit);
+      assert.equal(await fetchTip(publicationRepo, publication.url, gitRef), gitCommit);
       sources.published = {
         repo: publicationRepo, branch: alias, writable: false,
-        refresh: () => fetchTip(publicationRepo, publicationUrl, gitRef),
+        refresh: () => fetchTip(publicationRepo, publication.url, gitRef),
       };
       return open(browser, 'published');
     },
@@ -131,7 +143,7 @@ export async function createHostedModeller(config, model) {
     async readPublication(delivery) {
       checkDelivery(delivery);
       const { gitRef, gitCommit } = delivery;
-      assert.equal(await fetchTip(publicationRepo, publicationUrl, gitRef), gitCommit);
+      assert.equal(await fetchTip(publicationRepo, publication.url, gitRef), gitCommit);
       const parents = await parentCommits(publicationRepo, gitCommit);
       const manifest = async commit => JSON.parse(await git(publicationRepo,
         ['cat-file', 'blob', `${commit}:linked-archi-version.json`]));

@@ -61,7 +61,10 @@ class HostedPublicationRecoveryIntegrationTest {
                     }
                     models.associateWith { interruptAndAdvance(app, postgres, issuer, it) }
                 }
-                db(postgres).use { resumeAudit(it) }
+                db(postgres).use {
+                    resumeAudit(it)
+                    mutate(it, "UPDATE workspaces SET review_policy = 'optional' WHERE tenant_id = ? AND id = ?", TENANT, WORKSPACE)
+                }
                 start(postgres, issuer, *properties).use { app ->
                     for ((model, proof) in proofs) db(postgres).use { db ->
                         assertEquals(proof.afterRecovery, awaitRecovery(db, model, proof.review))
@@ -125,8 +128,8 @@ class HostedPublicationRecoveryIntegrationTest {
                 val before = db(postgres).use { audit(it, model, reviewId) }
                 assertEquals(4, before.size, before.toString())
                 val started = Audit(unproven, issuer.issuerUri, "curator", WORKSPACE, reviewId, "started")
-                val interrupted = started.copy(operation = before[1].operation)
-                val retry = started.copy(operation = before[2].operation, subject = "admin")
+                val interrupted = started.copy(operation = before[1].operation, policy = "four-eyes", mode = "review")
+                val retry = interrupted.copy(operation = before[2].operation, subject = "admin")
                 assertNotEquals(unproven, interrupted.operation)
                 assertEquals(listOf(started, interrupted, retry,
                     retry.copy(outcome = "repeated", branch = model.main, version = committed)), before)
@@ -192,7 +195,8 @@ class HostedPublicationRecoveryIntegrationTest {
 
     private fun audit(db: Connection, model: Model, review: String): List<Audit> =
         db.prepareStatement("""
-            SELECT operation_id, actor_issuer, actor_subject, workspace_id, review_id, outcome, branch_id, version_id
+            SELECT operation_id, actor_issuer, actor_subject, workspace_id, review_id, outcome, branch_id, version_id,
+                   details->>'reviewPolicy' AS policy, details->>'mode' AS mode
             FROM audit_events WHERE tenant_id = ? AND model_id = ? AND review_id = ?
                 AND action = 'model.review.publish' ORDER BY id
         """.trimIndent()).use { statement ->
@@ -202,7 +206,8 @@ class HostedPublicationRecoveryIntegrationTest {
             statement.executeQuery().use { rows -> buildList {
                 while (rows.next()) add(Audit(rows.getObject("operation_id", UUID::class.java), rows.getString("actor_issuer"),
                     rows.getString("actor_subject"), rows.getString("workspace_id"), rows.getString("review_id"),
-                    rows.getString("outcome"), rows.getString("branch_id"), rows.getString("version_id")))
+                    rows.getString("outcome"), rows.getString("branch_id"), rows.getString("version_id"),
+                    rows.getString("policy"), rows.getString("mode")))
             } }
         }
 
@@ -216,7 +221,8 @@ class HostedPublicationRecoveryIntegrationTest {
     }
 
     private data class Audit(val operation: UUID, val issuer: String, val subject: String, val workspace: String,
-                             val review: String, val outcome: String, val branch: String? = null, val version: String? = null)
+                             val review: String, val outcome: String, val branch: String? = null, val version: String? = null,
+                             val policy: String? = null, val mode: String? = null)
     private data class Proof(val review: String, val afterRecovery: List<Audit>, val manifest: JsonNode,
                              val rdf: ByteArray, val laterHead: String)
 

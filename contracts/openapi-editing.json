@@ -25,6 +25,41 @@
     }
   ],
   "paths": {
+    "/workspaces/{workspaceId}": {
+      "parameters": [{"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "operationId": "getHostedWorkspace",
+        "summary": "Read membership and workspace settings",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"description": "Workspace settings and the signed-in member's role.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspaceMembership"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"description": "Workspace is not visible."}
+        }
+      },
+      "patch": {
+        "operationId": "updateHostedWorkspace",
+        "summary": "Change workspace settings as an administrator",
+        "description": "To change the review policy, supply the observed policy in expectedReviewPolicy. The policy applies to all models bound to this workspace. The current policy is locked through publication. A stale settings update changes nothing.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "properties": {
+            "name": {"type": "string", "minLength": 1, "maxLength": 120},
+            "reviewPolicy": {"$ref": "#/components/schemas/ReviewPolicy"},
+            "expectedReviewPolicy": {"$ref": "#/components/schemas/ReviewPolicy"}
+          }, "anyOf": [{"required": ["name"]}, {"required": ["reviewPolicy"]}],
+          "dependentRequired": {"reviewPolicy": ["expectedReviewPolicy"], "expectedReviewPolicy": ["reviewPolicy"]}
+        }}}},
+        "responses": {
+          "200": {"description": "Current workspace settings.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspaceMembership"}}}},
+          "400": {"description": "Invalid settings request."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires workspace administration permission and a valid CSRF token."},
+          "404": {"description": "Workspace is not visible."},
+          "409": {"description": "The stored review policy differs from expectedReviewPolicy."}
+        }
+      }
+    },
     "/models/{modelId}/editing-access": {
       "parameters": [{"$ref": "#/components/parameters/modelId"}],
       "get": {
@@ -42,7 +77,11 @@
                   "required": ["propose", "publish"],
                   "properties": {
                     "propose": {"type": "boolean"},
-                    "publish": {"type": "boolean"}
+                    "publish": {"type": "boolean"},
+                    "workspaceId": {"type": "string"},
+                    "reviewPolicy": {"$ref": "#/components/schemas/ReviewPolicy"},
+                    "manageReviewPolicy": {"type": "boolean"},
+                    "directSave": {"type": "boolean", "description": "The member can publish their own Workspace change sets with mode=direct under optional review, subject to the live policy and graph grants."}
                   },
                   "additionalProperties": false
                 }
@@ -478,6 +517,28 @@
           "422": {
             "$ref": "#/components/responses/Unprocessable"
           }
+        }
+      }
+    },
+    "/models/{modelId}/branches/{branchId}/reviews": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/branchId"}
+      ],
+      "get": {
+        "operationId": "listReviews",
+        "summary": "List selectable reviews for one model branch",
+        "description": "Returns only reviews the caller may inspect. Current proposals precede published and stale history. Within each group, dated submissions are newest first, followed by legacy undated entries. Select a review by its ID to inspect its details and RDF.",
+        "responses": {
+          "200": {
+            "description": "Visible review summaries from this branch.",
+            "content": {"application/json": {"schema": {
+              "type": "object", "required": ["reviews"], "additionalProperties": false,
+              "properties": {"reviews": {"type": "array", "items": {"$ref": "#/components/schemas/ReviewSummary"}}}
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"}
         }
       }
     },
@@ -1129,6 +1190,24 @@
         "required": ["expectedHeadVersion", "expectedSourceHeadVersion", "choices"],
         "additionalProperties": false
       },
+      "ReviewSummary": {
+        "type": "object",
+        "required": ["id", "branchId", "targetVersion", "state", "authorId", "origin"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/components/schemas/Id"},
+          "branchId": {"$ref": "#/components/schemas/Id"},
+          "targetVersion": {"$ref": "#/components/schemas/Id"},
+          "authorId": {"$ref": "#/components/schemas/Id"},
+          "origin": {"enum": ["workspace", "la-gram", "import", "agent", "merge"]},
+          "createdAt": {"type": "string", "format": "date-time", "description": "Server submission time when recorded."},
+          "message": {"type": "string", "description": "Optional message supplied by the proposer."},
+          "state": {
+            "enum": ["ready", "blocked", "conflicted", "published", "stale"],
+            "description": "Published means the review has a persisted version. Stale means the uncommitted review targets an earlier branch head."
+          }
+        }
+      },
       "Review": {
         "type": "object",
         "properties": {
@@ -1145,6 +1224,8 @@
             "$ref": "#/components/schemas/Id",
             "description": "Server-assigned identity of the authenticated proposer."
           },
+          "createdAt": {"type": "string", "format": "date-time"},
+          "message": {"type": "string"},
           "origin": {
             "enum": [
               "workspace",
@@ -1225,11 +1306,27 @@
           ]
         }
       },
+      "ReviewPolicy": {
+        "type": "string", "enum": ["four-eyes", "self-publish", "optional"],
+        "description": "Four eyes requires another curator or administrator. Self-publish also allows those roles to review their own changes. Optional additionally offers a direct save of an editor's own validated Workspace delta, while normal review requires a separate publisher."
+      },
+      "WorkspaceMembership": {
+        "type": "object", "required": ["id", "name", "role", "reviewPolicy"],
+        "properties": {
+          "id": {"type": "string"}, "name": {"type": "string"},
+          "role": {"type": "string", "enum": ["viewer", "analyst", "editor", "curator", "administrator"]},
+          "reviewPolicy": {"$ref": "#/components/schemas/ReviewPolicy"}
+        }
+      },
       "Publish": {
         "type": "object",
         "properties": {
           "expectedHeadVersion": {
             "$ref": "#/components/schemas/Id"
+          },
+          "mode": {
+            "type": "string", "const": "direct",
+            "description": "Hosted OIDC only. Omit for ordinary curator review. A direct save requires optional policy and full read access. Only the authenticated author's own Workspace delta is eligible. Validation, write scope, head, checksum and audit apply in both modes."
           },
           "candidateSha256": {
             "$ref": "#/components/schemas/Sha256"
@@ -1299,6 +1396,7 @@
               "forbidden",
               "forbidden_graph",
               "review_policy",
+              "policy_changed",
               "not_found",
               "branch_exists",
               "head_changed",

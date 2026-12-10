@@ -23,6 +23,19 @@ receives a scoped manifest and digest for its filtered RDF, with `complete: fals
 touches any forbidden graph fails in full. Model provenance travels in RDF. Review attribution
 and publication audit come from authenticated platform activity.
 
+## Select a review
+
+`GET /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/reviews` returns the branch’s
+selectable proposals and history. Each entry gives the proposal ID, origin, author, pinned target version,
+and current state. New proposals include their submission time and any message supplied with the change set.
+Older reviews remain selectable. A published entry identifies a version recorded in branch history.
+An unpublished entry becomes stale when the target head advances.
+
+Use the selected ID with `GET …/reviews/{reviewId}` and `GET …/reviews/{reviewId}/rdf` to inspect its
+immutable details and candidate. The collection uses the same visibility rules as inspection. In a hosted
+workspace a proposer can see their own submissions, and a curator with full-model read access can inspect
+all proposals for the selected branch. The list excludes RDF, findings and conflict details.
+
 ## Run the two editing backends
 
 The platform's loopback editing service runs the editing API against a Git or RDF4J store. For Git,
@@ -156,6 +169,67 @@ on both backends. It checks the reviewed TriG against the Workspace refresh and 
 compares the RDF loaded in la-gram after pulling. It also checks the graph and asset pins, ordered
 parents, and the persisted review and audit records after restart. Run the live forge qualification
 with its configured identities and the published package to establish deployment readiness.
+
+### Run the two-tool scenario against forge test repositories
+
+Provision separate private test repositories for working and published refs on each backend. Both
+SSH identities need to read both repositories. Grant the editor write access to working refs and the
+service identity write access to publication refs. Protect `published/*` from deletion and
+non-fast-forward updates. Confirm the forge host keys through the operator's trusted source.
+
+The scenario creates and advances the fixture refs. It also attempts ordinary fast-forward writes
+with the wrong identities. Use repositories reserved for this run because an incorrectly configured
+forge can accept a probe commit. The runner checks that `work/*` and `published/*` are unused first.
+
+Keep the configuration file and key files outside version control. Relative key paths are resolved
+from the configuration file's directory.
+
+```json
+{
+  "knownHosts": "forge-known-hosts",
+  "editorKey": "editor-ed25519",
+  "publisherKey": "service-ed25519",
+  "repositories": {
+    "git": {
+      "work": "ssh://git@git.example.org/qualification/shop-git-work.git",
+      "published": "ssh://git@git.example.org/qualification/shop-git-published.git"
+    },
+    "rdf4j": {
+      "work": "ssh://git@git.example.org/qualification/shop-rdf4j-work.git",
+      "published": "ssh://git@git.example.org/qualification/shop-rdf4j-published.git"
+    }
+  }
+}
+```
+
+Use the [registry archive verified against the release checksum](npm-releases.md#workspace-first-release)
+and the same editor builds as the local run.
+
+```sh
+make qualify-forge-two-tool \
+  FORGE_CONFIG=/path/to/forge-fixtures.json \
+  WORKSPACE_CHECKOUT=/path/to/linked-archi-workspace \
+  WORKSPACE_PACKAGE=/path/to/linked.archi-workspace-<version>.tgz \
+  WORKSPACE_SHA256=<workspace-archive-sha256> \
+  LA_GRAM_DIST=/path/to/la-gram-0.6.0-web \
+  LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
+```
+
+This command exercises real SSH transport and the forge's write permissions. Chromium still uses
+the signed test issuer and la-gram's GitHub-format browser calls still use the test adapter. For
+staging deployment evidence, repeat the scenario with the deployed sign-in and la-gram's native
+forge connection. See [Connect a hosted Git repository](hosted-foundation.md#connect-a-hosted-git-repository)
+for the branch and API sequence. After delivering `diagram-work`, seed the working ref from that
+delivery in a scratch Git checkout using the editor identity.
+
+```sh
+git fetch "$publication_url" refs/heads/published/diagram-work
+git push "$work_url" FETCH_HEAD:refs/heads/work/diagram-work
+```
+
+In la-gram, open `model.trig` from `work/diagram-work` with the editor's forge credentials and save
+the diagram change there. After the Workspace review and merge, pull `published/main` in la-gram and
+refresh Workspace. Check the same merged diagram and RDF in both tools.
 
 ## Run the Shop scenario
 

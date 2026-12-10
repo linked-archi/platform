@@ -386,7 +386,6 @@ qualification used `@linked.archi/workspace@0.0.0` packed from Workspace commit 
 SHA-256 `3302a504550871c8d3653cf0b07c86fd12ac115eef0a49b28b2e8ceabbfe070c`, and the bundled kernel
 pin `5bfcc619375bf871a1c9c29c2a6e0181b34d359b76dc91cc669af3bc1d4a2062`. The existing OIDC browser
 qualification, six hosted tests, 22 contract tests, hosted JAR and strict docs build also pass.
-Repeat the qualification with the published Workspace archive before promoting it to a hosted release.
 [Serve and qualify the pinned Workspace](hosted-foundation.md#serve-a-pinned-workspace-build)
 
 **F04 hosted two-tool candidate, 2026-12-08.** Chromium passed on Git and RDF4J with the pinned
@@ -419,6 +418,53 @@ version and RDF. A started attempt for the same review with no matching operatio
 The source-refresh and hosted two-tool regressions passed on both stores. The 96 app tests, seven
 hosted baseline tests, 22 contract tests, hosted JAR and strict docs build also passed.
 [Run the interruption qualification](hosted-foundation.md#recover-interrupted-review-publications)
+
+**Workspace and forge release preparation, 2026-12-08.** A proposed `@linked.archi/workspace@0.1.0`
+archive was built from integration commit `6fd4d5c` with a version-only manifest and lockfile patch.
+Its SHA-256 is `88c3efd77e96ed2c076f02a2ec11f35ed757353b28257651ba7b26d8616c31d2`. The build,
+131 unit tests, 29 Chromium host checks, 56 interoperability checks and clean consumer install passed.
+Pinned Workspace delivery and the default hosted two-tool run passed on Git and RDF4J. The
+configured-forge HTTP and browser runs passed against disposable OpenSSH. Both unauthorized fast-forward
+probes were denied and preflight refused to reuse occupied fixture refs. Seven hosted baseline tests,
+28 contract-runner tests and the strict docs build passed.
+[Run against forge test repositories](branch-interoperability.md#run-the-two-tool-scenario-against-forge-test-repositories)
+
+**W05/F04 published Workspace qualification, 2026-12-09.** npm's `@linked.archi/workspace@0.1.0`
+archive matches the `v0.1.0` Actions artifact byte for byte. Its SHA-256 is
+`88db77791df3de7523fb1695b85c1f1a4eaf635f1645889e8abecd67ccf66ada`. A clean registry install
+passed npm signature and attestation verification. Platform's pinned delivery and Workspace–la-gram
+browser round trip passed on Git and RDF4J with this archive. The browser run used the signed test
+issuer and disposable OpenSSH. The intended forge's staging run remains the live qualification.
+[Release run](https://github.com/linked-archi/workspace/actions/runs/48227770180)
+
+**Branch review and publication settings.** Editors and curators select submitted reviews on the
+target branch. Workspace administrators choose whether ordinary Workspace edits require a separate
+curator. Optional review retains candidate validation, current graph grants, audit attribution and
+the branch head check. Git proposals and merges keep their review workflow.
+
+The 2026-12-10 staging preview pairs the hosted JAR (SHA-256
+`ee75704c5881e7914c819fcc70da5212dc486e62a40dc529624b8a446f717d35`, working tree based on
+`7732990`) with Workspace `0.1.1-staging.20261210.1` (archive SHA-256
+`e30e367a032db416871794f6f558986ffb149143d38c661c54a46062c556ce86`, based on `ec42965`).
+On both stores, the exact package and JAR passed OIDC browser checks for selecting reviews, comparing
+the original and candidate diagram after publication, switching the workspace policy and direct saving.
+The public staging module matched the tested bytes. Migration V6 succeeded, the existing Shop review
+retained its publication receipt and the workspace retained its independent-curator policy.
+
+Later on 2026-12-10, staging switched its default from `shop-git` to `shop-diagram-test` under the
+same tenant. The owner selected optional review for `diagram-qualification`. The curator is a member
+of that workspace and has all four graph grants. Workspace preview `0.1.1-staging.20261210.2`
+(archive SHA-256 `e8080ca22cf02e781d5e67e917b602c21e6f4920fed2272639c55f680a8691c9`) labels
+direct publication **Submit to branch**. The packaged OIDC browser test passed on Git and RDF4J.
+
+**Packaged Platform preview, 2026-12-09.** The local staging bundle contains the Java 25 server and
+operator import JARs built from `7732990`, the locked model codec, and the published Workspace
+`0.1.0` tarball. Its SHA-256 is `1eb1d36a4093e7340404f4a01158f90480fe673993c5b52a65c9ebd71aeb5e45`.
+The unpacked operator tool imported the same Shop RDF and four graph identities on Git and RDF4J.
+The executable hosted JAR passed pinned Workspace sign-in, review, publication and restart against
+both disposable stores. The regular in-process run also passed. The bundle is ready for an approved
+HTTPS staging origin with the intended issuer and forge fixture repositories.
+[Qualify the packaged server](hosted-foundation.md#qualify-the-packaged-hosted-server)
 
 **Exit:**
 
@@ -683,9 +729,9 @@ Prefixes name where the work happens:
    independent branch review, merge, reload and repeat delivery on the released pins.
 3. **Qualify hosted E2/B.** Local evidence covers F02 canonical import/export, the F03 OIDC editing API
    and publication recovery, and the signed-in Workspace flow with scoped opening and conflict resolution.
-   Repeat pinned host qualification with the published Workspace archive. Qualify the SSH binding on the
-   intended forge with authenticated working refs and service-only publication refs, then repeat the
-   qualified two-tool scenario on that forge.
+   The published Workspace archive passed pinned delivery and the local two-tool round trip on both stores.
+   Qualify the SSH binding on the intended forge with authenticated working refs and service-only publication
+   refs, then repeat the two-tool scenario on that forge with deployed sign-in and la-gram's native connection.
    Use the existing [E2 exit](#e2-server-editing-contract).
 4. **Complete hosted Phase C.** W05/F05 supply hosted diagram saves, shared reports, reviewed import
    publication and versioned Studio asset serving. Exercise an authored extension in both tools and

@@ -85,6 +85,7 @@ build-model-codec:
 	npm --prefix model-codec run build
 
 .PHONY: qualify-canonical-models qualify-hosted-editing qualify-hosted-git qualify-workspace-oidc qualify-workspace-delivery qualify-hosted-two-tool qualify-source-refresh qualify-publication-recovery
+.PHONY: qualify-forge-git qualify-forge-two-tool
 qualify-canonical-models: qualification-setup check-docker build-model-codec
 	@test -n "$(LA_GRAM_GIT_CLI)" && test -n "$(STUDIO_ENGINE)" || { \
 		echo "Set LA_GRAM_GIT_CLI and STUDIO_ENGINE to the installed release entry points."; exit 2; \
@@ -107,33 +108,35 @@ qualify-publication-recovery: qualification-setup check-docker build-model-codec
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --publication-recovery \
 		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
 
-qualify-hosted-git: qualification-setup check-docker build-model-codec
+qualify-hosted-git qualify-forge-git: qualification-setup check-docker build-model-codec
 	@test -n "$(LA_GRAM_GIT_CLI)" || { echo "Set LA_GRAM_GIT_CLI to the installed la-gram-git entry point."; exit 2; }
+	@if test "$@" = qualify-forge-git && test -z "$(FORGE_CONFIG)"; then echo "Set FORGE_CONFIG to the disposable forge configuration."; exit 2; fi
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --hosted-git --la-gram-cli "$(LA_GRAM_GIT_CLI)" \
-		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" $(if $(filter qualify-forge-git,$@),--forge-config "$(FORGE_CONFIG)")
 
 qualify-workspace-oidc: qualification-setup check-docker build-model-codec
 	@test -n "$(WORKSPACE_CHECKOUT)" || { echo "Set WORKSPACE_CHECKOUT to the built Workspace checkout."; exit 2; }
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --workspace "$(WORKSPACE_CHECKOUT)" \
 		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
 
-qualify-workspace-delivery: qualification-setup check-docker build-model-codec
+qualify-workspace-delivery: qualification-setup check-docker $(if $(MODEL_CODEC),,build-model-codec)
 	@test -n "$(WORKSPACE_CHECKOUT)" && test -n "$(WORKSPACE_PACKAGE)" && test -n "$(WORKSPACE_SHA256)" || { \
 		echo "Set WORKSPACE_CHECKOUT, WORKSPACE_PACKAGE and WORKSPACE_SHA256."; exit 2; \
 	}
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --workspace "$(WORKSPACE_CHECKOUT)" \
 		--workspace-package "$(WORKSPACE_PACKAGE)" --workspace-sha256 "$(WORKSPACE_SHA256)" \
-		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
+		--model-codec "$(or $(MODEL_CODEC),$(CURDIR)/model-codec/dist/model-codec.cjs)" $(if $(HOSTED_JAR),--hosted-jar "$(HOSTED_JAR)")
 
-qualify-hosted-two-tool: qualification-setup check-docker build-model-codec
+qualify-hosted-two-tool qualify-forge-two-tool: qualification-setup check-docker build-model-codec
 	@test -n "$(WORKSPACE_CHECKOUT)" && test -n "$(WORKSPACE_PACKAGE)" && test -n "$(WORKSPACE_SHA256)" && \
 		test -n "$(LA_GRAM_DIST)" && test -n "$(LA_GRAM_GIT_CLI)" || { \
 		echo "Set WORKSPACE_CHECKOUT, WORKSPACE_PACKAGE, WORKSPACE_SHA256, LA_GRAM_DIST and LA_GRAM_GIT_CLI."; exit 2; \
 	}
+	@if test "$@" = qualify-forge-two-tool && test -z "$(FORGE_CONFIG)"; then echo "Set FORGE_CONFIG to the disposable forge configuration."; exit 2; fi
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --hosted-git --la-gram-web "$(LA_GRAM_DIST)" \
 		--la-gram-cli "$(LA_GRAM_GIT_CLI)" --workspace "$(WORKSPACE_CHECKOUT)" \
 		--workspace-package "$(WORKSPACE_PACKAGE)" --workspace-sha256 "$(WORKSPACE_SHA256)" \
-		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" $(if $(filter qualify-forge-two-tool,$@),--forge-config "$(FORGE_CONFIG)")
 
 QUALIFICATION_VENV ?= .local/qualification-venv
 .PHONY: qualification-setup qualify-converters lock-converter-qualification record-converter-qualification

@@ -2,6 +2,7 @@ package org.linkedarchi.platform.editing
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.HexFormat
 import java.util.UUID
 import org.linkedarchi.platform.Json
@@ -76,23 +77,36 @@ internal data class ReviewResolution(val sourceBranchId: String, val sourceHeadV
         "groups" to groups.map { it.json() })
 }
 
+internal data class ReviewSummary(
+    val id: String, val branchId: String, val targetVersion: String, val state: String,
+    val authorId: String, val origin: String, val createdAt: Instant?, val message: String?,
+) {
+    fun json(): Map<String, Any> = buildMap {
+        put("id", id)
+        put("branchId", branchId)
+        put("targetVersion", targetVersion)
+        put("state", state)
+        put("authorId", authorId)
+        put("origin", origin)
+        createdAt?.let { put("createdAt", it.toString()) }
+        message?.let { put("message", it) }
+    }
+}
+
 internal data class Review(
     val id: String, val branchId: String, val baseVersion: String, val targetVersion: String, val sourceVersion: String?,
     val state: String, val authorId: String, val origin: String, val candidate: String?, val gitCommit: String? = null,
     val conflicts: List<Map<String, String>> = emptyList(), val findings: List<Map<String, String>> = emptyList(),
     val resolution: ReviewResolution? = null, val resolvedFrom: String? = null,
-    val sourceRefresh: SourceRefresh? = null,
+    val sourceRefresh: SourceRefresh? = null, val createdAt: Instant? = Instant.now(), val message: String? = null,
 ) {
+    fun summary() = ReviewSummary(id, branchId, targetVersion, state, authorId, origin, createdAt, message)
+
     fun json(model: ModelKey): Map<String, Any> = buildMap {
-        put("id", id)
+        putAll(summary().json())
         put("modelId", model.modelId)
-        put("branchId", branchId)
         put("baseVersion", baseVersion)
-        put("targetVersion", targetVersion)
         sourceVersion?.let { put("sourceVersion", it) }
-        put("state", state)
-        put("authorId", authorId)
-        put("origin", origin)
         candidate?.let { put("candidateSha256", sha256(it)) }
         if (conflicts.isNotEmpty()) put("conflicts", conflicts)
         if (findings.isNotEmpty()) put("findings", findings)
@@ -109,6 +123,7 @@ internal interface EditingStore : AutoCloseable {
     fun branches(key: ModelKey): List<Branch>
     fun version(key: ModelKey, id: String): Version?
     fun createBranch(key: ModelKey, branch: Branch): Boolean
+    fun reviewSummaries(key: ModelKey, branchId: String): List<ReviewSummary>
     fun review(key: ModelKey, id: String): Review?
     fun saveReview(key: ModelKey, review: Review)
     fun publish(key: ModelKey, branchId: String, expectedHead: String, version: Version): Boolean
@@ -145,10 +160,14 @@ internal object EditingRecords {
     fun decodeBranch(text: String): Branch = parse(text).let {
         Branch(it.text("id"), it.text("name"), it.text("headVersion"))
     }
-    fun encodeReview(review: Review): String = Json.encode(mapOf(
-        "id" to review.id, "branchId" to review.branchId, "baseVersion" to review.baseVersion,
-        "targetVersion" to review.targetVersion, "sourceVersion" to review.sourceVersion, "state" to review.state,
-        "authorId" to review.authorId, "origin" to review.origin, "candidate" to review.candidate,
+    fun encodeReviewSummary(review: Review): String = Json.encode(review.summary().json())
+    /** Reads both the compact listing record and older complete review records. */
+    fun decodeReviewSummary(text: String): ReviewSummary = parse(text).let {
+        ReviewSummary(it.text("id"), it.text("branchId"), it.text("targetVersion"), it.text("state"),
+            it.text("authorId"), it.text("origin"), it.optionalText("createdAt")?.let(Instant::parse), it.optionalText("message"))
+    }
+    fun encodeReview(review: Review): String = Json.encode(review.summary().json() + mapOf(
+        "baseVersion" to review.baseVersion, "sourceVersion" to review.sourceVersion, "candidate" to review.candidate,
         "gitCommit" to review.gitCommit, "conflicts" to review.conflicts, "findings" to review.findings,
         "resolution" to review.resolution?.json(), "resolvedFrom" to review.resolvedFrom, "sourceRefresh" to review.sourceRefresh?.json(),
     ))
@@ -158,7 +177,7 @@ internal object EditingRecords {
             it.optionalText("candidate"), it.optionalText("gitCommit"),
             it.path("conflicts").values().map(::stringMap), it.path("findings").values().map(::stringMap),
             if (it.hasNonNull("resolution")) reviewResolution(it.path("resolution")) else null, it.optionalText("resolvedFrom"),
-            sourceRefresh(it))
+            sourceRefresh(it), it.optionalText("createdAt")?.let(Instant::parse), it.optionalText("message"))
     }
     private fun sourceRefresh(node: JsonNode): SourceRefresh? =
         if (node.hasNonNull("sourceRefresh")) node.path("sourceRefresh").let { SourceRefresh(it.text("revision"), it.text("sha256")) }

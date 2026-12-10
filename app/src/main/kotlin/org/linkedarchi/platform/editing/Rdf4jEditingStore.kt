@@ -118,6 +118,40 @@ internal class Rdf4jEditingStore private constructor(
         it.record(context, entry(context, "review", id), REVIEW)?.let(EditingRecords::decodeReview)
     }
 
+    override fun reviewSummaries(key: ModelKey, branchId: String): List<ReviewSummary> {
+        val context = modelContext(key)
+        // The fallback reads only records that predate the summary index. Selecting version IRIs
+        // establishes publication without fetching the published datasets.
+        val query = """
+            SELECT ?record ?version WHERE { GRAPH ?context {
+                { ?review <$REVIEW_SUMMARY> ?record ; <$REVIEW_BRANCH> ?branch . }
+                UNION { ?review <$REVIEW> ?record . FILTER NOT EXISTS { ?review <$REVIEW_SUMMARY> ?summary } }
+                UNION { ?version <$VERSION> ?metadata . }
+            } }
+        """.trimIndent()
+        return repository.connection.use { connection ->
+            val versions = mutableSetOf<String>()
+            val summaries = mutableListOf<ReviewSummary>()
+            connection.prepareTupleQuery(query).apply {
+                setBinding("context", context)
+                setBinding("branch", VF.createLiteral(branchId))
+            }.evaluate().use { rows ->
+                while (rows.hasNext()) {
+                    val row = rows.next()
+                    val record = row.getValue("record")
+                    if (record == null) versions.add(row.getValue("version").stringValue())
+                    else {
+                        val summary = EditingRecords.decodeReviewSummary(record.stringValue())
+                        if (summary.branchId == branchId) summaries.add(summary)
+                    }
+                }
+            }
+            summaries.map {
+                if (entry(context, "version", "version-${it.id}").stringValue() in versions) it.copy(state = "published") else it
+            }
+        }
+    }
+
     override fun saveReview(key: ModelKey, review: Review) {
         val context = modelContext(key)
         val subject = entry(context, "review", review.id)
@@ -125,6 +159,8 @@ internal class Rdf4jEditingStore private constructor(
             check(branch(context, review.branchId) != null) { "Missing review branch" }
             check(record(context, subject, REVIEW) == null) { "Review identifier already exists" }
             putRecord(context, subject, REVIEW, EditingRecords.encodeReview(review))
+            putRecord(context, subject, REVIEW_SUMMARY, EditingRecords.encodeReviewSummary(review))
+            putRecord(context, subject, REVIEW_BRANCH, review.branchId)
         }
     }
 
@@ -278,6 +314,8 @@ internal class Rdf4jEditingStore private constructor(
         val MODEL = iri("${NS}modelRecord")
         val BRANCH = iri("${NS}branchRecord")
         val BRANCH_NAME = iri("${NS}branchName")
+        val REVIEW_SUMMARY = iri("${NS}reviewSummary")
+        val REVIEW_BRANCH = iri("${NS}reviewBranch")
         val REVIEW = iri("${NS}reviewRecord")
         val VERSION = iri("${NS}versionRecord")
         val CANONICAL_TRIG = iri("${NS}canonicalTriG")

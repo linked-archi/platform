@@ -146,9 +146,13 @@ async function editWorkspace(editor, main) {
 async function curate(page, review) {
   const workspace = page.locator('la-workspace');
   await workspace.getByRole('link', { name: /^Review\b/ }).click();
-  await workspace.getByRole('textbox', { name: 'Review ID', exact: true }).fill(review.id);
   const path = `${modelPath}/reviews/${review.id}`;
-  await responseOnClick(page, 'GET', path, 200, workspace.getByRole('button', { name: 'Load review', exact: true }));
+  const selector = workspace.getByRole('combobox', { name: 'Review to inspect', exact: true });
+  const [loaded] = await Promise.all([
+    page.waitForResponse(item => new URL(item.url()).pathname === path && item.request().method() === 'GET'),
+    selector.selectOption(review.id),
+  ]);
+  assert.equal(loaded.status(), 200);
   await workspace.getByText(review.candidateSha256, { exact: true }).waitFor();
   return responseOnClick(page, 'POST', `${path}/publish`, 201, workspace.getByRole('button', { name: 'Publish', exact: true }));
 }

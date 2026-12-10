@@ -222,6 +222,19 @@ Curators and workspace administrators with full read access can review another e
 need write access to every graph changed by that candidate to publish it. Merge previews need all four
 read and write grants. Workspaces default to `four-eyes`, which requires a separate publisher. A
 `self-publish` workspace permits curators and administrators to publish their own reviewed changes.
+A workspace administrator can also choose `optional` in Workspace settings. An editor can then inspect
+their own draft and choose **Submit to branch** to publish it. The client stages the change set and
+publishes it using `mode: "direct"` with the candidate digest and expected head. **Submit for review**
+leaves the proposal pending for a curator. Merges, source refreshes and Git proposals still require curator review.
+Full read access and write permission for each changed graph are required to publish.
+
+Use `workspaceId` and `manageReviewPolicy` from the model's editing-access response to find the settings.
+Read `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}`. An administrator updates it with
+`PATCH`, the session CSRF header, and, for example,
+`{"expectedReviewPolicy":"four-eyes","reviewPolicy":"optional"}`. A stale policy returns HTTP 409.
+Every model in that workspace follows the setting. The policy and publication mode are recorded in
+successful publication audit events, including recovered outcomes.
+
 Publication uses the exact candidate digest and reviewed branch head. A stale head is reported as a
 conflict. A repeated successful publication returns the same immutable version.
 
@@ -460,3 +473,29 @@ make qualify-workspace-delivery \
 A pre-release candidate can be built in a clean Workspace checkout with `npm ci`, `npm run build`
 and `npm pack --ignore-scripts`. Record the checkout commit and the archive SHA-256 for the
 qualification. Repeat it with the published archive before promoting a release.
+
+### Qualify the packaged hosted server
+
+Build the hosted JAR with `./gradlew :hosted:bootJar` from the selected Platform commit. For a staging
+bundle, include the operator import JAR from `:app:shadowJar`, the built model codec with its manifest
+and lockfile, and the published Workspace archive. Record the Platform commit and the checksums of the
+bundle and the files inside it.
+
+Unpack the bundle, verify its checksums and install the codec dependencies with
+`npm --prefix "$preview_dir/model-codec" ci --omit=dev`. Set `preview_dir` to the unpacked bundle
+directory and `workspace_sha256` to the release archive's recorded SHA-256. Run the existing
+Workspace browser qualification against the executable JAR and the codec from that installation.
+
+```sh
+make qualify-workspace-delivery \
+  WORKSPACE_CHECKOUT=../linked-archi-workspace \
+  WORKSPACE_PACKAGE="$preview_dir/workspace/linked.archi-workspace-0.1.0.tgz" \
+  WORKSPACE_SHA256="$workspace_sha256" \
+  HOSTED_JAR="$preview_dir/linked-archi-hosted.jar" \
+  MODEL_CODEC="$preview_dir/model-codec/dist/model-codec.cjs"
+```
+
+The check launches the JAR as a child process with a loopback test issuer and disposable PostgreSQL,
+Git and RDF4J. Chromium opens the pinned Workspace archive and publishes reviewed RDF. A new process
+reads the same versions and audit entries after restart. Run the deployed sign-in and native la-gram
+checks on the [intended forge and staging origin](branch-interoperability.md#run-the-two-tool-scenario-against-forge-test-repositories).

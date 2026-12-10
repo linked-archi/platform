@@ -99,12 +99,47 @@ internal class GitEditingStore(root: Path) : EditingStore {
         return EditingRecords.decodeReview(readBlob(repo, oid))
     }
 
+    override fun reviewSummaries(key: ModelKey, branchId: String): List<ReviewSummary> {
+        val repo = repository(key) ?: return emptyList()
+        val refs = runGit(repo, listOf("for-each-ref", "--format=%(refname) %(objectname)", REVIEWS,
+            SUMMARIES), outputLimit = BLOB_LIMIT).checked().lineSequence().filter(String::isNotEmpty)
+            .associate { it.substringBefore(' ') to it.substringAfter(' ') }
+        val indexed = mutableSetOf<String>()
+        val branchSummaries = mutableListOf<String>()
+        val branchPrefix = "$SUMMARIES/${safeId(branchId)}/"
+        for ((ref, oid) in refs) if (ref.startsWith("$SUMMARIES/")) {
+            indexed.add(ref.substringAfterLast('/'))
+            if (ref.startsWith(branchPrefix)) branchSummaries.add(oid)
+        }
+        val summaries = mutableListOf<ReviewSummary>()
+        // cat-file --batch emits one header, the single-line JSON blob and a newline per object.
+        if (branchSummaries.isNotEmpty()) {
+            val result = runGit(repo, listOf("cat-file", "--batch"), utf8(branchSummaries.joinToString("\n", postfix = "\n")),
+                outputLimit = BLOB_LIMIT).checked().lineSequence().iterator()
+            for (oid in branchSummaries) {
+                check(result.next().startsWith("$oid blob ")) { "Missing review summary" }
+                summaries.add(EditingRecords.decodeReviewSummary(result.next()))
+            }
+        }
+        // Pre-index repositories keep all fields, including the candidate, in a single blob.
+        for ((ref, oid) in refs) if (ref.startsWith("$REVIEWS/") && ref.substringAfterLast('/') !in indexed) {
+            val legacy = EditingRecords.decodeReviewSummary(readBlob(repo, oid))
+            if (legacy.branchId == branchId) summaries.add(legacy)
+        }
+        // The branch history is authoritative even if a legacy version index was interrupted.
+        val published = runGit(repo, listOf("log", "--format=%s", "--glob=$BRANCHES/*", "--"),
+            outputLimit = BLOB_LIMIT).checked().lineSequence().toSet()
+        return summaries.map { if ("version version-${it.id}" in published) it.copy(state = "published") else it }
+    }
+
     override fun saveReview(key: ModelKey, review: Review) {
         val repo = repository(key) ?: throw IOException("Editing model does not exist")
         val blob = writeGitBlob(repo, EditingRecords.encodeReview(review))
-        if (!saveImmutableRef(repo, reviewRef(review.id), blob)) {
-            throw IOException("A different review already has this identifier")
-        }
+        val summary = writeGitBlob(repo, EditingRecords.encodeReviewSummary(review))
+        val ref = reviewRef(review.id)
+        val index = "$SUMMARIES/${safeId(review.branchId)}/${safeId(review.id)}"
+        val result = updateGitRefs(repo, listOf("create $ref $blob", "create $index $summary"))
+        if (result.code != 0 && (readGitRef(repo, ref) != blob || readGitRef(repo, index) != summary)) result.checked()
     }
 
     override fun publish(key: ModelKey, branchId: String, expectedHead: String, version: Version): Boolean {
@@ -189,6 +224,8 @@ internal class GitEditingStore(root: Path) : EditingStore {
     private companion object {
         const val PREFIX = "refs/linked-archi"
         const val MODEL_REF = "$PREFIX/model"
+        const val REVIEWS = "$PREFIX/reviews"
+        const val SUMMARIES = "$PREFIX/review-summaries"
         const val BRANCHES = "$PREFIX/branches"
         const val BRANCH_RECORDS = "$PREFIX/branch-records"
         const val VERSION_METADATA = "version.json"
@@ -199,7 +236,7 @@ internal class GitEditingStore(root: Path) : EditingStore {
         fun branchRecordRef(id: String) = "$BRANCH_RECORDS/${safeId(id)}"
         fun branchNameRef(name: String) = "$PREFIX/branch-names/${digest(name)}"
         fun versionRef(id: String) = "$PREFIX/versions/${safeId(id)}"
-        fun reviewRef(id: String) = "$PREFIX/reviews/${safeId(id)}"
+        fun reviewRef(id: String) = "$REVIEWS/${safeId(id)}"
 
         fun safeId(id: String): String {
             require(ID.matches(id)) { "Invalid editing identifier" }

@@ -34,16 +34,24 @@ internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
         workspaces.find(tenantId, workspaceId, user.hostedPrincipal()) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
 
     @PatchMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}")
-    fun rename(
+    fun update(
         @PathVariable tenantId: String, @PathVariable workspaceId: String,
-        @AuthenticationPrincipal user: OidcUser, @RequestBody request: RenameWorkspace,
+        @AuthenticationPrincipal user: OidcUser, @RequestBody request: WorkspacePatch,
     ): WorkspaceMembership {
-        val name = request.name?.trim()?.takeIf { it.isNotEmpty() && it.length <= 120 && it.none(Char::isISOControl) }
-            ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a workspace name of 1–120 characters.")
+        val name = request.name?.let {
+            it.trim().takeIf { value -> value.isNotEmpty() && value.length <= 120 && value.none(Char::isISOControl) }
+                ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a workspace name of 1–120 characters.")
+        }
+        if (name == null && request.reviewPolicy == null ||
+            (request.reviewPolicy == null) != (request.expectedReviewPolicy == null) ||
+            listOfNotNull(request.reviewPolicy, request.expectedReviewPolicy).any { it !in reviewPolicies })
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Supply the new and expected review policies when changing policy.")
         return try {
-            workspaces.rename(tenantId, workspaceId, user.hostedPrincipal(), name)
+            workspaces.update(tenantId, workspaceId, user.hostedPrincipal(), name, request.reviewPolicy, request.expectedReviewPolicy)
         } catch (_: WorkspaceNotFound) {
             throw ResponseStatusException(HttpStatus.NOT_FOUND)
+        } catch (_: WorkspacePolicyChanged) {
+            throw ResponseStatusException(HttpStatus.CONFLICT, "The workspace review policy changed. Reload its settings.")
         } catch (_: WorkspaceForbidden) {
             throw ResponseStatusException(HttpStatus.FORBIDDEN)
         }
@@ -57,4 +65,5 @@ internal fun OidcUser.hostedPrincipal(): HostedPrincipal {
     return HostedPrincipal(issuer, subject)
 }
 
-internal data class RenameWorkspace(val name: String?)
+private val reviewPolicies = setOf("four-eyes", "self-publish", "optional")
+internal data class WorkspacePatch(val name: String? = null, val reviewPolicy: String? = null, val expectedReviewPolicy: String? = null)

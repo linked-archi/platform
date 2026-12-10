@@ -15,10 +15,10 @@ class PublishedModelEditor internal constructor(
         service.createBranch(key, actor, name, requestId(fromVersion)).json(key)
 
     fun submit(branchId: String, baseVersion: String, removed: String, removedSha256: String, added: String,
-               addedSha256: String, origin: String): Map<String, Any> {
+               addedSha256: String, origin: String, message: String? = null): Map<String, Any> {
         if (origin != "workspace") throw EditingFailure(422, "invalid_change_set", "This edit must use the workspace origin.")
         val review = service.submit(key, actor, pathId(branchId), requestId(baseVersion), removed, removedSha256,
-            added, addedSha256, origin)
+            added, addedSha256, origin, message)
         return service.getReview(key, actor, review.id)
     }
 
@@ -33,6 +33,8 @@ class PublishedModelEditor internal constructor(
         return service.getReview(key, actor, review.id)
     }
 
+    fun listReviews(branchId: String): List<Map<String, Any>> = service.listReviews(key, actor, pathId(branchId))
+
     fun getReview(id: String): Map<String, Any> = service.getReview(key, actor, pathId(id))
 
     fun resolveMerge(id: String, expectedHeadVersion: String, expectedSourceHeadVersion: String,
@@ -42,8 +44,8 @@ class PublishedModelEditor internal constructor(
     fun reviewRdf(id: String): String = service.reviewRdf(key, actor, pathId(id))
 
     fun publish(id: String, expectedHeadVersion: String, candidateSha256: String,
-                operationId: UUID? = null): PublishedModelPublication =
-        service.publishVersion(key, actor, pathId(id), requestId(expectedHeadVersion), candidateSha256, operationId)
+                operationId: UUID? = null, direct: Boolean = false): PublishedModelPublication =
+        service.publishVersion(key, actor, pathId(id), requestId(expectedHeadVersion), candidateSha256, operationId, direct)
 
     fun ingestGit(branchId: String, expectedHeadVersion: String, gitCommit: String): Map<String, Any> {
         val binding = git ?: throw EditingFailure(404, "not_found", "The model has no registered Git binding.")

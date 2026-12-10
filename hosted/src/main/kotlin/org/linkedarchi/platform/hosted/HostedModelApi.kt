@@ -39,7 +39,10 @@ internal class HostedModelApi(
         withModel(tenantId, modelId, user) { _, binding ->
             val writable = binding.editingEnabled && backends.codec != null && binding.writeRoles.isNotEmpty()
             mapOf("propose" to (writable && binding.canDraft),
-                "publish" to (writable && binding.canReview && binding.readRoles == hostedGraphRoles))
+                "publish" to (writable && binding.canReview && binding.readRoles == hostedGraphRoles),
+                "workspaceId" to binding.workspaceId, "reviewPolicy" to binding.reviewPolicy,
+                "manageReviewPolicy" to (binding.role == "administrator"),
+                "directSave" to (writable && binding.canDraft && binding.readRoles == hostedGraphRoles && binding.reviewPolicy == "optional"))
         }
 
     @GetMapping("/models/{modelId}/branches")

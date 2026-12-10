@@ -134,7 +134,8 @@ class HostedGitIntegrationTest {
                 "issuerControlSecret" to control.secret,
                 "modeller" to envPath("LINKED_ARCHI_TEST_LA_GRAM_WEB").toString(),
                 "package" to archive,
-                "git" to mapOf("editorKey" to provider.editor.toString(), "knownHosts" to provider.knownHosts.toString()),
+                "git" to mapOf("editorKey" to provider.editor.toString(), "knownHosts" to provider.knownHosts.toString(),
+                    "externalForge" to provider.externalForge),
                 "folder" to temporary.toString(),
                 "evidencePath" to evidence.toString(),
                 "models" to models.associate { model ->
@@ -207,6 +208,11 @@ class HostedGitIntegrationTest {
             json.readTree(provider.git(checkout, "show", "$parent:linked-archi-version.json")).text("id")
         })
         provider.command(checkout, listOf("node", envPath("LA_GRAM_GIT_CLI").toString(), "check", MODEL_FILE))
+
+        val sourceBranch = curator.expect(200, model.branch(proof.text("sourceBranch")))
+        val workingRef = "refs/heads/work/${sourceBranch.text("name")}"
+        provider.checkWritePermissions(checkout, model.backend, workingRef, proof.text("gitCommit"),
+            delivery.text("gitRef"), delivery.text("gitCommit"))
     }
 
     private fun qualify(app: ConfigurableApplicationContext, issuer: SyntheticOidcIssuer, model: Model, provider: GitProvider): Proof {
@@ -387,9 +393,14 @@ class HostedGitIntegrationTest {
         val knownHosts = envPath("LINKED_ARCHI_TEST_GIT_KNOWN_HOSTS")
         val publisher = envPath("LINKED_ARCHI_TEST_GIT_PUBLISHER_KEY")
         val editor = envPath("LINKED_ARCHI_TEST_GIT_EDITOR_KEY")
-        private val port = requiredEnvironment("LINKED_ARCHI_TEST_GIT_PORT").toInt().also { require(it in 1..65535) }
+        private val remotes = System.getenv("LINKED_ARCHI_TEST_GIT_REMOTES")?.let { json.readTree(it) }
+        val externalForge = remotes != null
+        private val port = if (externalForge) null else requiredEnvironment("LINKED_ARCHI_TEST_GIT_PORT").toInt().also {
+            require(it in 1..65535)
+        }
 
-        fun remote(role: String, backend: String) = "ssh://git@127.0.0.1:$port/$role-$backend.git"
+        fun remote(role: String, backend: String): String = remotes?.required(backend)?.text(role)
+            ?: "ssh://git@127.0.0.1:$port/$role-$backend.git"
 
         fun git(repo: Path, vararg args: String, publisher: Boolean = false, successful: Boolean = true): ByteArray =
             command(repo, listOf("git", "-c", "user.name=Git fixture editor", "-c", "user.email=editor@example.org",
@@ -405,6 +416,20 @@ class HostedGitIntegrationTest {
 
         fun tip(repo: Path, url: String, ref: String) = gitText(repo, "ls-remote", "--refs", url, ref).substringBefore('\t')
 
+        fun checkWritePermissions(repo: Path, backend: String, workRef: String, workCommit: String,
+                                  publishedRef: String, publishedCommit: String) {
+            fun assertDenied(url: String, ref: String, expected: String, publisher: Boolean) {
+                checkout(repo, url, ref)
+                assertEquals(expected, gitText(repo, "rev-parse", "HEAD"))
+                // A fast-forward probe makes a non-fast-forward rejection insufficient to pass this check.
+                git(repo, "commit", "--quiet", "--allow-empty", "-m", "Qualification permission probe")
+                git(repo, "push", "--", url, "HEAD:$ref", publisher = publisher, successful = false)
+                assertEquals(expected, tip(repo, url, ref))
+            }
+            assertDenied(remote("published", backend), publishedRef, publishedCommit, publisher = false)
+            assertDenied(remote("work", backend), workRef, workCommit, publisher = true)
+        }
+
         fun addDivergentTip(repo: Path, model: Model, receipt: JsonNode) {
             val url = remote("published", model.backend)
             val ref = receipt.text("gitRef")
@@ -417,7 +442,7 @@ class HostedGitIntegrationTest {
         fun command(repo: Path, args: List<String>, identity: Path = editor, successful: Boolean = true): ByteArray {
             val ssh = listOf("ssh", "-F", "/dev/null", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "IdentityAgent=none",
                 "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes", "-o", "GlobalKnownHostsFile=/dev/null",
-                "-o", "UserKnownHostsFile=$knownHosts", "-i", identity.toString()).joinToString(" ") { quoted(it) }
+                "-o", "UserKnownHostsFile=\"$knownHosts\"", "-i", identity.toString()).joinToString(" ") { quoted(it) }
             val process = ProcessBuilder(args).directory(repo.toFile()).redirectErrorStream(true).apply {
                 environment().apply {
                     keys.removeIf { it.startsWith("GIT_") }

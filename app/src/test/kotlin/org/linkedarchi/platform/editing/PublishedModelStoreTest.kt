@@ -61,6 +61,12 @@ class PublishedModelStoreTest {
         GitEditingStore(root).use { store ->
             assertTrue(store.provision(key, definition, main, seed))
             store.saveReview(key, review)
+            // Simulate a review created before the compact summary and submission date were recorded.
+            val legacy = review.copy(createdAt = null)
+            val legacyBlob = writeGitBlob(repo, EditingRecords.encodeReview(legacy))
+            updateGitRefs(repo, listOf("update refs/linked-archi/reviews/${sha256(review.id)} $legacyBlob",
+                "delete refs/linked-archi/review-summaries/${sha256(main.id)}/${sha256(review.id)}")).checked()
+            assertEquals(listOf(legacy.summary()), store.reviewSummaries(key, main.id))
             val seedCommit = checkNotNull(readGitRef(repo, branchRef))
             val rdfBlob = writeGitBlob(repo, trig)
             val metadataBlob = writeGitBlob(repo, EditingRecords.encodeVersion(interrupted))
@@ -70,6 +76,7 @@ class PublishedModelStoreTest {
             updateGitRefs(repo, listOf("create $versionRef $prepared")).checked()
 
             PublishedModelStore.git(root).use { published ->
+                assertEquals("ready", store.reviewSummaries(key, main.id).single().state)
                 assertNull(published.publicationReceipt(key.tenantId, key.modelId, review.id, interruptedAttempt, "first-reviewer"))
                 assertTrue(store.publish(key, main.id, seed.id, winner))
                 assertEquals(winner, store.version(key, versionId))
@@ -77,6 +84,7 @@ class PublishedModelStoreTest {
                 val publishedCommit = checkNotNull(readGitRef(repo, versionRef))
                 updateGitRefs(repo, listOf("update $versionRef $prepared $publishedCommit")).checked()
 
+                assertEquals("published", store.reviewSummaries(key, main.id).single().state)
                 assertEquals(PublishedModelReceipt(main.id, versionId),
                     published.publicationReceipt(key.tenantId, key.modelId, review.id, winningAttempt, "second-reviewer"))
                 assertNull(published.publicationReceipt(key.tenantId, key.modelId, review.id, winningAttempt, "first-reviewer"))

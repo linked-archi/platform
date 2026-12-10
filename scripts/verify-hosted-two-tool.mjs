@@ -9,7 +9,7 @@ import { button, hostedWorkspaceBrowser, name, readHostedBrowserConfig, sha256 }
 const config = await readHostedBrowserConfig('Pass the hosted two-tool qualification configuration file');
 const require = createRequire(join(config.workspaceRoot, 'package.json'));
 const { Parser, Writer } = require('n3');
-const { hostPath, launch, get, json, clickApi, openWorkspace, checkPackagedRuntime } = hostedWorkspaceBrowser(config);
+const { hostPath, launch, get, json, clickApi, inspectReview, openWorkspace, checkPackagedRuntime } = hostedWorkspaceBrowser(config);
 const shop = 'https://example.org/acme/shop/';
 const modelIri = shop + 'model';
 const placement = shop + 'node-payments';
@@ -88,9 +88,8 @@ async function curate(curator, proposal) {
     ]);
   }
   await curator.review.click();
-  await curator.workspace.getByRole('textbox', { name: 'Review ID', exact: true }).fill(proposal.id);
   const path = reviewPath(curator, proposal);
-  const inspected = await clickApi(curator, button(curator, 'Load review'), path, 'GET', 200);
+  const inspected = await inspectReview(curator, proposal);
   assert.equal(inspected.candidateSha256, proposal.candidateSha256);
   const reviewed = await bytes(curator, path + '/rdf');
   assert.equal(sha256(reviewed), proposal.candidateSha256);
