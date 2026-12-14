@@ -164,11 +164,39 @@ la-gram uses the Git controls in its released browser build. A test adapter tran
 requests into native SSH Git fetches and pushes against the disposable OpenSSH provider. It uses only
 the editor key. Platform's service identity writes the protected publication refs.
 
-The scenario merges a Workspace fact-sheet edit and a la-gram diagram edit from independent branches
-on both backends. It checks the reviewed TriG against the Workspace refresh and protected Git blob, and
-compares the RDF loaded in la-gram after pulling. It also checks the graph and asset pins, ordered
-parents, and the persisted review and audit records after restart. Run the live forge qualification
+The scenario merges a Workspace fact-sheet edit and a diagram created in Workspace with a la-gram
+diagram edit from an independent branch, on both backends. It checks the reviewed TriG against the
+Workspace refresh and protected Git blob, and compares the RDF loaded in la-gram after pulling.
+la-gram then opens the diagram made in Workspace, and each shape has to be where the Workspace preview
+draws it. It also checks the graph and asset pins, ordered parents, and the persisted review and audit
+records after restart. Run the live forge qualification
 with its configured identities and the published package to establish deployment readiness.
+
+Add `STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs`, the released engine
+`0.1.0`, to end the scenario on a
+[published metamodel set](hosted-foundation.md#put-a-model-on-a-published-set). An administrator then
+publishes a generated set under **Administration → Metamodel sets** and puts the model of each backend
+on it. The curator publishes that change and delivers it to Git: the delivered file declares the set's
+metamodel, and `linked-archi-version.json` pins the set. la-gram opens the file in a new page and asks
+for each document of the set at its address, under the installation's public origin. The run answers
+those requests from the service under test, with the status, headers and bytes the platform gives, and
+fails a request whose answer does not admit the page, as a browser does. la-gram then has both metamodels
+the model declares, names the type the set adds, and writes the model byte for byte as it was delivered.
+
+Both tools then work on a field the set adds. In Workspace, an administrator makes an element of the
+set's type and gives it the field the set requires. The curator publishes the review and delivers the
+version. la-gram opens the branch's working ref at that commit, reads the set again, and shows the field
+in its Properties panel under the set's name, with the value Workspace gave. It changes the value and
+saves to Git. Workspace submits that commit, the review names the field as the set does, and the version
+published from it is la-gram's file on the same pin. A viewer's Workspace, and la-gram on the
+publication, then show la-gram's value. After the restart, the three versions made on the set are over
+the merged one, in the platform and in Git, each with the set as its pin.
+
+The released `la-gram-git` has the bundled metamodels and loads no other. It validates the delivered file
+without the set and says so. It writes names in the set's namespaces in full, where a tool that has the
+set writes them with the prefixes the set declares, so `la-gram-git check` reports the file as not
+written by la-gram. The run checks that this is the one finding, and that the file `la-gram-git fix`
+writes differs in those prefixes alone.
 
 ### Run the two-tool scenario against forge test repositories
 
@@ -218,18 +246,18 @@ make qualify-forge-two-tool \
 This command exercises real SSH transport and the forge's write permissions. Chromium still uses
 the signed test issuer and la-gram's GitHub-format browser calls still use the test adapter. For
 staging deployment evidence, repeat the scenario with the deployed sign-in and la-gram's native
-forge connection. See [Connect a hosted Git repository](hosted-foundation.md#connect-a-hosted-git-repository)
-for the branch and API sequence. After delivering `diagram-work`, seed the working ref from that
-delivery in a scratch Git checkout using the editor identity.
+forge connection, from the tools' own screens. Set `start-working-refs` on the binding, as
+[Connect a hosted Git repository](hosted-foundation.md#connect-a-hosted-git-repository) describes.
 
-```sh
-git fetch "$publication_url" refs/heads/published/diagram-work
-git push "$work_url" FETCH_HEAD:refs/heads/work/diagram-work
-```
-
-In la-gram, open `model.trig` from `work/diagram-work` with the editor's forge credentials and save
-the diagram change there. After the Workspace review and merge, pull `published/main` in la-gram and
-refresh Workspace. Check the same merged diagram and RDF in both tools.
+1. In Workspace, start the branch `diagram-work` with *New branch* and choose *Publish to Git* on the
+   Review screen. The panel then names the repository and the working branch `work/diagram-work`.
+2. In la-gram, open `model.trig` from `work/diagram-work` with the editor's forge credentials, change
+   the diagram and save it to Git.
+3. In Workspace, choose *Submit Git changes for review* on `diagram-work`. Publish the review, make
+   the fact-sheet change on `main`, merge `diagram-work` into `main` and publish the merge under the
+   workspace's review policy. Choose *Publish to Git* on `main`.
+4. Pull `published/main` in la-gram and refresh Workspace. Check the same merged diagram and RDF in
+   both tools.
 
 ## Run the Shop scenario
 

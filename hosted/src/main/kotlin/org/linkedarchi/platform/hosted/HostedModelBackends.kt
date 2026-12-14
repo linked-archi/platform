@@ -5,6 +5,7 @@ import org.linkedarchi.platform.editing.CanonicalModelCodec
 import org.linkedarchi.platform.editing.PublishedModelStore
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Component
 
 @ConfigurationProperties("linked-archi.models")
@@ -19,8 +20,15 @@ internal data class HostedModelStorageSettings(
 
 @Component
 @EnableConfigurationProperties(HostedModelStorageSettings::class)
-internal class HostedModelBackends(settings: HostedModelStorageSettings) : AutoCloseable {
-    val codec = settings.codec?.let { CanonicalModelCodec(it, settings.bundleDirectory) }
+internal class HostedModelBackends(settings: HostedModelStorageSettings, jdbc: JdbcClient) : AutoCloseable {
+    val bundleDirectory = settings.bundleDirectory
+
+    /** The sets the database keeps, copied into that directory whenever one of them is about to be read from it. */
+    val published = PublishedAssetFiles(jdbc, bundleDirectory)
+    val codec = settings.codec?.let { CanonicalModelCodec(it, bundleDirectory, published::restore) }
+
+    /** The bundles a model version can pin beside the bundled assets, read from the directory the codec reads. */
+    val bundles = SealedAssetBundles(bundleDirectory)
 
     private val stores = buildMap {
         settings.gitRoot?.let { put("git", PublishedModelStore.git(it)) }

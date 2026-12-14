@@ -1,5 +1,6 @@
 package org.linkedarchi.platform.hosted
 
+import java.io.IOException
 import java.util.concurrent.Semaphore
 import org.linkedarchi.platform.editing.PublishedModelStore
 import org.linkedarchi.platform.editing.PublishedModelVersion
@@ -22,6 +23,8 @@ internal class HostedModelApi(
     private val registry: HostedModelRegistry,
     private val workspaces: WorkspaceRegistry,
     private val backends: HostedModelBackends,
+    private val git: HostedGitBindings,
+    private val assetBundles: PublishedAssetBundles,
 ) {
     private val turtleExportSlots = Semaphore(2)
 
@@ -38,10 +41,24 @@ internal class HostedModelApi(
     fun editingAccess(@PathVariable tenantId: String, @PathVariable modelId: String, @AuthenticationPrincipal user: OidcUser) =
         withModel(tenantId, modelId, user) { _, binding ->
             val writable = binding.editingEnabled && backends.codec != null && binding.writeRoles.isNotEmpty()
-            mapOf("propose" to (writable && binding.canDraft),
+            val fullRead = binding.readRoles == hostedGraphRoles
+            // Git holds the complete model: its controls are offered with the grants the Git requests check.
+            val bound = if (git.find(tenantId, modelId) == null) emptyMap() else mapOf("git" to mapOf(
+                "deliver" to (binding.editingEnabled && backends.codec != null && binding.canReview && fullRead),
+                "submit" to (writable && binding.canDraft && fullRead && binding.writeRoles == hostedGraphRoles)))
+            // Shared report definitions are read with the whole model; the flags say what else the account may do.
+            val reports = binding.reportDefinitionAccess()
+                ?.let { mapOf("reportDefinitions" to mapOf("add" to it.add, "manage" to it.manage)) }.orEmpty()
+            // The workspace's metamodel sets are listed for its members. The flags say who publishes one here, and
+            // who submits a change that puts this model on one: a set decides how every graph is read and checked.
+            val sets = mapOf("assetBundles" to mapOf(
+                "publish" to assetBundles.publishes(tenantId, binding.workspaceId, binding.role),
+                "adopt" to (assetBundles.offered && writable && binding.canDraft && fullRead && binding.writeRoles == hostedGraphRoles)))
+            bound + reports + sets + mapOf("propose" to (writable && binding.canDraft),
                 "publish" to (writable && binding.canReview && binding.readRoles == hostedGraphRoles),
                 "workspaceId" to binding.workspaceId, "reviewPolicy" to binding.reviewPolicy,
                 "manageReviewPolicy" to (binding.role == "administrator"),
+                "manageMembers" to managesMembers(binding.role),
                 "directSave" to (writable && binding.canDraft && binding.readRoles == hostedGraphRoles && binding.reviewPolicy == "optional"))
         }
 
@@ -64,6 +81,26 @@ internal class HostedModelApi(
             @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> = ResponseEntity.ok()
         .contentType(MediaType.parseMediaType("application/trig; charset=UTF-8"))
         .body(publishedVersion(tenantId, modelId, versionId, user).trig.toByteArray(Charsets.UTF_8))
+
+    /**
+     * The index of the metamodel bundle a version pins beside the bundled assets, byte for byte: the pin covers
+     * these bytes, and the tool that opens the version computes it again. Whoever reads the version reads its metamodel.
+     */
+    @GetMapping("/models/{modelId}/versions/{versionId}/asset-bundle", produces = ["application/json"])
+    fun assetBundle(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
+                    @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> =
+        withBundle(tenantId, modelId, versionId, user) { bundleId ->
+            ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(backends.bundles.index(bundleId))
+        }
+
+    /** One document of that bundle, named by the SHA-256 its index gives it. */
+    @GetMapping("/models/{modelId}/versions/{versionId}/asset-bundle/documents/{sha256}")
+    fun assetDocument(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
+                      @PathVariable sha256: String, @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> =
+        withBundle(tenantId, modelId, versionId, user) { bundleId ->
+            val document = backends.bundles.document(bundleId, sha256) ?: missing()
+            ResponseEntity.ok().contentType(rdfType(document.path)).body(document.bytes)
+        }
 
     @GetMapping("/models/{modelId}/versions/{versionId}/turtle", produces = ["text/turtle"])
     fun turtle(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
@@ -106,6 +143,21 @@ internal class HostedModelApi(
     private fun publishedVersion(tenantId: String, modelId: String, versionId: String, user: OidcUser): PublishedModelVersion =
         withModel(tenantId, modelId, user) { store, binding -> store.version(tenantId, modelId, versionId, binding.readRoles) ?: missing() }
 
+    private fun <T> withBundle(tenantId: String, modelId: String, versionId: String, user: OidcUser, read: (String) -> T): T {
+        val pin = publishedVersion(tenantId, modelId, versionId, user).manifest.getValue("assetBundle") as Map<*, *>
+        val bundleId = pin["id"] as String
+        // A version on the bundled assets alone has no bundle of its own.
+        if (bundleId == BUNDLED_ASSETS) missing()
+        return try {
+            // A set the workspace published is kept in the database: its files are put back when the directory lacks them.
+            backends.published.restore(bundleId)
+            read(bundleId)
+        } catch (failure: IOException) {
+            logger.warn("Metamodel bundle read failed ({})", failure.javaClass.simpleName)
+            throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The metamodel bundle of this version is unavailable.")
+        }
+    }
+
     private fun <T> withModel(tenantId: String, modelId: String, user: OidcUser,
                               read: (PublishedModelStore, HostedModelBinding) -> T): T {
         val binding = registry.find(tenantId, modelId, user.hostedPrincipal()) ?: missing()
@@ -122,7 +174,14 @@ internal class HostedModelApi(
     }
 
     private companion object {
+        const val BUNDLED_ASSETS = "la-gram-bundled"
         val logger = LoggerFactory.getLogger(HostedModelApi::class.java)
+        fun rdfType(path: String): MediaType = MediaType.parseMediaType(when (path.substringAfterLast('.').lowercase()) {
+            "trig" -> "application/trig"
+            "nt" -> "application/n-triples"
+            "nq" -> "application/n-quads"
+            else -> "text/turtle"
+        } + "; charset=UTF-8")
         fun requireCompleteScope(binding: HostedModelBinding) {
             if (binding.readRoles != hostedGraphRoles)
                 throw ResponseStatusException(HttpStatus.FORBIDDEN, "This representation requires read access to all model graphs.")

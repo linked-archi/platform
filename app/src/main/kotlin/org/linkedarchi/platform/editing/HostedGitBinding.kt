@@ -13,6 +13,8 @@ class HostedGitBinding(
     knownHosts: Path,
     outboxRoot: Path,
     private val modelFile: String,
+    /** The service identity may write the working repository and starts each branch's working ref on delivery. */
+    private val startsWorkingRefs: Boolean = false,
 ) {
     private val work = sshUrl(workUrl)
     private val publication = sshUrl(publicationUrl)
@@ -48,8 +50,42 @@ class HostedGitBinding(
         }
     }
 
+    /**
+     * What the forge holds for one branch. The working ref is `absent`, `current` (the delivered head: nothing to
+     * submit), `behind` (an earlier delivery or a reviewed submission) or `ahead` (a commit not reviewed yet).
+     */
+    internal fun status(key: ModelKey, branch: Branch, reviewed: Set<String>): Map<String, Any> {
+        val delivery = outbox.publishedCommit(key, branch.headVersion)
+        val outbound = outbox.repository(key)
+        val (published, working) = scratch { repo ->
+            runGit(repo, listOf("init", "--bare", "--template=", "--quiet")).checked()
+            tip(repo, publication, publishedRef(branch)) to tip(repo, work, workingRef(branch))
+        }
+        val delivered = delivery != null && delivery == published
+        return buildMap {
+            put("branchId", branch.id)
+            put("headVersion", branch.headVersion)
+            put("publicationRepository", publication)
+            put("publicationRef", publishedRef(branch))
+            published?.let { put("publishedCommit", it) }
+            put("delivered", delivered)
+            put("workingRepository", work)
+            put("workingRef", workingRef(branch))
+            working?.let { put("workingCommit", it) }
+            put("startsWorkingRef", startsWorkingRefs)
+            put("modelFile", modelFile)
+            put("workingState", when {
+                working == null -> "absent"
+                delivered && working == delivery -> "current"
+                working in reviewed || (outbound != null && published != null && isAncestor(outbound, working, published)) -> "behind"
+                else -> "ahead"
+            })
+        }
+    }
+
     internal fun deliver(
         key: ModelKey, branch: Branch, version: (String) -> Version, manifest: (Version) -> Map<String, Any>,
+        reviewed: () -> Set<String> = ::emptySet,
     ): Map<String, Any> {
         val prepared = outbox.publish(key, branch, version, manifest)
         val repo = checkNotNull(outbox.repository(key))
@@ -68,10 +104,32 @@ class HostedGitBinding(
                 unavailable()
             }
         }
+        if (startsWorkingRefs) startWorking(repo, workingRef(branch), commit, reviewed)
+        // The receipt names what a repeat delivery of this head returns again; the working ref's tip is in the status.
         return prepared.json() + mapOf(
-            "gitRef" to ref, "gitRepository" to publication, "workingRef" to "refs/heads/work/${branch.name}",
+            "gitRef" to ref, "gitRepository" to publication, "workingRef" to workingRef(branch), "workingRepository" to work,
         )
     }
+
+    /**
+     * Starts the working ref at the delivered commit, so that an editor's next commit follows the published version.
+     * The ref moves only from nothing, an earlier delivery or a reviewed submission: work not reviewed yet stays.
+     * The delivery stands when the forge refuses or cannot be reached; the branch status then shows the ref as it is.
+     */
+    private fun startWorking(repo: Path, ref: String, commit: String, reviewed: () -> Set<String>) {
+        try {
+            val current = tip(repo, work, ref)
+            if (current == commit || (current != null && current !in reviewed() && !isAncestor(repo, current, commit))) return
+            network(repo, "push", "--no-follow-tags", "--force-with-lease=$ref:${current.orEmpty()}", "--", work, "$commit:$ref")
+        } catch (_: EditingFailure) {
+        }
+    }
+
+    private fun isAncestor(repo: Path, ancestor: String, commit: String): Boolean =
+        runGit(repo, listOf("merge-base", "--is-ancestor", ancestor, commit)).code == 0
+
+    private fun publishedRef(branch: Branch) = "refs/heads/published/${branch.name}"
+    private fun workingRef(branch: Branch) = "refs/heads/work/${branch.name}"
 
     private fun tip(repo: Path, url: String, ref: String): String? {
         val result = network(repo, "ls-remote", "--refs", "--exit-code", "--", url, ref)

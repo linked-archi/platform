@@ -73,11 +73,28 @@ class HostedCanonicalModelsIntegrationTest {
                     "--linked-archi.models.rdf4j.server=${rdf4j.server}", "--linked-archi.models.rdf4j.repository=${rdf4j.repository}",
                     "--linked-archi.models.codec=$codecEntry", "--linked-archi.models.bundle-directory=$bundles",
                 ).use { app ->
-                    seedRegistry(postgres, issuer.issuerUri, records)
-                    browser(app).use { anonymous -> anonymous.expectResponse(401, records.first().turtlePath, headers = TURTLE) }
+                    val extensionRecords = records.filter { it.fixture == studioFixture }
+                    seedRegistry(postgres, issuer.issuerUri, records, extensionRecords)
+                    val index = bundles.resolve("${studioFixture.bundleId}.json")
+                    val sealed = SealedBundle(Files.readAllBytes(index), json.readTree(Files.readAllBytes(index)).required("documents")
+                        .values().associate { it.text("sha256") to bundles.resolve(it.text("path")) })
+                    val bundledPin = expected.getValue(cases.first()).bundleSha
+                    assertEquals(studioPin, sealed.pin(studioFixture.bundleId, bundledPin))
+                    val shapesSha = sealed.documents.entries.single { it.value == shapes }.key
+                    browser(app).use { anonymous ->
+                        anonymous.expectResponse(401, records.first().turtlePath, headers = TURTLE)
+                        for (record in extensionRecords) {
+                            anonymous.expect(401, record.bundlePath)
+                            anonymous.expect(401, record.documentPath(shapesSha))
+                        }
+                    }
                     browser(app).use { outsider ->
                         outsider.login(issuer, "outsider")
-                        for (record in records) outsider.expectResponse(404, record.turtlePath, headers = TURTLE)
+                        for (record in records) {
+                            outsider.expectResponse(404, record.turtlePath, headers = TURTLE)
+                            outsider.expect(404, record.bundlePath)
+                            outsider.expect(404, record.documentPath(shapesSha))
+                        }
                     }
                     browser(app).use { viewer ->
                         viewer.login(issuer, "viewer")
@@ -85,12 +102,53 @@ class HostedCanonicalModelsIntegrationTest {
                             viewer.expectResponse(200, record.turtlePath, headers = TURTLE)
                             viewer.expect(403, "${record.versionPath}/storage-manifest")
                         }
+                        // A version on the bundled assets alone has no bundle of its own; the others answer theirs.
+                        for (record in records - extensionRecords.toSet()) {
+                            viewer.expect(404, record.bundlePath)
+                            viewer.expect(404, record.documentPath(shapesSha))
+                        }
+                        for (record in extensionRecords) {
+                            qualifyBundle(viewer, record, sealed)
+                            viewer.expect(404, record.documentPath("0".repeat(64)))
+                            viewer.expect(404, record.documentPath(studioFixture.bundleId))
+                            viewer.expect(404, "/api/v1/tenants/$TENANT/models/${record.id}/versions/version-unknown/asset-bundle")
+                        }
+                        // A document that no longer has the SHA-256 of the index is not sent. The rest of the bundle is.
+                        for (change in listOf(::withoutFile, ::withTamperedFile)) change(shapes) {
+                            for (record in extensionRecords) {
+                                assertEquals("unavailable", viewer.expect(503, record.documentPath(shapesSha)).text("code"))
+                                qualifyBundle(viewer, record, SealedBundle(sealed.index, sealed.documents - shapesSha))
+                            }
+                        }
+                        // Without an index the codec would read, nothing of the bundle is sent.
+                        for (change in listOf<(() -> Unit) -> Unit>({ withoutFile(index, it) },
+                            { withContent(index, "{\"documents\": []}".toByteArray(), it) })) change {
+                            for (record in extensionRecords) {
+                                assertEquals("unavailable", viewer.expect(503, record.bundlePath).text("code"))
+                                viewer.expect(503, record.documentPath(shapesSha))
+                            }
+                        }
+                        // An index rewritten after the version was pinned is sent as it is stored. The pin a tool
+                        // computes from it is no longer the version's, which is how the tool finds out.
+                        val rewritten = SealedBundle(sealed.index + '\n'.code.toByte(), sealed.documents)
+                        assertTrue(rewritten.pin(studioFixture.bundleId, bundledPin) != studioPin)
+                        withContent(index, rewritten.index) {
+                            for (record in extensionRecords) qualifyBundle(viewer, record, rewritten)
+                        }
+                        for (record in extensionRecords) qualifyBundle(viewer, record, sealed)
+                    }
+                    // An account that reads one graph of the model reads the metamodel of that graph's version too.
+                    browser(app).use { scoped ->
+                        scoped.login(issuer, "scoped-editor")
+                        for (record in extensionRecords) {
+                            assertFalse(scoped.expect(200, record.versionPath).required("complete").asBoolean())
+                            qualifyBundle(scoped, record, sealed)
+                        }
                     }
                     browser(app).use { admin ->
                         admin.login(issuer, "admin")
                         val manifests = records.associateWith { record -> qualifyExports(admin, codecDriver, record) }
                         verifyPhysicalRdf(rdf4j, manifests)
-                        val extensionRecords = records.filter { it.fixture == studioFixture }
                         withoutFile(shapes) {
                             verifyUnavailableTurtle(admin, extensionRecords)
                         }
@@ -164,6 +222,29 @@ class HostedCanonicalModelsIntegrationTest {
         }
     }
 
+    private fun withContent(file: Path, content: ByteArray, work: () -> Unit) {
+        val original = Files.readAllBytes(file)
+        Files.write(file, content)
+        try {
+            work()
+        } finally {
+            Files.write(file, original)
+        }
+    }
+
+    /** The platform answers the index byte for byte and each listed document with the SHA-256 the index gives it. */
+    private fun qualifyBundle(browser: HostedTestBrowser, record: Published, sealed: SealedBundle) {
+        val index = browser.expectResponse(200, record.bundlePath)
+        assertEquals("application/json", index.headers().firstValue("Content-Type").orElseThrow().substringBefore(';'))
+        assertArrayEquals(sealed.index, index.body())
+        for ((sha256, file) in sealed.documents) {
+            val document = browser.expectResponse(200, record.documentPath(sha256), headers = TURTLE)
+            assertEquals("text/turtle", document.headers().firstValue("Content-Type").orElseThrow().substringBefore(';'))
+            assertArrayEquals(Files.readAllBytes(file), document.body())
+            assertEquals(sha256, digest(document.body()))
+        }
+    }
+
     private fun verifyUnavailableTurtle(browser: HostedTestBrowser, records: List<Published>) {
         for (record in records) {
             browser.expectResponse(503, record.turtlePath, headers = TURTLE)
@@ -223,19 +304,23 @@ class HostedCanonicalModelsIntegrationTest {
         assertTrue(pin.text("sha256").matches(Regex("[a-f0-9]{64}")))
     }
 
-    private fun seedRegistry(postgres: PostgreSQLContainer, issuer: String, records: List<Published>) {
+    private fun seedRegistry(postgres: PostgreSQLContainer, issuer: String, records: List<Published>, scoped: List<Published>) {
         db(postgres).use { db ->
             db.autoCommit = false
             mutate(db, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Canonical models")
             mutate(db, "INSERT INTO workspaces (tenant_id, id, name) VALUES (?, ?, ?)", TENANT, "models", "Models")
-            for (subject in listOf("admin", "viewer", "outsider")) {
+            for (subject in listOf("admin", "viewer", "scoped-editor", "outsider")) {
                 mutate(db, "INSERT INTO principals (issuer, subject) VALUES (?, ?)", issuer, subject)
             }
             val membership = "INSERT INTO workspace_memberships (tenant_id, workspace_id, issuer, subject, role) VALUES (?, ?, ?, ?, ?)"
             mutate(db, membership, TENANT, "models", issuer, "admin", "administrator")
             mutate(db, membership, TENANT, "models", issuer, "viewer", "viewer")
+            mutate(db, membership, TENANT, "models", issuer, "scoped-editor", "viewer")
             val bind = "INSERT INTO hosted_model_bindings (tenant_id, model_id, workspace_id, model_iri, backend) VALUES (?, ?, ?, ?, ?)"
             for (record in records) mutate(db, bind, TENANT, record.id, "models", record.fixture.modelIri, record.backend)
+            // One member reads the views graph only.
+            for (record in scoped) mutate(db, """INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
+                VALUES (?, ?, ?, ?, ARRAY['views'], ARRAY[]::text[])""", TENANT, record.id, issuer, "scoped-editor")
             db.commit()
         }
     }
@@ -287,6 +372,19 @@ class HostedCanonicalModelsIntegrationTest {
         val versionPath = "/api/v1/tenants/$TENANT/models/$id/versions/$version"
         val rdfPath = "$versionPath/rdf"
         val turtlePath = "$versionPath/turtle"
+        val bundlePath = "$versionPath/asset-bundle"
+        fun documentPath(sha256: String) = "$bundlePath/documents/$sha256"
+    }
+
+    /** A sealed bundle as its directory holds it: the index bytes and each listed document's file by SHA-256. */
+    private class SealedBundle(val index: ByteArray, val documents: Map<String, Path>) {
+        /** The pin a tool computes from what the platform answers, as the codec computes it from the directory. */
+        fun pin(bundleId: String, bundledAssets: String): String {
+            val entries = json.readTree(index).required("documents").values()
+                .map { "${it.text("iri")}\t${it.text("path")}\t${it.text("sha256")}\n" }.sorted().joinToString("")
+            return digest(listOf("linked-archi.model-assets/v1", bundleId, bundledAssets, digest(index), entries)
+                .joinToString("\n").toByteArray())
+        }
     }
 
     private companion object {

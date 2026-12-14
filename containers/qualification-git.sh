@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-for backend in git rdf4j; do
+for backend in git rdf4j started; do
     for role in work published; do
         repo="/git/$role-$backend.git"
         git init --bare --quiet --template= --initial-branch=main "$repo"

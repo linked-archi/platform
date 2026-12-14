@@ -22,6 +22,8 @@ internal data class HostedGitSettings(
         val workUrl: String,
         val publicationUrl: String,
         val identityFile: Path,
+        /** The service identity may write the working repository: delivery starts each branch's working ref. */
+        val startWorkingRefs: Boolean = false,
     )
 }
 
@@ -47,7 +49,7 @@ internal class HostedGitBindings(settings: HostedGitSettings, storage: HostedMod
                 "Each hosted model must use a dedicated Git repository binding."
             }
             put(model, HostedGitBinding(binding.workUrl, binding.publicationUrl, binding.identityFile,
-                knownHosts, outboxRoot, settings.modelFile))
+                knownHosts, outboxRoot, settings.modelFile, binding.startWorkingRefs))
         }
     }
 

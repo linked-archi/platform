@@ -125,7 +125,8 @@ qualify-workspace-delivery: qualification-setup check-docker $(if $(MODEL_CODEC)
 	}
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --workspace "$(WORKSPACE_CHECKOUT)" \
 		--workspace-package "$(WORKSPACE_PACKAGE)" --workspace-sha256 "$(WORKSPACE_SHA256)" \
-		--model-codec "$(or $(MODEL_CODEC),$(CURDIR)/model-codec/dist/model-codec.cjs)" $(if $(HOSTED_JAR),--hosted-jar "$(HOSTED_JAR)")
+		--model-codec "$(or $(MODEL_CODEC),$(CURDIR)/model-codec/dist/model-codec.cjs)" $(if $(HOSTED_JAR),--hosted-jar "$(HOSTED_JAR)") \
+		$(if $(STUDIO_ENGINE),--studio-engine "$(STUDIO_ENGINE)")
 
 qualify-hosted-two-tool qualify-forge-two-tool: qualification-setup check-docker build-model-codec
 	@test -n "$(WORKSPACE_CHECKOUT)" && test -n "$(WORKSPACE_PACKAGE)" && test -n "$(WORKSPACE_SHA256)" && \
@@ -136,7 +137,8 @@ qualify-hosted-two-tool qualify-forge-two-tool: qualification-setup check-docker
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --hosted-git --la-gram-web "$(LA_GRAM_DIST)" \
 		--la-gram-cli "$(LA_GRAM_GIT_CLI)" --workspace "$(WORKSPACE_CHECKOUT)" \
 		--workspace-package "$(WORKSPACE_PACKAGE)" --workspace-sha256 "$(WORKSPACE_SHA256)" \
-		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" $(if $(filter qualify-forge-two-tool,$@),--forge-config "$(FORGE_CONFIG)")
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" $(if $(filter qualify-forge-two-tool,$@),--forge-config "$(FORGE_CONFIG)") \
+		$(if $(STUDIO_ENGINE),--studio-engine "$(STUDIO_ENGINE)")
 
 QUALIFICATION_VENV ?= .local/qualification-venv
 .PHONY: qualification-setup qualify-converters lock-converter-qualification record-converter-qualification

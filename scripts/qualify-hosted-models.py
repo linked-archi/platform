@@ -229,11 +229,14 @@ def main():
                 any((args.hosted_git, args.workspace, args.editing, args.studio_engine, args.la_gram_cli))):
             parser.error(f"{mode} requires --model-codec and runs without other qualification modes")
     elif args.hosted_git:
-        if not args.model_codec or not args.la_gram_cli or (args.workspace and not args.la_gram_web) or args.editing or args.studio_engine:
-            parser.error("--hosted-git requires --model-codec and --la-gram-cli")
+        if (not args.model_codec or not args.la_gram_cli or (args.workspace and not args.la_gram_web) or args.editing or
+                (args.studio_engine and not args.la_gram_web)):
+            parser.error("--hosted-git requires --model-codec and --la-gram-cli; "
+                         "--studio-engine adds a published metamodel set to the two-tool run")
     elif args.workspace:
-        if not args.model_codec or args.editing or args.studio_engine:
-            parser.error("--workspace runs the browser qualification and requires --model-codec")
+        if not args.model_codec or args.editing or (args.studio_engine and not delivery):
+            parser.error("--workspace runs the browser qualification and requires --model-codec; "
+                         "--studio-engine adds a model on an authored extension to the pinned delivery run")
     else:
         if not args.la_gram_cli:
             parser.error("Hosted model qualification requires --la-gram-cli")
@@ -274,12 +277,17 @@ def main():
             report = Path(directory) / "workspace-package.json"
             report.write_text(json.dumps(delivery), encoding="utf-8")
             env["LINKED_ARCHI_TEST_WORKSPACE_DELIVERY"] = str(report)
+        env.pop("LINKED_ARCHI_TEST_STUDIO_FIXTURE", None)
         if args.studio_engine:
             engine = args.studio_engine.resolve(strict=True)
-            subprocess.run(["node", str(ROOT / "scripts/studio-model-qualification.mjs"), str(engine), directory],
+            # The second set of the fixture is for the workspace of the run that publishes it.
+            tenant = ["hosted-git"] if args.hosted_git else []
+            subprocess.run(["node", str(ROOT / "scripts/studio-model-qualification.mjs"), str(engine), directory, *tenant],
                            cwd=ROOT, check=True, timeout=45)
             env["LINKED_ARCHI_TEST_STUDIO_FIXTURE"] = directory
-            tasks.append(":hosted:testCanonicalModels")
+            # The Workspace delivery run opens the fixture's model itself. The other modes store and export it.
+            if not args.workspace:
+                tasks.append(":hosted:testCanonicalModels")
         if args.editing:
             tasks.append(":hosted:testEditing")
         if args.hosted_git:
@@ -290,7 +298,7 @@ def main():
             provider = nullcontext(forge) if forge is not None else ssh_git_fixture(Path(directory))
             with provider as git:
                 subprocess.run([str(ROOT / "gradlew"), "--no-daemon", "--console=plain", ":hosted:testHostedGit"],
-                               cwd=ROOT, check=True, timeout=360, env={**env, **git})
+                               cwd=ROOT, check=True, timeout=540 if args.studio_engine else 360, env={**env, **git})
             return
         subprocess.run([str(ROOT / "gradlew"), "--no-daemon", "--console=plain", *tasks],
                        cwd=ROOT, check=True, timeout=360, env=env)

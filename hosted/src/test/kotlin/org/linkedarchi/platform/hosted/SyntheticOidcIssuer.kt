@@ -116,7 +116,7 @@ internal class SyntheticOidcIssuer : AutoCloseable {
         "id_token_signing_alg_values_supported" to listOf("RS256"),
         "token_endpoint_auth_methods_supported" to listOf("client_secret_basic", "client_secret_post"),
         "code_challenge_methods_supported" to listOf("S256"),
-        "scopes_supported" to listOf("openid", "profile"),
+        "scopes_supported" to listOf("openid", "profile", "email"),
     ))
 
     private fun authorize(exchange: HttpExchange) {
@@ -179,7 +179,13 @@ internal class SyntheticOidcIssuer : AutoCloseable {
             JWSHeader.Builder(JWSAlgorithm.RS256).type(JOSEObjectType.JWT).keyID(key.keyID).build(),
             JWTClaimsSet.Builder().issuer(login.issuer).subject(login.subject).audience(login.audience)
                 .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(300)))
-                .claim("nonce", authorization.nonce).build(),
+                .claim("nonce", authorization.nonce)
+                .apply {
+                    // As a provider does with the email scope: each account's address, verified except one's.
+                    if ("email" in authorization.scope.split(' '))
+                        claim("email", "${login.subject}@example.test").claim("email_verified", login.subject != "unverified")
+                }
+                .build(),
         )
         jwt.sign(RSASSASigner(key))
         return jwt.serialize()
@@ -199,7 +205,8 @@ internal class SyntheticOidcIssuer : AutoCloseable {
     }
 
     private companion object {
-        val testSubjects = setOf("viewer", "analyst", "editor", "git-editor", "scoped-editor", "curator", "scoped-curator", "admin", "outsider")
+        val testSubjects = setOf("viewer", "analyst", "editor", "git-editor", "scoped-editor", "curator", "scoped-curator", "admin",
+            "outsider", "invitee", "unverified")
         val pkceChallenge = Regex("[A-Za-z0-9_-]{43}")
         val pkceVerifier = Regex("[A-Za-z0-9._~-]{43,128}")
 

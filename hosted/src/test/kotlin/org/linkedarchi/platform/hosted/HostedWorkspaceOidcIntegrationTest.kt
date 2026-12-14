@@ -9,6 +9,7 @@ import java.util.HexFormat
 import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
@@ -39,39 +40,98 @@ class HostedWorkspaceOidcIntegrationTest {
         }
         val hostedJar = System.getenv("LINKED_ARCHI_TEST_HOSTED_JAR")?.let { Path.of(it).toRealPath() }
         require(hostedJar == null || delivery != null) { "The packaged test requires a pinned Workspace archive." }
+        // With a Studio fixture, the delivery run also opens a model that pins the fixture's metamodel bundle.
+        val studio = System.getenv("LINKED_ARCHI_TEST_STUDIO_FIXTURE")?.let { Path.of(it).toRealPath() }
+        require(studio == null || delivery != null) { "The extension run requires a pinned Workspace archive." }
+        val bundles = studio?.resolve("bundles")
+        val authored = studio?.let { json.readTree(Files.readAllBytes(it.resolve("studio-qualification.json"))) }
+        // The fixture's second set is generated under the address this installation has for this workspace's sets:
+        // an administrator publishes it in Administration.
+        val publication = authored?.required("publication")?.also {
+            check(it.text("tenant") == TENANT && it.text("workspace") == WORKSPACE) { "The fixture's published set is for another workspace" }
+        }
         val endpoint = HostedRdf4jTestEndpoint(requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_SERVER"),
             requiredEnvironment("LINKED_ARCHI_TEST_RDF4J_REPOSITORY"))
         val gitRoot = temporary.resolve("git")
-        val codec = CanonicalModelCodec(codecEntry)
+        val codec = CanonicalModelCodec(codecEntry, bundles)
         val seed = Files.readString(shopFixture())
-        val models = mapOf(
-            "git" to PublishedModelStore.git(gitRoot).use { seed(it, codec, "shop-git", seed) },
-            "rdf4j" to PublishedModelStore.rdf4j(endpoint.server, endpoint.repository).use { seed(it, codec, "shop-rdf4j", seed) },
+        val stores = mapOf<String, () -> PublishedModelStore>(
+            "git" to { PublishedModelStore.git(gitRoot) },
+            "rdf4j" to { PublishedModelStore.rdf4j(endpoint.server, endpoint.repository) },
         )
+        val models = stores.mapValues { (backend, open) -> open().use { seed(it, codec, backend, "shop-$backend", seed) } }
+        val extensions = if (studio == null || authored == null) emptyMap() else {
+            val input = Files.readString(studio.resolve("studio-shop.trig"))
+            stores.mapValues { (backend, open) ->
+                open().use { seed(it, codec, backend, "studio-$backend", input, authored.text("bundleId")) }
+            }
+        }
+        // A model of each store on the bundled assets, changed by nothing else in the run: an administrator puts
+        // it on the set once the set is published.
+        val adopting = if (publication == null) emptyMap() else
+            stores.mapValues { (backend, open) -> open().use { seed(it, codec, backend, "adopting-$backend", seed) } }
         val kernelAssets = (if (hostedJar == null) workspace else codecEntry.parent.parent)
             .resolve("node_modules/@linked.archi/kernel/assets")
         val hostProperties = if (delivery == null) qualificationHost(workspace) else pinnedHost(kernelAssets, delivery, models)
         val properties = arrayOf("--linked-archi.models.git-root=$gitRoot", "--linked-archi.models.codec=$codecEntry",
-            "--linked-archi.models.rdf4j.server=${endpoint.server}", "--linked-archi.models.rdf4j.repository=${endpoint.repository}")
+            "--linked-archi.models.rdf4j.server=${endpoint.server}", "--linked-archi.models.rdf4j.repository=${endpoint.repository}",
+            *listOfNotNull(bundles?.let { "--linked-archi.models.bundle-directory=$it" },
+                publication?.let { "--linked-archi.web.public-origin=${it.text("origin")}" }).toTypedArray())
         postgres().use { postgres ->
             postgres.start()
             SyntheticOidcIssuer().use { issuer ->
                 val evidence = withHost(hostedJar, postgres, issuer, *properties, *hostProperties) { baseUrl ->
-                    db(postgres).use { seedRegistry(it, issuer.issuerUri, models) }
-                    runWorkspace(workspace, baseUrl, issuer.enableBrowserControl(), models, delivery)
+                    db(postgres).use { seedRegistry(it, issuer.issuerUri, models.values + extensions.values + adopting.values) }
+                    runWorkspace(workspace, baseUrl, issuer.enableBrowserControl(), models, delivery, extensions, authored,
+                        studio?.resolve("published"), adopting)
                 }
-                assertEquals(models.keys, evidence.propertyNames().toSet())
+                assertEquals(models.keys + listOfNotNull(publication?.let { "metamodelSet" }), evidence.propertyNames().toSet())
                 withHost(hostedJar, postgres, issuer, *properties) { baseUrl ->
                     HostedTestBrowser(baseUrl).use { viewer ->
                         viewer.login(issuer, "viewer")
+                        if (publication != null) {
+                            val set = evidence.required("metamodelSet")
+                            checkMetamodelSet(viewer, baseUrl, set, publication, studio.resolve("published"))
+                            db(postgres).use { checkMetamodelSetAudit(it, set, publication) }
+                        }
                         for ((backend, model) in models) {
                             val published = evidence.required(backend)
                             checkPublication(viewer, model, published)
+                            if (published.has("draftTools")) checkDraftTools(viewer, model, published)
                             db(postgres).use {
                                 checkAudit(it, model, published.text("reviewId"), model.branch, issuer.issuerUri, listOf(
                                     Triple("model.change.submit", "editor", model.version),
                                     Triple("model.review.publish", "curator", published.text("versionId")),
                                 ))
+                                if (published.has("invitation")) checkInvitation(it, published.required("invitation"))
+                                // The delivery run that uses the draft tools shares a report definition too.
+                                if (delivery != null && published.has("draftTools"))
+                                    checkSharedReport(it, model, published.required("sharedReport"))
+                                extensions[backend]?.let { extension ->
+                                    val edited = published.required("extension")
+                                    checkExtension(viewer, extension, edited, checkNotNull(authored))
+                                    checkAudit(it, extension, edited.text("reviewId"), extension.branch, issuer.issuerUri, listOf(
+                                        Triple("model.change.submit", "editor", extension.version),
+                                        Triple("model.review.publish", "curator", edited.text("versionId")),
+                                    ))
+                                }
+                                adopting[backend]?.let { adopted ->
+                                    val adoption = published.required("adoption")
+                                    val set = evidence.required("metamodelSet")
+                                    checkAdoption(viewer, adopted, adoption, set, checkNotNull(publication))
+                                    checkAudit(it, adopted, adoption.text("reviewId"), adopted.branch, issuer.issuerUri, listOf(
+                                        Triple("model.change.submit", "admin", adopted.version),
+                                        Triple("model.review.publish", "curator", adoption.text("versionId")),
+                                    ))
+                                    val element = adoption.required("element")
+                                    checkAudit(it, adopted, element.text("reviewId"), adopted.branch, issuer.issuerUri, listOf(
+                                        Triple("model.change.submit", "admin", adoption.text("versionId")),
+                                        Triple("model.review.publish", "curator", element.text("versionId")),
+                                    ))
+                                    // The adoption names the set in its records. The change after it adopts nothing.
+                                    checkAdoptionAudit(it, adopted, adoption.text("reviewId"), set.text("id"))
+                                    checkAdoptionAudit(it, adopted, element.text("reviewId"), null)
+                                }
                                 if (delivery == null) {
                                     val merge = published.required("merge")
                                     checkResolution(viewer, model, merge)
@@ -117,15 +177,17 @@ class HostedWorkspaceOidcIntegrationTest {
         )
     }
 
-    private fun seed(store: PublishedModelStore, codec: CanonicalModelCodec, model: String, input: String): Seed {
-        val branch = store.provisionNormalized(TENANT, model, input, "trig", codec, "la-gram-bundled")
+    private fun seed(store: PublishedModelStore, codec: CanonicalModelCodec, backend: String, model: String, input: String,
+                     bundle: String = "la-gram-bundled"): Seed {
+        val branch = store.provisionNormalized(TENANT, model, input, "trig", codec, bundle)
         val version = branch.getValue("headVersion") as String
         val stored = checkNotNull(store.version(TENANT, model, version))
         val pin = json.valueToTree<JsonNode>(stored.manifest.getValue("assetBundle"))
-        return Seed(model, branch.getValue("id") as String, version, stored.trig.toByteArray(), pin.text("sha256"))
+        assertEquals(bundle, pin.text("id"))
+        return Seed(model, branch.getValue("id") as String, version, stored.trig.toByteArray(), pin.text("sha256"), backend)
     }
 
-    private fun seedRegistry(connection: Connection, issuer: String, models: Map<String, Seed>) {
+    private fun seedRegistry(connection: Connection, issuer: String, models: Collection<Seed>) {
         connection.autoCommit = false
         mutate(connection, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Workspace OIDC qualification")
         mutate(connection, "INSERT INTO workspaces (tenant_id, id, name) VALUES (?, ?, ?)", TENANT, WORKSPACE, "Architecture")
@@ -150,8 +212,8 @@ class HostedWorkspaceOidcIntegrationTest {
             INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
             VALUES (?, ?, ?, ?, ?::text[], ?::text[])
         """.trimIndent()
-        for ((backend, model) in models) {
-            mutate(connection, insertModel, TENANT, model.id, WORKSPACE, MODEL_IRI, backend)
+        for (model in models) {
+            mutate(connection, insertModel, TENANT, model.id, WORKSPACE, MODEL_IRI, model.backend)
             for ((subject, _, readGraphs, writeGraphs) in grants) {
                 mutate(connection, insertGrant, TENANT, model.id, issuer, subject, readGraphs, writeGraphs)
             }
@@ -160,7 +222,8 @@ class HostedWorkspaceOidcIntegrationTest {
     }
 
     private fun runWorkspace(workspace: Path, baseUrl: URI, control: SyntheticOidcIssuer.BrowserControl,
-                             models: Map<String, Seed>, delivery: JsonNode?): JsonNode {
+                             models: Map<String, Seed>, delivery: JsonNode?, extensions: Map<String, Seed> = emptyMap(),
+                             authored: JsonNode? = null, published: Path? = null, adopting: Map<String, Seed> = emptyMap()): JsonNode {
         val fixture = if (delivery == null) workspace.resolve("scripts/verify-hosted-oidc.mjs")
             else platformFile("scripts/verify-hosted-workspace-delivery.mjs")
         check(Files.isRegularFile(fixture)) { "The Workspace browser qualification script is missing" }
@@ -181,17 +244,22 @@ class HostedWorkspaceOidcIntegrationTest {
         ) else mapOf(
             "workspaceRoot" to workspace.toString(),
             "package" to delivery,
-            "models" to models.mapValues { (_, model) ->
-                mapOf("id" to model.id, "branch" to model.branch, "version" to model.version, "sha256" to digest(model.trig),
-                    "assetSha256" to model.assetSha256)
-            },
-        )
+            "models" to models.mapValues { (_, model) -> model.input() },
+        ) + if (authored == null) emptyMap() else mapOf("extension" to mapOf(
+            "bundleId" to authored.text("bundleId"), "fieldIri" to authored.text("fieldIri"),
+            "models" to extensions.mapValues { (_, model) -> model.input() },
+            // The files an administrator chooses in Administration, and what the fixture says they are.
+            "publication" to authored.required("publication"), "publishedDirectory" to checkNotNull(published).toString(),
+            // The models that take the published set, one of each store.
+            "adopting" to adopting.mapValues { (_, model) -> model.input() },
+        ))
         Files.write(config, json.writeValueAsBytes(common + inputs))
         val process = ProcessBuilder("node", fixture.toString(), config.toString()).directory(workspace.toFile())
             .redirectErrorStream(true).redirectOutput(log.toFile()).start()
         try {
-            assertTrue(process.waitFor(180, TimeUnit.SECONDS), "Workspace browser qualification timed out")
+            assertTrue(process.waitFor(if (authored == null) 180 else 420, TimeUnit.SECONDS), "Workspace browser qualification timed out")
             assertEquals(0, process.exitValue()) { Files.readString(log).takeLast(10_000) }
+            Files.readAllLines(log).filter { it.startsWith("PASS ") }.forEach(::println)
             assertTrue(Files.isRegularFile(evidence), "Workspace browser qualification did not write publication evidence")
             return json.readTree(Files.readAllBytes(evidence))
         } finally {
@@ -231,6 +299,196 @@ class HostedWorkspaceOidcIntegrationTest {
         assertEquals(metadata.text("sha256"), digest(rdf))
     }
 
+    /**
+     * The reviewed spreadsheet import and the diagram made in Workspace are in the published version, read after
+     * the restart: the names they add, and none of the names the import replaced (E3, hosted W06 and W07).
+     */
+    private fun checkDraftTools(browser: HostedTestBrowser, model: Seed, evidence: JsonNode) {
+        val tools = evidence.required("draftTools")
+        val published = browser.expectResponse(200, "${model.path}/versions/${evidence.text("versionId")}/rdf", headers = TRIG)
+            .body().decodeToString()
+        val seed = model.trig.decodeToString()
+        val literals = { key: String -> tools.required(key).values().map { "\"${it.stringValue()}\"" } }
+        assertTrue(literals("added").size == 3 && literals("replaced").size == 2)
+        for (literal in literals("added")) {
+            assertTrue(published.contains(literal), literal)
+            assertFalse(seed.contains(literal), literal)
+        }
+        for (literal in literals("replaced")) {
+            assertTrue(seed.contains(literal), literal)
+            assertFalse(published.contains("$literal@en"), literal)
+        }
+        assertTrue(tools.text("view").startsWith(MODEL_IRI.substringBeforeLast('/') + "/"))
+    }
+
+    /**
+     * The field of the authored extension that Workspace edited is in the published version, read after the
+     * restart, and the version still pins the bundle the model was stored with (E3, hosted W08 step 1).
+     */
+    private fun checkExtension(browser: HostedTestBrowser, model: Seed, evidence: JsonNode, authored: JsonNode) {
+        val version = evidence.text("versionId")
+        assertEquals(version, browser.expect(200, "${model.path}/branches/${model.branch}").text("headVersion"))
+        val metadata = browser.expect(200, "${model.path}/versions/$version")
+        assertEquals(listOf(model.version), metadata.required("parents").values().map { it.stringValue() })
+        assertEquals(mapOf("id" to authored.text("bundleId"), "sha256" to model.assetSha256),
+            metadata.required("assetBundle").properties().associate { (key, value) -> key to value.stringValue() })
+        // The fixture gives the field the only "Standard" of the model, whatever prefix the stored RDF writes it with.
+        val field = authored.text("fieldIri").substringAfterLast('#')
+        val published = browser.expectResponse(200, "${model.path}/versions/$version/rdf", headers = TRIG).body().decodeToString()
+        val value = evidence.text("value")
+        val seed = model.trig.decodeToString()
+        assertTrue(seed.contains(field) && seed.contains("\"Standard\"") && !seed.contains("\"$value\""))
+        assertTrue(published.contains(field) && published.contains("\"$value\""), "The published version has the edited field")
+        assertFalse(published.contains("\"Standard\""), "The published version no longer has the seed's value")
+        // The bundle is answered for the new version as for the seed: both pin the same one.
+        assertArrayEquals(browser.expectResponse(200, "${model.path}/versions/${model.version}/asset-bundle").body(),
+            browser.expectResponse(200, "${model.path}/versions/$version/asset-bundle").body())
+    }
+
+    /**
+     * The set an administrator published in Administration is the workspace's after the restart: listed for a
+     * member who only reads, with the fixture's files under the IRIs Workspace named them by, and answered to
+     * anyone at those addresses (E3, hosted W08 step 2a).
+     */
+    private fun checkMetamodelSet(browser: HostedTestBrowser, baseUrl: URI, evidence: JsonNode, publication: JsonNode, files: Path) {
+        val listed = browser.expect(200, "/api/v1/tenants/$TENANT/workspaces/$WORKSPACE/asset-bundles")
+        assertFalse(listed.required("publish").asBoolean())
+        val bundle = listed.required("bundles").values().single()
+        val id = evidence.text("id")
+        assertEquals(mapOf("id" to id, "sha256" to evidence.text("sha256"), "namespace" to publication.text("namespace")),
+            listOf("id", "sha256", "namespace").associateWith { bundle.text(it) })
+        // Workspace names a document as the kernel does for a set of files: by its IRI without a local name.
+        val sent = publication.required("documents").values().map { document ->
+            val name = document.text("name")
+            Triple(document.text("iri").substringBefore('#') + "#", name, Files.readAllBytes(files.resolve(name)))
+        }
+        assertEquals(sent.map { (iri, name, bytes) -> listOf(iri, "$id/$name", digest(bytes)) }.toSet(),
+            bundle.required("documents").values().map { listOf(it.text("iri"), it.text("path"), it.text("sha256")) }.toSet())
+        assertEquals(digest(sent.map { (iri, name, bytes) -> "$iri\t$name\t${digest(bytes)}\n" }.sorted().joinToString("").toByteArray()), id)
+        assertEquals(listOf(listOf(publication.text("manifestIri"), "Service operations Metamodel", "1.0")),
+            bundle.required("metamodels").values().map { listOf(it.text("iri"), it.text("name"), it.text("version")) })
+        HostedTestBrowser(baseUrl).use { anonymous ->
+            for ((iri, _, bytes) in sent) {
+                val response = anonymous.expectResponse(200, URI(iri).path, headers = mapOf("Accept" to "text/turtle"))
+                assertArrayEquals(bytes, response.body(), iri)
+                assertEquals("*", response.headers().firstValue("Access-Control-Allow-Origin").orElse(null))
+            }
+            anonymous.expect(401, "/api/v1/tenants/$TENANT/workspaces/$WORKSPACE/asset-bundles")
+        }
+    }
+
+    /**
+     * The model an administrator put on the published set, read after the restart. The version the curator
+     * published for the adoption pins the set and declares its metamodel; the version before it keeps the bundled
+     * assets, and the bundle answered for the new version is the set as its workspace keeps it. The head is the
+     * change made after it, on the same pin: an element of the type the set adds, with the field the set requires
+     * (E3, hosted W08 step 2c).
+     */
+    private fun checkAdoption(browser: HostedTestBrowser, model: Seed, evidence: JsonNode, set: JsonNode, publication: JsonNode) {
+        val version = evidence.text("versionId")
+        val metadata = browser.expect(200, "${model.path}/versions/$version")
+        assertEquals(listOf(model.version), metadata.required("parents").values().map { it.stringValue() })
+        val pin = { node: JsonNode -> node.required("assetBundle").properties().associate { (key, value) -> key to value.stringValue() } }
+        val adopted = mapOf("id" to set.text("id"), "sha256" to set.text("sha256"))
+        assertEquals(adopted, pin(metadata))
+        assertEquals(mapOf("id" to "la-gram-bundled", "sha256" to model.assetSha256),
+            pin(browser.expect(200, "${model.path}/versions/${model.version}")))
+        // The metamodel of the set, by its name in the set's namespace, whatever prefix the stored RDF writes it with.
+        val declared = publication.text("manifestIri").substringAfterLast('#').substringAfterLast('/')
+        val published = browser.expectResponse(200, "${model.path}/versions/$version/rdf", headers = TRIG).body()
+        assertEquals(metadata.text("sha256"), digest(published))
+        assertTrue(declared.isNotEmpty() && published.decodeToString().contains(declared), "The published version declares the set's metamodel")
+        assertFalse(model.trig.decodeToString().contains(declared), "The version before the adoption declares no metamodel of the set")
+        val stored = browser.expectResponse(200, "/api/v1/tenants/$TENANT/workspaces/$WORKSPACE/asset-bundles/${set.text("id")}").body()
+        assertArrayEquals(stored, browser.expectResponse(200, "${model.path}/versions/$version/asset-bundle").body())
+
+        val element = evidence.required("element")
+        val head = element.text("versionId")
+        assertEquals(head, browser.expect(200, "${model.path}/branches/${model.branch}").text("headVersion"))
+        val later = browser.expect(200, "${model.path}/versions/$head")
+        assertEquals(listOf(version), later.required("parents").values().map { it.stringValue() })
+        assertEquals(adopted, pin(later))
+        assertArrayEquals(stored, browser.expectResponse(200, "${model.path}/versions/$head/asset-bundle").body())
+        // The type and the field by their names in the set's namespace; the element by its name and the field's value.
+        val terms = listOf("typeIri", "fieldIri").map { publication.text(it).substringAfterLast('#') } +
+            listOf("name", "value").map { "\"${element.text(it)}\"" }
+        val used = browser.expectResponse(200, "${model.path}/versions/$head/rdf", headers = TRIG).body().decodeToString()
+        assertEquals(later.text("sha256"), digest(used.toByteArray()))
+        for (term in terms) {
+            assertTrue(term.length > 2 && used.contains(term), "The head has $term")
+            assertFalse(published.decodeToString().contains(term), "The adoption itself has no $term")
+        }
+    }
+
+    /** The submission and the publication of a review, with the set each names in its record: an adoption's, or none. */
+    private fun checkAdoptionAudit(db: Connection, model: Seed, reviewId: String, set: String?) {
+        db.prepareStatement("""
+            SELECT action, actor_subject, details->>'assetBundle' FROM audit_events
+             WHERE tenant_id = ? AND model_id = ? AND review_id = ? AND outcome = 'succeeded' ORDER BY id
+        """.trimIndent()).use { statement ->
+            statement.setString(1, TENANT)
+            statement.setString(2, model.id)
+            statement.setString(3, reviewId)
+            statement.executeQuery().use { rows ->
+                val events = buildList { while (rows.next()) add((1..3).map(rows::getString)) }
+                assertEquals(listOf(listOf("model.change.submit", "admin", set), listOf("model.review.publish", "curator", set)), events)
+            }
+        }
+    }
+
+    /** One record of the publication, by the administrator: the refused and the repeated requests left none. */
+    private fun checkMetamodelSetAudit(db: Connection, evidence: JsonNode, publication: JsonNode) {
+        db.prepareStatement("""
+            SELECT actor_subject, outcome, details->>'bundle', details->>'sha256', details->>'namespace' FROM audit_events
+             WHERE tenant_id = ? AND workspace_id = ? AND action = 'workspace.asset-bundle.publish' ORDER BY id
+        """.trimIndent()).use { statement ->
+            statement.setString(1, TENANT)
+            statement.setString(2, WORKSPACE)
+            statement.executeQuery().use { rows ->
+                val events = buildList { while (rows.next()) add((1..5).map(rows::getString)) }
+                assertEquals(listOf(listOf("admin", "succeeded", evidence.text("id"), evidence.text("sha256"),
+                    publication.text("namespace"))), events)
+            }
+        }
+    }
+
+    /** The administrator's invitation and its acceptance by the invited account, each recorded once (TEN-04). */
+    private fun checkInvitation(db: Connection, evidence: JsonNode) {
+        db.prepareStatement("""
+            SELECT action, actor_subject, details->>'member' FROM audit_events
+             WHERE tenant_id = ? AND workspace_id = ? AND details->>'invitation' = ? ORDER BY id
+        """.trimIndent()).use { statement ->
+            statement.setString(1, TENANT)
+            statement.setString(2, WORKSPACE)
+            statement.setString(3, evidence.text("invitation"))
+            statement.executeQuery().use { rows ->
+                val events = buildList { while (rows.next()) add(listOf(rows.getString(1), rows.getString(2), rows.getString(3))) }
+                assertEquals(listOf(listOf("workspace.invitation.create", "admin", null),
+                    listOf("workspace.invitation.accept", "invitee", evidence.text("member"))), events)
+            }
+        }
+    }
+
+    /** The editor's shared report definition and its removal by the curator, each recorded once for the model. */
+    private fun checkSharedReport(db: Connection, model: Seed, evidence: JsonNode) {
+        db.prepareStatement("""
+            SELECT action, actor_subject, workspace_id, details->>'name' FROM audit_events
+             WHERE tenant_id = ? AND model_id = ? AND details->>'definition' = ? AND outcome = 'succeeded' ORDER BY id
+        """.trimIndent()).use { statement ->
+            statement.setString(1, TENANT)
+            statement.setString(2, model.id)
+            statement.setString(3, evidence.text("id"))
+            statement.executeQuery().use { rows ->
+                val events = buildList {
+                    while (rows.next()) add(listOf(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4)))
+                }
+                val name = evidence.text("name")
+                assertEquals(listOf(listOf("model.report-definition.add", "editor", WORKSPACE, name),
+                    listOf("model.report-definition.remove", "curator", WORKSPACE, name)), events)
+            }
+        }
+    }
+
     private fun checkAudit(db: Connection, model: Seed, reviewId: String, branchId: String, issuer: String,
                            expected: List<Triple<String, String, String>>) {
         db.prepareStatement("""
@@ -256,8 +514,10 @@ class HostedWorkspaceOidcIntegrationTest {
         }
     }
 
-    private data class Seed(val id: String, val branch: String, val version: String, val trig: ByteArray, val assetSha256: String) {
+    private data class Seed(val id: String, val branch: String, val version: String, val trig: ByteArray, val assetSha256: String,
+                            val backend: String) {
         val path = "/api/v1/tenants/$TENANT/models/$id"
+        fun input() = mapOf("id" to id, "branch" to branch, "version" to version, "sha256" to digest(trig), "assetSha256" to assetSha256)
     }
 
     private data class ModelGrant(val subject: String, val role: String, val readGraphs: String, val writeGraphs: String)

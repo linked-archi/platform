@@ -17,6 +17,9 @@ const ASSET_BYTES = 16 * 1024 * 1024;
 
 export class InputError extends Error {}
 
+/** The documents of a sealed bundle, by the address each is read from. */
+export type SealedDocuments = ReadonlyMap<string, AssetDocument>;
+
 export function requireInput(condition: unknown, message: string): asserts condition {
   if (!condition) throw new InputError(message);
 }
@@ -143,5 +146,5 @@ export function openAssetBundle(bundleId: string, directory?: string, expected?:
         origin: 'bundled', location: path, role: asset?.role };
     },
   };
-  return { source, pin: { id: bundleId, sha256: digest } };
+  return { source, pin: { id: bundleId, sha256: digest }, documents: extension?.documents };
 }

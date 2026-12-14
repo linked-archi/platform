@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { button, hostedWorkspaceBrowser, name, readHostedBrowserConfig, sha256 } from './hosted-workspace-browser.mjs';
@@ -34,7 +34,154 @@ async function rename(actor, before, after) {
   await name(actor, after).waitFor();
 }
 
-async function qualifyOptionalReview(browser, model, editor, defaultModel) {
+/**
+ * An administrator revokes and restores a member's access to one model in Administration (TEN-04). Members
+ * that signed in are named by the address their identity provider verified.
+ */
+async function qualifyMembers(admin, editor, viewer, model, membersPath) {
+  const row = admin.workspace.getByRole('row').filter({ has: admin.page.getByText('viewer', { exact: true }) });
+  const access = admin.workspace.getByRole('combobox', { name: `Access to ${model.id}`, exact: true });
+  const listed = await json(admin, membersPath);
+  const member = listed.members.find(item => item.subject === 'viewer');
+  assert.equal(listed.members.find(item => item.self).subject, 'admin');
+  await admin.workspace.getByRole('heading', { name: 'Members and access', exact: true }).waitFor();
+  await row.getByText(`${model.id} Reads the model. Can: open the model.`).waitFor();
+
+  await button(admin, 'Change viewer@example.test').click();
+  await access.selectOption('none');
+  const revoked = await clickApi(admin, button(admin, 'Save member'), `${membersPath}/${member.id}`, 'PUT', 200);
+  assert.notEqual(revoked.revision, listed.revision);
+  await row.getByText(`${model.id} No access.`).waitFor();
+  await get(viewer.context.request, viewer.modelPath + '/branches', 404);
+
+  // A change prepared against the earlier list is refused, and one without the session CSRF token as well.
+  const stale = { 'If-Match': `"${listed.revision}"`, [admin.session.csrfHeader]: admin.session.csrfToken };
+  const refused = await admin.context.request.delete(`${config.baseUrl}${membersPath}/${member.id}`, { headers: stale });
+  assert.equal(refused.status(), 412);
+  const forged = await admin.context.request.delete(`${config.baseUrl}${membersPath}/${member.id}`,
+    { headers: { 'If-Match': `"${revoked.revision}"` } });
+  assert.equal(forged.status(), 403);
+
+  await button(admin, 'Change viewer@example.test').click();
+  await access.selectOption('read');
+  const restored = await clickApi(admin, button(admin, 'Save member'), `${membersPath}/${member.id}`, 'PUT', 200);
+  assert.deepEqual(restored.members.find(item => item.subject === 'viewer'), member);
+  await get(viewer.context.request, viewer.modelPath + '/branches');
+
+  const administration = editor.workspace.getByRole('link', { name: 'Administration', exact: true });
+  assert.equal(await administration.count(), 0);
+  await get(editor.context.request, membersPath, 403);
+
+  // An account made administrator while its Workspace is open gets the section when its access is next read,
+  // here by opening Review, without reloading the page; and loses it the same way.
+  const promotedMember = (await json(admin, membersPath)).members.find(item => item.subject === 'editor');
+  const setEditorRole = async role => {
+    await button(admin, 'Change editor@example.test').click();
+    await admin.workspace.getByRole('combobox', { name: 'Role', exact: true }).selectOption(role);
+    return clickApi(admin, button(admin, 'Save member'), `${membersPath}/${promotedMember.id}`, 'PUT', 200);
+  };
+  const readAccess = () => Promise.all([
+    editor.page.waitForResponse(item => item.url() === config.baseUrl + editor.modelPath + '/editing-access' && item.ok()),
+    editor.review.click(),
+  ]);
+  assert.equal((await setEditorRole('administrator')).members.find(item => item.id === promotedMember.id).role, 'administrator');
+  await readAccess();
+  const [listedByEditor] = await Promise.all([
+    editor.page.waitForResponse(item => item.url() === config.baseUrl + membersPath && item.request().method() === 'GET'),
+    administration.click(),
+  ]);
+  assert.equal(listedByEditor.status(), 200);
+  assert.equal((await listedByEditor.json()).members.find(item => item.self).subject, 'editor');
+  await editor.workspace.getByRole('heading', { name: 'Members and access', exact: true }).waitFor();
+  assert.deepEqual((await setEditorRole('editor')).members.find(item => item.id === promotedMember.id), promotedMember);
+  await readAccess();
+  await administration.waitFor({ state: 'detached' });
+  await get(editor.context.request, membersPath, 403);
+  await editor.inventory.click();
+}
+
+/**
+ * An administrator invites an address in Administration and copies the link; the invitee opens it signed out,
+ * signs in with that verified address, accepts and lands in Workspace on the model the invitation opens (TEN-04).
+ */
+async function qualifyInvitation(browser, admin, model, membersPath) {
+  const address = 'invitee@example.test';
+  const linkField = admin.workspace.getByRole('textbox', { name: 'Invitation link', exact: true });
+  const invite = async email => {
+    await button(admin, 'Invite by e-mail').click();
+    await admin.workspace.getByRole('textbox', { name: 'E-mail address', exact: true }).fill(email);
+    await admin.workspace.getByRole('combobox', { name: `Access to ${model.id}`, exact: true }).selectOption('read');
+    const listed = await clickApi(admin, button(admin, 'Create invitation link'), `${membersPath}/invitations`, 'POST', 201);
+    const link = `${config.baseUrl}/invitations/${listed.created.token}`;
+    assert.equal(await linkField.inputValue(), link);
+    return { listed, link };
+  };
+
+  const { listed, link } = await invite(address);
+  const pending = admin.workspace.getByRole('row').filter({ has: admin.page.getByRole('rowheader', { name: address, exact: true }) });
+  await pending.getByText(`${model.id} Reads the model. Can: open the model.`).waitFor();
+  await admin.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: config.baseUrl });
+  await button(admin, 'Copy link').click();
+  await admin.workspace.getByText('Link copied.', { exact: true }).waitFor();
+  assert.equal(await admin.page.evaluate(() => navigator.clipboard.readText()), link);
+  await button(admin, 'Done').click();
+  assert.equal((await json(admin, membersPath)).invitations.some(item => 'token' in item || 'created' in item), false);
+
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+    const selection = await fetch(config.issuerControlUrl, {
+      method: 'POST', headers: { Authorization: `Bearer ${config.issuerControlSecret}` }, body: 'invitee',
+      signal: AbortSignal.timeout(10_000), redirect: 'error',
+    });
+    assert.equal(selection.status, 204, 'Select the OIDC subject invitee');
+    const offer = await page.goto(link);
+    assert.equal(page.url(), `${config.baseUrl}/invitations/current`, 'The link leads through sign-in to the invitation');
+    assert.match(offer.headers()['content-security-policy'] ?? '', /^default-src 'none'/);
+    assert.equal(offer.headers()['referrer-policy'], 'no-referrer');
+    await page.getByRole('heading', { name: 'Join Architecture', exact: true }).waitFor();
+    await page.getByText(`You are signed in as ${address}.`, { exact: true }).waitFor();
+    await Promise.all([
+      page.waitForURL(url => url.pathname === '/workspace/' && url.searchParams.get('model') === model.id),
+      page.getByRole('button', { name: 'Accept the invitation', exact: true }).click(),
+    ]);
+    await page.getByText('Workspace ready.', { exact: true }).waitFor();
+    const session = await (await get(context.request, '/api/v1/session')).json();
+    assert.equal(session.subject, 'invitee');
+    await get(context.request, `/invitations/${listed.created.token}`, 404, 'text/html');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+
+  // The member list names the new member by address, with the sign-in time; the invitation is spent.
+  const reloaded = await clickApi(admin, button(admin, 'Reload members'), membersPath, 'GET', 200);
+  const joined = reloaded.members.find(item => item.subject === 'invitee');
+  assert.equal(joined.email, address);
+  assert.equal(joined.role, 'viewer');
+  assert(joined.lastSignInAt, 'The invitee sign-in time is recorded');
+  assert.equal(reloaded.invitations.length, 0);
+  const memberRow = admin.workspace.getByRole('row').filter({ has: admin.page.getByText(address, { exact: true }) });
+  await memberRow.locator('time').waitFor();
+
+  // A revoked invitation leaves the list and its link leads nowhere.
+  const revoked = await invite('revoked@example.test');
+  await button(admin, 'Done').click();
+  const invitation = revoked.listed.created.id;
+  await button(admin, 'Revoke the invitation for revoked@example.test').click();
+  const afterRevoke = await clickApi(admin, button(admin, 'Revoke invitation'), `${membersPath}/invitations/${invitation}`, 'DELETE', 200);
+  assert.equal(afterRevoke.invitations.length, 0);
+  await get(admin.context.request, `/invitations/${revoked.listed.created.token}`, 404, 'text/html');
+
+  // Leave the workspace as it was for the next backend.
+  await button(admin, `Remove ${address}`).click();
+  const removed = await clickApi(admin, button(admin, 'Remove member'), `${membersPath}/${joined.id}`, 'DELETE', 200);
+  assert.equal(removed.members.some(item => item.subject === 'invitee'), false);
+  return { invitation: listed.created.id, member: joined.id };
+}
+
+async function qualifyOptionalReview(browser, model, editor, viewer, defaultModel) {
   const admin = await openWorkspace(browser, model, 'admin', defaultModel);
   try {
     const access = await json(admin, admin.modelPath + '/editing-access');
@@ -89,8 +236,319 @@ async function qualifyOptionalReview(browser, model, editor, defaultModel) {
     await editor.review.click();
     assert.equal(await button(editor, 'Submit to branch').count(), 0);
     await editor.inventory.click();
+    await qualifyMembers(admin, editor, viewer, model, policyPath + '/members');
+    const invitation = await qualifyInvitation(browser, admin, model, policyPath + '/members');
     assert.deepEqual(admin.errors, []);
+    return invitation;
   } finally { await admin.context.close(); }
+}
+
+/**
+ * A model whose versions pin a metamodel bundle of their own, an authored extension of ArchiMate 4.0. The page
+ * serves the bundled assets only: Workspace reads the bundle of the open version from the platform, computes
+ * its pin and opens the model when that is the version's. It then names the element's type, the group and the
+ * field as the extension does, draws the element with the extension's notation in the preview and in the staged
+ * editor, finds the draft without the required field in violation, and submits another value, which a curator
+ * reviews and publishes with the pin unchanged.
+ */
+async function qualifyExtension(browser, backend, model, extension) {
+  const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'extension-field-checks.mjs')).href);
+  const editor = await openWorkspace(browser, model, 'editor', false);
+  const curator = await openWorkspace(browser, model, 'curator', false);
+  const viewer = await openWorkspace(browser, model, 'viewer', false);
+  try {
+    const versionPath = `${editor.modelPath}/versions/${model.version}`;
+    const bundlePath = versionPath + '/asset-bundle';
+    const seed = await json(viewer, versionPath);
+    assert.deepEqual(seed.assetBundle, { id: extension.bundleId, sha256: model.assetSha256 });
+    assert.notEqual(model.assetSha256, config.models[backend].assetSha256);
+
+    // The index the platform answers gives the version's pin, computed here as the model codec computes it.
+    const index = await (await get(viewer.context.request, bundlePath)).body();
+    const listed = JSON.parse(index.toString('utf8')).documents;
+    const entries = listed.map(entry => `${entry.iri}\t${entry.path}\t${entry.sha256}\n`).sort().join('');
+    assert.equal(sha256(['linked-archi.model-assets/v1', extension.bundleId, config.models[backend].assetSha256,
+      sha256(index), entries].join('\n')), model.assetSha256);
+    await get(viewer.context.request, `${bundlePath}/documents/${'0'.repeat(64)}`, 404);
+    // Each browser read the index and the documents of the extension through its session, and nothing else of it.
+    for (const actor of [editor, curator, viewer]) {
+      assert.equal(sha256(await actor.responses.get(bundlePath).body()), sha256(index));
+      const read = [...actor.responses.keys()].filter(path => path.startsWith(bundlePath + '/documents/'));
+      assert.deepEqual(read.map(path => path.slice(bundlePath.length + '/documents/'.length)).sort(),
+        listed.map(entry => entry.sha256).sort(), 'Workspace read every document of the pinned bundle');
+      for (const path of read) assert.equal(sha256(await actor.responses.get(path).body()), path.split('/').at(-1));
+    }
+
+    const value = 'Premium';
+    await checks.checkExtensionField(viewer.workspace, extension.fieldIri);
+    await checks.checkExtensionNotation(editor.workspace, 'https://example.org/acme/shop/payments');
+    await checks.replaceRequiredField(editor.workspace, extension.fieldIri, value);
+    await editor.review.click();
+    await editor.workspace.getByRole('textbox', { name: 'Review title', exact: true }).fill('Support tier of Payments');
+    const review = await clickApi(editor, button(editor, 'Submit for review'),
+      `${editor.modelPath}/branches/${model.branch}/change-sets`, 'POST', 201);
+    assert.equal(review.state, 'ready', 'The platform validated the change against the extension');
+    assert.equal(review.baseVersion, model.version);
+    await curator.review.click();
+    await inspectReview(curator, review);
+    await curator.workspace.getByRole('heading', { name: 'Changes by element', exact: true }).waitFor();
+    await checks.checkExtensionFieldInReview(curator.workspace, value);
+    const published = await clickApi(curator, button(curator, 'Publish'), `${editor.modelPath}/reviews/${review.id}/publish`, 'POST', 201);
+    assert.deepEqual(published.parents, [model.version]);
+    assert.deepEqual(published.assetBundle, seed.assetBundle);
+    // The viewer opened the seed. After its refresh the published version, on the same bundle, shows the new value.
+    await viewer.inventory.click();
+    const refresh = button(viewer, 'Refresh version');
+    await Promise.all([
+      viewer.page.waitForResponse(item => item.url() === `${config.baseUrl}${viewer.modelPath}/versions/${published.id}/asset-bundle` && item.ok()),
+      refresh.click(),
+    ]);
+    // The control is disabled while the version opens: enabled again, the session shows the published version.
+    await refresh.and(viewer.workspace.locator('button:enabled')).waitFor();
+    await checks.checkExtensionField(viewer.workspace, extension.fieldIri, value);
+    for (const actor of [editor, curator, viewer]) assert.deepEqual(actor.errors, []);
+    console.log(`PASS ${backend} Workspace ${config.package.version} on the pinned bundle ${extension.bundleId} ${model.assetSha256}: ` +
+      'extension type, field and notation, staged editor, required-field finding, reviewed publication on the same pin');
+    return { reviewId: review.id, versionId: published.id, value };
+  } finally {
+    for (const actor of [editor, curator, viewer]) await actor.context.close();
+  }
+}
+
+/**
+ * An administrator publishes, in Administration, the metamodel set an authoring tool generated under the address
+ * this installation has for the workspace's sets (hosted W08 step 2a). The section says what the chosen files
+ * are before anything is sent, and sends them once the administrator has confirmed that anyone may read them.
+ * The platform refuses a set its kernel does not load, with its reason on the screen; stores the complete set;
+ * answers the same files with the stored set; and keeps what it has when other documents come for the address.
+ * Anyone then reads each document at its address, as Workspace named it.
+ */
+async function qualifyMetamodelSets(browser, model, publication, directory) {
+  const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'metamodel-set-checks.mjs')).href);
+  const setsPath = `/api/v1/tenants/${config.tenantId}/workspaces/${publication.workspace}/asset-bundles`;
+  const workspaceNamespace = `${publication.origin}/meta/${config.tenantId}/${publication.workspace}/`;
+  assert.equal(publication.namespace.startsWith(workspaceNamespace), true);
+  // Workspace names a document as the kernel does for a set of files: by its IRI without a local name.
+  const documents = await Promise.all(publication.documents.map(async ({ iri, name }) => {
+    const buffer = await readFile(join(directory, name));
+    const address = iri.split('#')[0];
+    return { name, address, iri: address + '#', sha256: sha256(buffer), file: { name, mimeType: 'text/turtle', buffer } };
+  }));
+  const files = documents.map(document => document.file);
+  const shown = { metamodel: 'Service operations Metamodel', version: '1.0', manifestIri: publication.manifestIri,
+    namespace: publication.namespace, documents };
+  const shapes = documents.find(document => document.iri === publication.shapesIri);
+  const manifest = documents.find(document => document.address === publication.manifestIri.split('#')[0]);
+  assert(shapes && manifest && documents.length === 5);
+  const admin = await openWorkspace(browser, model, 'admin', false);
+  const anonymous = await browser.newContext();
+  try {
+    const access = await json(admin, admin.modelPath + '/editing-access');
+    // The administrator publishes sets and writes the whole model. Whether a model can take a set is not said
+    // here: the open one is on a bundle of its own, and Workspace offers it none.
+    assert.deepEqual(access.assetBundles, { publish: true, adopt: true });
+    assert.deepEqual(await json(admin, setsPath), { publish: true, namespace: workspaceNamespace, bundles: [] });
+    await get(anonymous.request, new URL(shapes.address).pathname, 404, 'text/turtle');
+    await checks.checkNoMetamodelSets(admin.workspace, workspaceNamespace);
+
+    // Files that are not a set are told before anything is sent.
+    await checks.checkMetamodelSetProblems(admin.workspace, files.filter(file => file !== manifest.file),
+      ['The files declare no metamodel.']);
+    // The platform's kernel decides whether the documents are a metamodel: its reason is shown.
+    const incomplete = documents.filter(document => document !== shapes);
+    const refused = await clickApi(admin,
+      await checks.chooseMetamodelSet(admin.workspace, incomplete.map(document => document.file), { ...shown, documents: incomplete }),
+      setsPath, 'POST', 422);
+    assert.equal(refused.code, 'invalid_asset_bundle');
+    assert.equal(refused.message.includes(publication.shapesIri), true, refused.message);
+    await checks.checkMetamodelSetRefused(admin.workspace, refused.message);
+    assert.deepEqual((await json(admin, setsPath)).bundles, []);
+
+    const sent = admin.page.waitForRequest(request => request.url() === config.baseUrl + setsPath && request.method() === 'POST');
+    const created = await clickApi(admin, await checks.chooseMetamodelSet(admin.workspace, files, shown), setsPath, 'POST', 201);
+    // The request holds the files as they are, and says that the administrator confirmed the public reading.
+    const request = (await sent).postDataJSON();
+    assert.deepEqual(Object.keys(request).sort(), ['documents', 'public']);
+    assert.equal(request.public, true);
+    assert.deepEqual(request.documents.map(document => [document.iri, document.name, sha256(document.content)]).sort(),
+      documents.map(document => [document.iri, document.name, document.sha256]).sort());
+    assert.equal(created.id, sha256(documents.map(document => `${document.iri}\t${document.name}\t${document.sha256}\n`).sort().join('')));
+    assert.equal(created.namespace, publication.namespace);
+    assert.deepEqual(created.metamodels, [{ iri: publication.manifestIri, name: shown.metamodel, version: shown.version }]);
+    assert.deepEqual(created.documents.map(document => [document.iri, document.path, document.sha256]).sort(),
+      documents.map(document => [document.iri, `${created.id}/${document.name}`, document.sha256]).sort());
+    await checks.checkMetamodelSetPublished(admin.workspace, shown);
+    assert.deepEqual((await json(admin, setsPath)).bundles, [created]);
+
+    // Anyone reads a document at its address, without a session.
+    for (const document of documents) {
+      const response = await get(anonymous.request, new URL(document.address).pathname, 200, 'text/turtle');
+      assert.equal(sha256(await response.body()), document.sha256);
+      assert.match(response.headers()['content-type'], /^text\/turtle;\s*charset=utf-8$/i);
+      assert.equal(response.headers()['access-control-allow-origin'], '*');
+    }
+    await get(anonymous.request, setsPath, 401);
+
+    // The same files again are the stored set; other documents for its address are not taken.
+    const repeated = await clickApi(admin,
+      await checks.chooseMetamodelSet(admin.workspace, files, { ...shown, addressHeld: true }), setsPath, 'POST', 200);
+    assert.deepEqual(repeated, created);
+    await checks.checkMetamodelSetPublished(admin.workspace, shown, true);
+    const changed = files.map(file => file === shapes.file
+      ? { ...file, buffer: Buffer.concat([file.buffer, Buffer.from('\n# A later revision.\n')]) } : file);
+    const taken = await clickApi(admin,
+      await checks.chooseMetamodelSet(admin.workspace, changed, { ...shown, addressHeld: true }), setsPath, 'POST', 409);
+    assert.equal(taken.code, 'asset_namespace_taken');
+    await checks.checkMetamodelSetTaken(admin.workspace);
+    assert.deepEqual((await json(admin, setsPath)).bundles, [created]);
+    const stored = await get(anonymous.request, new URL(shapes.address).pathname, 200, 'text/turtle');
+    assert.equal(sha256(await stored.body()), shapes.sha256);
+    await checks.checkAdoptionNotOffered(admin.workspace, publication.namespace);
+
+    // The browser reports the two requests the platform refused, and nothing else.
+    assert.deepEqual(admin.errors.map(error => /status of (\d+)/.exec(error)?.[1]), ['422', '409'], admin.errors.join('\n'));
+    console.log(`PASS Workspace ${config.package.version} publishes the metamodel set ${created.id} at ${created.namespace}: ` +
+      'files named by the kernel, public reading confirmed, kernel refusal shown, same set answered, address kept');
+    return { id: created.id, sha256: created.sha256 };
+  } finally {
+    await anonymous.close();
+    await admin.context.close();
+  }
+}
+
+/**
+ * An administrator puts a model on the set its workspace published (hosted W08 step 2c). The model is on the
+ * bundled assets. Adopt, in Administration, opens a draft of it on the set: Workspace reads the set where the
+ * workspace keeps it, computes its pin and declares its metamodel in the draft, and sends nothing. Submitted
+ * under Review changes, the change set names the set. The review says what publishing it does; a curator
+ * publishes it, and the new version pins the set. Workspace then opens that version on the set, and
+ * Administration marks the set as the open version's. The model then has what the set adds: an element of the
+ * set's type is made, checked against the set's shapes, reviewed under the set's names and published on the pin.
+ */
+async function qualifyAdoption(browser, backend, model, set, publication) {
+  const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'metamodel-set-checks.mjs')).href);
+  const terms = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'extension-field-checks.mjs')).href);
+  const admin = await openWorkspace(browser, model, 'admin', false);
+  const curator = await openWorkspace(browser, model, 'curator', false);
+  try {
+    const setPath = `/api/v1/tenants/${config.tenantId}/workspaces/${publication.workspace}/asset-bundles/${set.id}`;
+    const branch = `${admin.modelPath}/branches/${model.branch}`;
+    const seedPath = `${admin.modelPath}/versions/${model.version}`;
+    const bundled = { id: 'la-gram-bundled', sha256: model.assetSha256 };
+    assert.deepEqual((await json(admin, seedPath)).assetBundle, bundled);
+    assert.equal(model.assetSha256, config.models[backend].assetSha256);
+    // Whoever drafts and writes the whole model may adopt. Administration, where Adopt is, opens for administrators.
+    assert.deepEqual((await json(admin, admin.modelPath + '/editing-access')).assetBundles, { publish: true, adopt: true });
+    assert.deepEqual((await json(curator, curator.modelPath + '/editing-access')).assetBundles, { publish: false, adopt: true });
+    assert.equal(await curator.workspace.getByRole('link', { name: 'Administration', exact: true }).count(), 0);
+
+    await checks.adoptMetamodelSet(admin.workspace, publication.namespace);
+    // Workspace read the index and every document of the set through the administrator's session. The pin of the
+    // set is computed here as the model codec computes it.
+    const index = await (await get(admin.context.request, setPath)).body();
+    const listed = JSON.parse(index.toString('utf8')).documents;
+    const entries = listed.map(entry => `${entry.iri}\t${entry.path}\t${entry.sha256}\n`).sort().join('');
+    assert.equal(sha256(['linked-archi.model-assets/v1', set.id, model.assetSha256, sha256(index), entries].join('\n')), set.sha256);
+    assert.equal(sha256(await admin.responses.get(setPath).body()), sha256(index));
+    const read = [...admin.responses.keys()].filter(path => path.startsWith(setPath + '/documents/'));
+    assert.deepEqual(read.map(path => path.slice(setPath.length + '/documents/'.length)).sort(),
+      listed.map(entry => entry.sha256).sort(), 'Workspace read every document of the set');
+    for (const path of read) assert.equal(sha256(await admin.responses.get(path).body()), path.split('/').at(-1));
+    // The draft is the browser's: the branch has the version it had, and no review.
+    assert.equal((await json(curator, branch)).headVersion, model.version);
+    assert.deepEqual((await json(curator, branch + '/reviews')).reviews, []);
+
+    await checks.checkAdoptionDraft(admin.workspace, publication.namespace);
+    await admin.workspace.getByRole('textbox', { name: 'Review title', exact: true }).fill('Adopt service operations');
+    const sent = admin.page.waitForRequest(request =>
+      request.url() === config.baseUrl + branch + '/change-sets' && request.method() === 'POST');
+    const review = await clickApi(admin, button(admin, 'Submit for review'), branch + '/change-sets', 'POST', 201);
+    assert.deepEqual((await sent).postDataJSON().assetBundle, set);
+    assert.equal(review.state, 'ready', 'The platform validated the model against the set it adopts');
+    assert.equal(review.baseVersion, model.version);
+    assert.deepEqual(review.assetBundle, set);
+    // The change declares the metamodel of the set, which the version it changes does not: by its name in the
+    // set's namespace, whatever prefix the stored RDF writes it with.
+    const reviewPath = `${admin.modelPath}/reviews/${review.id}`;
+    const candidate = await (await get(curator.context.request, reviewPath + '/rdf', 200, 'application/trig')).body();
+    assert.equal(sha256(candidate), review.candidateSha256);
+    const declared = Buffer.from(publication.manifestIri.split(/[#/]/).at(-1));
+    assert(declared.length > 0 && candidate.includes(declared), 'The candidate declares the metamodel of the set');
+    assert.equal((await (await get(curator.context.request, seedPath + '/rdf', 200, 'application/trig')).body()).includes(declared), false);
+    // The draft ended with its submission: the administrator has the version as published, with the review over it.
+    await checks.checkAdoptionReview(admin.workspace, publication.namespace);
+    assert.equal(await admin.workspace.getByRole('textbox', { name: 'Review title', exact: true }).count(), 0);
+
+    await curator.review.click();
+    assert.deepEqual((await inspectReview(curator, review)).assetBundle, set);
+    await checks.checkAdoptionReview(curator.workspace, publication.namespace);
+    await curator.workspace.getByText(review.candidateSha256, { exact: true }).waitFor();
+    const reopened = curator.page.waitForResponse(item =>
+      new URL(item.url()).pathname.startsWith(admin.modelPath + '/versions/') && item.url().endsWith('/asset-bundle') && item.ok());
+    const published = await clickApi(curator, button(curator, 'Publish'), reviewPath + '/publish', 'POST', 201);
+    assert.deepEqual(published.parents, [model.version]);
+    assert.deepEqual(published.assetBundle, set);
+    assert.equal(published.sha256, review.candidateSha256);
+    assert.deepEqual((await json(curator, seedPath)).assetBundle, bundled);
+    // The curator's Workspace opens the version it published, and reads the set for it.
+    const bundlePath = `${admin.modelPath}/versions/${published.id}/asset-bundle`;
+    assert.equal(new URL((await reopened).url()).pathname, bundlePath);
+
+    // The administrator had the earlier version open. After its refresh Workspace has read the bundle of the new
+    // version, which is the set, and shows the version on it.
+    await admin.inventory.click();
+    const refresh = button(admin, 'Refresh version');
+    await Promise.all([
+      admin.page.waitForResponse(item => item.url() === config.baseUrl + bundlePath && item.ok()),
+      refresh.click(),
+    ]);
+    await refresh.and(admin.workspace.locator('button:enabled')).waitFor();
+    assert.equal(sha256(await admin.responses.get(bundlePath).body()), sha256(index));
+    await name(admin, 'Payments').waitFor();
+    // A model takes one set: the section marks it and offers the model no other.
+    await checks.checkMetamodelSetPinned(admin.workspace, publication.namespace);
+
+    // The model has what the set adds. The administrator makes an element of the set's type, which Inventory
+    // offers under the set's name for it, and gives it the field the set requires. The change names no set.
+    const element = { name: 'Ledger', value: 'Extended' };
+    await terms.createExtensionElement(admin.workspace, publication.typeIri, publication.fieldIri, element.name, element.value);
+    await admin.review.click();
+    await admin.workspace.getByRole('textbox', { name: 'Review title', exact: true }).fill('Support of the ledger');
+    const next = admin.page.waitForRequest(request =>
+      request.url() === config.baseUrl + branch + '/change-sets' && request.method() === 'POST');
+    const addition = await clickApi(admin, button(admin, 'Submit for review'), branch + '/change-sets', 'POST', 201);
+    assert.equal('assetBundle' in (await next).postDataJSON(), false, 'A change to a model that is on a set names no set');
+    assert.equal(addition.state, 'ready', 'The platform validated the change against the set the version pins');
+    assert.equal(addition.baseVersion, published.id);
+    assert.equal('assetBundle' in addition, false);
+    // The curator has the version on the set open: the review names the type and the field as the set does.
+    await curator.inventory.click();
+    await curator.review.click();
+    await inspectReview(curator, addition);
+    await curator.workspace.getByRole('heading', { name: 'Changes by element', exact: true }).waitFor();
+    await terms.checkExtensionElementInReview(curator.workspace, element.name, element.value);
+    const added = await clickApi(curator, button(curator, 'Publish'), `${admin.modelPath}/reviews/${addition.id}/publish`, 'POST', 201);
+    assert.deepEqual(added.parents, [published.id]);
+    assert.deepEqual(added.assetBundle, set);
+    assert.equal(added.sha256, addition.candidateSha256);
+    // A member who opens the model now reads the set for its head, and the element as the set describes it.
+    const viewer = await openWorkspace(browser, model, 'viewer', false);
+    try {
+      assert.equal(sha256(await viewer.responses.get(`${viewer.modelPath}/versions/${added.id}/asset-bundle`).body()), sha256(index));
+      await terms.checkExtensionField(viewer.workspace, publication.fieldIri, element.value, element.name);
+      assert.deepEqual(viewer.errors, []);
+    } finally {
+      await viewer.context.close();
+    }
+    for (const actor of [admin, curator]) assert.deepEqual(actor.errors, []);
+    console.log(`PASS ${backend} Workspace ${config.package.version} adopts the metamodel set ${set.id} on ${model.id}: ` +
+      'draft on the set from Administration, change set that names the set, review that says so, published version on the pin ' +
+      `${set.sha256}, then an element of the set's type with its required field, reviewed and published on the same pin`);
+    return { reviewId: review.id, versionId: published.id,
+      element: { reviewId: addition.id, versionId: added.id, name: element.name, value: element.value } };
+  } finally {
+    for (const actor of [admin, curator]) await actor.context.close();
+  }
 }
 
 async function qualify(browser, backend, model) {
@@ -124,10 +582,18 @@ async function qualify(browser, backend, model) {
     assert.equal(denied.status(), 403, 'A write without the session CSRF token is refused');
 
     const renamed = 'Payments pinned Workspace qualification';
-    if (!legacyReviewForm) await qualifyOptionalReview(browser, model, editor, defaultModel);
+    const invitation = legacyReviewForm ? undefined : await qualifyOptionalReview(browser, model, editor, viewer, defaultModel);
     await rename(editor, 'Payments', renamed);
-    const diagramChecks = legacyReviewForm ? undefined : await import(
-      pathToFileURL(join(config.workspaceRoot, 'scripts/review-diagram-checks.mjs')).href);
+    const workspaceChecks = file => import(pathToFileURL(join(config.workspaceRoot, 'scripts', file)).href);
+    const diagramChecks = legacyReviewForm ? undefined : await workspaceChecks('review-diagram-checks.mjs');
+    // A reviewed spreadsheet import and a diagram made from Inventory rows reach the platform in the same
+    // change set as the edits above (E3: hosted W06 and W07).
+    const importChecks = diagramChecks && await workspaceChecks('spreadsheet-import-checks.mjs');
+    const viewChecks = diagramChecks && await workspaceChecks('view-creation-checks.mjs');
+    const reportChecks = diagramChecks && await workspaceChecks('report-version-checks.mjs');
+    const sharedChecks = diagramChecks && await workspaceChecks('shared-report-checks.mjs');
+    await importChecks?.importShopNames(editor.workspace);
+    const created = await viewChecks?.createShopDiagram(editor.workspace);
     const move = await diagramChecks?.stageShopDiagramMove(editor.workspace);
     await editor.review.click();
     if (!legacyReviewForm) await editor.workspace.getByRole('textbox', { name: 'Review title', exact: true }).fill(renamed);
@@ -139,12 +605,20 @@ async function qualify(browser, backend, model) {
     const candidateRdf = await candidate.body();
     assert.equal(sha256(candidateRdf), review.candidateSha256);
     assert(candidateRdf.includes(Buffer.from(`"${renamed}"`)));
+    const draftTools = created && {
+      view: created.iri,
+      added: [viewChecks.createdDiagram.name, ...Object.values(importChecks.importedNames)],
+      replaced: Object.keys(importChecks.importedNames),
+    };
+    for (const literal of draftTools?.added ?? []) assert(candidateRdf.includes(Buffer.from(`"${literal}"`)), literal);
     await curator.review.click();
     const inspected = await inspectReview(curator, review);
     assert.equal(inspected.id, review.id);
     if (diagramChecks) {
       await curator.workspace.getByRole('heading', { name: 'Changes by element', exact: true }).waitFor();
       await diagramChecks.checkShopDiagramComparison(curator.workspace, move);
+      await importChecks.checkImportInReview(curator.workspace);
+      await viewChecks.checkShopDiagramInReview(curator.workspace);
     }
     await curator.workspace.getByText(review.candidateSha256, { exact: true }).waitFor();
     const published = await clickApi(curator, button(curator, 'Publish'), reviewPath + '/publish', 'POST', 201);
@@ -163,12 +637,38 @@ async function qualify(browser, backend, model) {
       assert.equal(await button(curator, 'Publish').count(), 0);
       await diagramChecks.checkShopDiagramComparison(curator.workspace, move);
     }
+    // The viewer still has the seed open: its reports answer from that version, not from the new head.
+    await reportChecks?.checkSeedReports(viewer.workspace);
     await viewer.inventory.click();
     await button(viewer, 'Refresh version').click();
     await name(viewer, renamed).waitFor();
+    if (created) {
+      // The viewer opened the seed: what it shows now comes from the published version alone.
+      await importChecks.checkImportedNames(viewer.workspace);
+      await viewChecks.checkShopDiagram(viewer.workspace, created);
+      await reportChecks.checkPublishedReports(viewer.workspace, renamed);
+    }
+    // An editor shares a report definition with the model's members. The viewer runs it on the version it has
+    // open, where the new diagram leaves no element out of every view, and the curator removes it.
+    let sharedReport;
+    if (sharedChecks) {
+      const definitions = editor.modelPath + '/report-definitions';
+      assert.deepEqual((await json(viewer, definitions)).definitions, []);
+      await sharedChecks.shareUnshownElements(editor.workspace);
+      const listed = (await json(viewer, definitions)).definitions;
+      assert.deepEqual(listed.map(item => [item.name, item.own, item.definition.kind]), [[sharedChecks.sharedReportName, false, 'question']]);
+      await sharedChecks.checkSharedReport(viewer.workspace, 0);
+      await sharedChecks.removeSharedReport(curator.workspace);
+      await sharedChecks.checkSharedReportRemoved(viewer.workspace);
+      assert.deepEqual((await json(editor, definitions)).definitions, []);
+      sharedReport = { id: listed[0].id, name: listed[0].name };
+    }
     for (const actor of [editor, curator, viewer]) assert.deepEqual(actor.errors, []);
-    console.log(`PASS ${backend} Workspace ${config.package.version} package ${config.package.sha256}, OIDC, pinned WASM and metamodel, staged editor, exact publication and reload`);
-    return { reviewId: review.id, versionId: published.id };
+    console.log(`PASS ${backend} Workspace ${config.package.version} package ${config.package.sha256}, OIDC, pinned WASM and metamodel, staged editor, ` +
+      `${invitation ? 'members, invitation, ' : ''}${created ? 'reviewed import, created diagram, reports per version, ' : ''}` +
+      `${sharedReport ? 'shared report definition, ' : ''}exact publication and reload`);
+    return { reviewId: review.id, versionId: published.id, ...(invitation ? { invitation } : {}), ...(draftTools ? { draftTools } : {}),
+      ...(sharedReport ? { sharedReport } : {}) };
   } finally {
     for (const actor of [editor, curator, viewer]) await actor.context.close();
   }
@@ -177,7 +677,22 @@ async function qualify(browser, backend, model) {
 const browser = await launch();
 try {
   const evidence = {};
-  for (const backend of ['git', 'rdf4j']) evidence[backend] = await qualify(browser, backend, config.models[backend]);
+  for (const backend of ['git', 'rdf4j']) {
+    evidence[backend] = await qualify(browser, backend, config.models[backend]);
+    if (config.extension)
+      evidence[backend].extension = await qualifyExtension(browser, backend, config.extension.models[backend], config.extension);
+  }
+  // The sets are the workspace's, which every model of the run is in: published once. The administrator opens a
+  // model whose Payments element the run has not renamed, which is what opening a Workspace waits for.
+  if (config.extension?.publication) {
+    evidence.metamodelSet = await qualifyMetamodelSets(browser, config.extension.models.git, config.extension.publication,
+      config.extension.publishedDirectory);
+    // A model of each store, on the bundled assets and changed by nothing above, takes the published set.
+    for (const backend of ['git', 'rdf4j']) {
+      evidence[backend].adoption = await qualifyAdoption(browser, backend, config.extension.adopting[backend],
+        evidence.metamodelSet, config.extension.publication);
+    }
+  }
   await writeFile(config.evidencePath, JSON.stringify(evidence) + '\n');
 } finally {
   await browser.close();

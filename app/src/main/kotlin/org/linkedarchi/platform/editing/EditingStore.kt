@@ -25,6 +25,9 @@ internal data class ModelKey(val tenantId: String, val modelId: String) {
     init { require(editingId.matches(tenantId) && editingId.matches(modelId)) }
 }
 
+/** The assets every installation of the kernel has: a model on them alone pins no set of its own. */
+internal const val BUNDLED_ASSETS_ID = "la-gram-bundled"
+
 internal data class AssetBundle(val id: String, val sha256: String) {
     fun json() = mapOf("id" to id, "sha256" to sha256)
 }
@@ -99,6 +102,8 @@ internal data class Review(
     val conflicts: List<Map<String, String>> = emptyList(), val findings: List<Map<String, String>> = emptyList(),
     val resolution: ReviewResolution? = null, val resolvedFrom: String? = null,
     val sourceRefresh: SourceRefresh? = null, val createdAt: Instant? = Instant.now(), val message: String? = null,
+    /** The metamodel set this change puts the model on: the version published from it pins the set. */
+    val assetBundle: AssetBundle? = null,
 ) {
     fun summary() = ReviewSummary(id, branchId, targetVersion, state, authorId, origin, createdAt, message)
 
@@ -113,6 +118,7 @@ internal data class Review(
         resolution?.takeIf { it.groups.isNotEmpty() }?.let { put("resolution", it.json()) }
         resolvedFrom?.let { put("resolvedFrom", it) }
         sourceRefresh?.let { put("sourceRefresh", it.json()) }
+        assetBundle?.let { put("assetBundle", it.json()) }
     }
 }
 
@@ -170,6 +176,7 @@ internal object EditingRecords {
         "baseVersion" to review.baseVersion, "sourceVersion" to review.sourceVersion, "candidate" to review.candidate,
         "gitCommit" to review.gitCommit, "conflicts" to review.conflicts, "findings" to review.findings,
         "resolution" to review.resolution?.json(), "resolvedFrom" to review.resolvedFrom, "sourceRefresh" to review.sourceRefresh?.json(),
+        "assetBundle" to review.assetBundle?.json(),
     ))
     fun decodeReview(text: String): Review = parse(text).let {
         Review(it.text("id"), it.text("branchId"), it.text("baseVersion"), it.text("targetVersion"),
@@ -177,7 +184,8 @@ internal object EditingRecords {
             it.optionalText("candidate"), it.optionalText("gitCommit"),
             it.path("conflicts").values().map(::stringMap), it.path("findings").values().map(::stringMap),
             if (it.hasNonNull("resolution")) reviewResolution(it.path("resolution")) else null, it.optionalText("resolvedFrom"),
-            sourceRefresh(it), it.optionalText("createdAt")?.let(Instant::parse), it.optionalText("message"))
+            sourceRefresh(it), it.optionalText("createdAt")?.let(Instant::parse), it.optionalText("message"),
+            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null)
     }
     private fun sourceRefresh(node: JsonNode): SourceRefresh? =
         if (node.hasNonNull("sourceRefresh")) node.path("sourceRefresh").let { SourceRefresh(it.text("revision"), it.text("sha256")) }

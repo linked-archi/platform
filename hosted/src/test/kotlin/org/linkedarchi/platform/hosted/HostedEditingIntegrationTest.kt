@@ -263,8 +263,17 @@ class HostedEditingIntegrationTest {
             assertTrue(permissions.required("directSave").asBoolean())
             assertFalse(permissions.required("publish").asBoolean())
             assertFalse(permissions.required("manageReviewPolicy").asBoolean())
+            assertFalse(permissions.required("manageMembers").asBoolean())
             assertFalse(scoped.browser.expect(200, access).required("directSave").asBoolean())
             assertTrue(admin.browser.expect(200, access).required("manageReviewPolicy").asBoolean())
+            assertTrue(admin.browser.expect(200, access).required("manageMembers").asBoolean())
+            // Shared report definitions go with reading the whole model: an editor shares, a reviewer manages.
+            fun reports(actor: Actor) = actor.browser.expect(200, access).required("reportDefinitions")
+                .let { listOf(it.required("add").asBoolean(), it.required("manage").asBoolean()) }
+            assertEquals(listOf(true, false), reports(editor))
+            assertEquals(listOf(true, true), reports(curator))
+            assertEquals(listOf(false, false), reports(actors["viewer"]))
+            assertFalse(scoped.browser.expect(200, access).has("reportDefinitions"))
             actors["viewer"].error(403, "forbidden", ownPath, body)
             scoped.error(403, "forbidden_graph", ownPath, body)
             val another = curator.post(201, model.changes(branch), rename(model.seed, "Payments", "Another person's draft"))

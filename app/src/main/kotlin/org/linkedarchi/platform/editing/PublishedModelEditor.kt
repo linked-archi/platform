@@ -2,7 +2,12 @@ package org.linkedarchi.platform.editing
 
 import java.util.UUID
 
-data class PublishedModelPublication(val manifest: Map<String, Any>, val branchId: String, val created: Boolean)
+/** [adopted] is the identifier of the metamodel set the published change put the model on, when it adopted one. */
+data class PublishedModelPublication(val manifest: Map<String, Any>, val branchId: String, val created: Boolean,
+                                     val adopted: String? = null)
+
+/** A metamodel set a change set adopts, by the identifier and the pin its publication answered. */
+data class AdoptedAssetBundle(val id: String, val sha256: String)
 
 /** Editing operations scoped to one model and one request's authenticated actor and grants. */
 class PublishedModelEditor internal constructor(
@@ -14,11 +19,17 @@ class PublishedModelEditor internal constructor(
     fun createBranch(name: String, fromVersion: String): Map<String, Any> =
         service.createBranch(key, actor, name, requestId(fromVersion)).json(key)
 
+    /** [adopt] is a set the caller has found to be one this model may take: the change puts the model on it. */
     fun submit(branchId: String, baseVersion: String, removed: String, removedSha256: String, added: String,
-               addedSha256: String, origin: String, message: String? = null): Map<String, Any> {
+               addedSha256: String, origin: String, message: String? = null, adopt: AdoptedAssetBundle? = null): Map<String, Any> {
         if (origin != "workspace") throw EditingFailure(422, "invalid_change_set", "This edit must use the workspace origin.")
+        val assets = adopt?.let {
+            if (!editingId.matches(it.id) || !sha256Pattern.matches(it.sha256))
+                throw EditingFailure(422, "invalid_change_set", "The request names an invalid metamodel set.")
+            AssetBundle(it.id, it.sha256)
+        }
         val review = service.submit(key, actor, pathId(branchId), requestId(baseVersion), removed, removedSha256,
-            added, addedSha256, origin, message)
+            added, addedSha256, origin, message, assets)
         return service.getReview(key, actor, review.id)
     }
 
@@ -55,6 +66,10 @@ class PublishedModelEditor internal constructor(
 
     fun deliverGit(branchId: String, expectedHeadVersion: String): Map<String, Any> =
         service.deliverHostedGit(key, actor, pathId(branchId), requestId(expectedHeadVersion),
+            git ?: throw EditingFailure(404, "not_found", "The model has no registered Git binding."))
+
+    fun gitStatus(branchId: String): Map<String, Any> =
+        service.hostedGitStatus(key, actor, pathId(branchId),
             git ?: throw EditingFailure(404, "not_found", "The model has no registered Git binding."))
 
     private fun pathId(id: String): String = id.takeIf(editingId::matches)

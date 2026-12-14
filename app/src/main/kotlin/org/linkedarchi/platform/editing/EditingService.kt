@@ -61,20 +61,34 @@ internal class EditingService(
         return snapshot.manifest to snapshot.trig
     }
 
+    /**
+     * Stages a change set. With [adopt] the change puts the model on that metamodel set: the candidate is
+     * validated against the set and the review records it. The caller has checked that the set is one this
+     * model may take. Only a version on the bundled assets adopts: a set is taken once.
+     */
     fun submit(key: ModelKey, editor: Editor, branchId: String, base: String, removed: String, removedSha: String,
-               added: String, addedSha: String, origin: String, message: String? = null): Review {
+               added: String, addedSha: String, origin: String, message: String? = null, adopt: AssetBundle? = null): Review {
         editor.requirePrivilege("edit")
         val definition = definition(key, editor)
         val branch = branch(key, editor, branchId)
         requireEditableTarget(editor, branch.id)
+        // A set decides how every graph of the model is read and checked: whoever adopts one writes all of them.
+        if (adopt != null) checkWrite(editor, definition, definition.graphs.values)
         requireHead(branch, base)
         verifyDigest(removed, removedSha)
         verifyDigest(added, addedSha)
         val target = version(key, base)
+        if (adopt != null) {
+            val pinned = target.pinnedAssets(definition)
+            if (pinned == adopt) throw EditingFailure(409, "already_integrated", "This version is on that metamodel set already.")
+            if (pinned.id != BUNDLED_ASSETS_ID)
+                throw EditingFailure(422, "invalid_change_set", "This model is on a metamodel set already. It cannot take another one.")
+        }
         val before = rdf.read(target.trig, definition.graphs.values)
         val subtractions = rdf.read(removed, definition.graphs.values)
         val additions = rdf.read(added, definition.graphs.values)
-        return stageDelta(key, editor, definition, branch, target, before, subtractions, additions, origin, message = message?.trim()?.takeIf(String::isNotEmpty))
+        return stageDelta(key, editor, definition, branch, target, before, subtractions, additions, origin,
+            message = message?.trim()?.takeIf(String::isNotEmpty), adopt = adopt)
     }
 
     fun refreshSource(key: ModelKey, editor: Editor, branchId: String, expected: String, revision: String,
@@ -105,14 +119,16 @@ internal class EditingService(
 
     private fun stageDelta(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, target: Version,
                            before: Model, subtractions: Collection<Statement>, additions: Collection<Statement>,
-                           origin: String, sourceRefresh: SourceRefresh? = null, message: String? = null): Review {
+                           origin: String, sourceRefresh: SourceRefresh? = null, message: String? = null,
+                           adopt: AssetBundle? = null): Review {
         val touched = (subtractions.asSequence() + additions.asSequence()).map { checkNotNull(it.context).stringValue() }.toSet()
         checkWrite(editor, definition, touched)
         if (!before.containsAll(subtractions))
             throw EditingFailure(422, "invalid_change_set", "A removed RDF quad is missing from the base version.")
         val candidate = rdf.write((before - subtractions) + additions)
-        return saveCandidate(key, editor, definition.copy(assetBundle = target.pinnedAssets(definition)),
-            branch, target.id, null, candidate, origin, targetTriG = target.trig, sourceRefresh = sourceRefresh, message = message)
+        return saveCandidate(key, editor, definition.copy(assetBundle = adopt ?: target.pinnedAssets(definition)),
+            branch, target.id, null, candidate, origin, targetTriG = target.trig, sourceRefresh = sourceRefresh, message = message,
+            adopt = adopt)
     }
 
     fun previewMerge(key: ModelKey, editor: Editor, targetBranch: String, sourceBranch: String,
@@ -135,6 +151,10 @@ internal class EditingService(
         val base = (shared - superseded).singleOrNull()
             ?: throw EditingFailure(409, "merge_conflict", "This merge requires one unambiguous common ancestor.")
         val pinned = definition.copy(assetBundle = get(target).pinnedAssets(definition))
+        // The target decides the set. A source from before the target adopted one is on the bundled assets.
+        val sourceAssets = get(source).pinnedAssets(definition)
+        if (sourceAssets != pinned.assetBundle && sourceAssets.id != BUNDLED_ASSETS_ID)
+            throw EditingFailure(409, "merge_conflict", "The source branch is on a metamodel set this branch has not adopted. Adopt the set on this branch first.")
         val result = rdf.merge(get(base).trig, get(target).trig, get(source).trig, pinned)
         return if (result.trig != null) saveCandidate(key, editor, pinned, branch, base, source, result.trig, "merge",
             targetTriG = get(target).trig)
@@ -283,9 +303,11 @@ internal class EditingService(
             val changedGraphs = ((before - after) + (after - before)).map { checkNotNull(it.context).stringValue() }.toSet()
             checkWrite(editor, definition, changedGraphs)
         }
+        // A set decides how every graph is read and checked: whoever publishes its adoption writes all of them.
+        if (review.assetBundle != null) checkWrite(editor, definition, definition.graphs.values)
         val versionId = "version-${review.id}"
         val candidate = Version(versionId, listOfNotNull(expected, review.sourceVersion), review.candidate,
-            review.gitCommit, editor.id, target.pinnedAssets(definition), review.sourceRefresh, operationId)
+            review.gitCommit, editor.id, review.assetBundle ?: target.pinnedAssets(definition), review.sourceRefresh, operationId)
         val created = if (store.version(key, versionId) == null) {
             requireHead(branch(key, editor, review.branchId), expected)
             if (review.resolvedFrom != null) {
@@ -296,7 +318,7 @@ internal class EditingService(
                 if (!published && store.version(key, versionId) == null) headChanged()
             }
         } else false
-        return PublishedModelPublication(snapshot(key, editor, versionId).first, review.branchId, created)
+        return PublishedModelPublication(snapshot(key, editor, versionId).first, review.branchId, created, review.assetBundle?.id)
     }
 
     fun publishGit(key: ModelKey, editor: Editor, branchId: String, expected: String): GitPublication {
@@ -320,20 +342,48 @@ internal class EditingService(
             throw EditingFailure(403, "forbidden_graph", "Git publication requires read access to all model graphs.")
         val branch = branch(key, editor, branchId)
         requireHead(branch, expected)
-        return git.deliver(key, branch, { version(key, it) }) { versionManifest(key, definition, it) }
+        return git.deliver(key, branch, { version(key, it) }, { versionManifest(key, definition, it) }) {
+            reviewedGitCommits(key, branch.headVersion)
+        }
+    }
+
+    /** The forge state of a branch, for a member who could deliver it or submit its working commit. */
+    fun hostedGitStatus(key: ModelKey, editor: Editor, branchId: String, git: HostedGitBinding): Map<String, Any> {
+        if ("export" !in editor.privileges) editor.requirePrivilege("ingest")
+        val definition = definition(key, editor)
+        if (!editor.read.containsAll(definition.graphs.keys))
+            throw EditingFailure(403, "forbidden_graph", "Git access requires read access to all model graphs.")
+        val branch = branch(key, editor, branchId)
+        return git.status(key, branch, reviewedGitCommits(key, branch.headVersion))
+    }
+
+    /** Git commits already reviewed into this version's recent history: a working ref on one of them holds no new work. */
+    private fun reviewedGitCommits(key: ModelKey, head: String): Set<String> {
+        val commits = mutableSetOf<String>()
+        val seen = mutableSetOf<String>()
+        val queue = ArrayDeque(listOf(head))
+        while (queue.isNotEmpty() && seen.size < REVIEWED_HISTORY) {
+            val id = queue.removeFirst()
+            if (!seen.add(id)) continue
+            val version = store.version(key, id) ?: continue
+            version.gitCommit?.let(commits::add)
+            queue.addAll(version.parents)
+        }
+        return commits
     }
 
     private fun saveCandidate(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, base: String,
                               source: String?, candidate: String, origin: String, commit: String? = null,
                               targetTriG: String, resolution: ReviewResolution? = null, resolvedFrom: String? = null,
-                              sourceRefresh: SourceRefresh? = null, message: String? = null): Review {
+                              sourceRefresh: SourceRefresh? = null, message: String? = null, adopt: AssetBundle? = null): Review {
         verifyModel(candidate, definition)
-        val validation = rdf.validate(candidate, definition, targetTriG)
+        val validation = rdf.validate(candidate, definition, targetTriG, adoption = adopt != null)
         val portable = if (commit == null) validation.canonical ?: candidate else candidate
         return Review(newId("review"), branch.id, base, branch.headVersion, source,
             if (validation.blocked) "blocked" else "ready", editor.id, origin,
             if (validation.blocked) null else portable, commit, findings = validation.findings,
-            resolution = resolution, resolvedFrom = resolvedFrom, sourceRefresh = sourceRefresh, message = message).also { store.saveReview(key, it) }
+            resolution = resolution, resolvedFrom = resolvedFrom, sourceRefresh = sourceRefresh, message = message,
+            assetBundle = adopt).also { store.saveReview(key, it) }
     }
 
     private fun requireEditableTarget(editor: Editor, branchId: String) {
@@ -375,6 +425,8 @@ internal class EditingService(
     override fun close() = store.close()
 
     private companion object {
+        /** Versions read back from a head when looking for reviewed Git submissions. */
+        const val REVIEWED_HISTORY = 24
         val branchName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
         fun missing(): Nothing = throw EditingFailure(404, "not_found", "The requested resource was not found.")
         fun headChanged(): Nothing = throw EditingFailure(409, "head_changed", "The target head differs from the reviewed version.")

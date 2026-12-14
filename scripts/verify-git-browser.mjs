@@ -148,6 +148,10 @@ async function curate(page, review) {
   await workspace.getByRole('link', { name: /^Review\b/ }).click();
   const path = `${modelPath}/reviews/${review.id}`;
   const selector = workspace.getByRole('combobox', { name: 'Review to inspect', exact: true });
+  // Workspace reads the list when it opens a version. A review made after that is in it once the list is read again.
+  if (await selector.locator(`option[value="${review.id}"]`).count() === 0) {
+    await workspace.getByRole('button', { name: 'Refresh reviews', exact: true }).click();
+  }
   const [loaded] = await Promise.all([
     page.waitForResponse(item => new URL(item.url()).pathname === path && item.request().method() === 'GET'),
     selector.selectOption(review.id),

@@ -10,7 +10,8 @@ import org.eclipse.rdf4j.rio.helpers.BasicWriterSettings
 
 data class PublishedModelVersion(val manifest: Map<String, Any>, val trig: String)
 
-data class PublishedModelReceipt(val branchId: String, val versionId: String)
+/** [adopted] is the identifier of the metamodel set the publication put the model on, when it adopted one. */
+data class PublishedModelReceipt(val branchId: String, val versionId: String, val adopted: String? = null)
 
 /** Access to published model artifacts for server callers that already checked workspace and graph authorization. */
 class PublishedModelStore private constructor(private val store: EditingStore) : AutoCloseable {
@@ -42,7 +43,7 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         val review = store.review(key, reviewId) ?: return null
         if (review.id != reviewId || review.state != "ready" || version.trig != review.candidate ||
             version.parents != listOfNotNull(review.targetVersion, review.sourceVersion)) return null
-        return PublishedModelReceipt(review.branchId, versionId)
+        return PublishedModelReceipt(review.branchId, versionId, review.assetBundle?.id)
     }
 
     /** The hosted caller supplies authority after checking the live workspace binding and graph grants. */

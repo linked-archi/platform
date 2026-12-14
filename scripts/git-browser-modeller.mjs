@@ -164,13 +164,19 @@ export async function modellerHost(directory) {
   return server;
 }
 
-export async function openModeller(browser, endpoint, project, branch, modelFile, provider, problems) {
+/**
+ * Opens the modeller on a model file of the fixture's Git provider. The page reaches its own host and that
+ * provider. A request elsewhere is aborted, unless `elsewhere` answers it: it is given the route and the URL,
+ * and returns whether it did.
+ */
+export async function openModeller(browser, endpoint, project, branch, modelFile, provider, problems, elsewhere) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, serviceWorkers: 'block' });
   if (problems) page.on('pageerror', error => problems.push(error.message));
-  await page.route('**/*', route => {
+  await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin === 'https://api.github.com') return provider(route);
     if (url.origin === endpoint) return route.continue();
+    if (elsewhere && await elsewhere(route, url)) return;
     return route.abort();
   });
   const url = `https://github.com/f04/${project}/blob/${branch}/${modelFile}`;
@@ -189,6 +195,25 @@ export async function displayedView(page) {
   const shape = page.locator(`.djs-shape[data-element-id="${shop}payments"]`);
   await shape.waitFor();
   return shape;
+}
+
+/** Opens a view in la-gram and reports where it draws each of the given elements. */
+export async function drawnView(page, view, elements) {
+  if (await page.evaluate(() => window.__LA_GRAM_APP__.session.activeViewIri) !== view) {
+    // Another view may show the same elements: wait until none of the shapes drawn before the change is left.
+    await page.locator('.djs-shape').evaluateAll(shapes => {
+      for (const shape of shapes) shape.setAttribute('data-drawn-before', '');
+    });
+    await page.evaluate(iri => window.__LA_GRAM_APP__.session.openView(iri), view);
+    await page.locator('.djs-shape[data-drawn-before]').first().waitFor({ state: 'detached' });
+  }
+  const placements = {};
+  for (const element of elements) {
+    const shape = page.locator(`.djs-shape[data-element-id="${element}"]`);
+    await shape.waitFor();
+    placements[element] = await shape.getAttribute('transform');
+  }
+  return placements;
 }
 
 export async function movePayments(page) {
@@ -210,6 +235,22 @@ export async function movePayments(page) {
 
 export function readModeller(page) {
   return page.evaluate(() => window.__LA_GRAM_APP__.saveModel('trig').text);
+}
+
+/**
+ * la-gram's Properties panel on one concept: the row of a property, found by the property's IRI, and the control
+ * that holds its value. The row is there when a shape la-gram has loaded gives the concept that property.
+ */
+export async function propertyRow(page, concept, predicate) {
+  await page.evaluate(iri => {
+    window.__LA_GRAM_UI__.showBottomTab('properties');
+    window.__LA_GRAM_UI__.selectConcept(iri);
+  }, concept);
+  const panel = page.locator('property-panel');
+  await panel.locator('.vtab[data-tab="properties"]').click();
+  const row = panel.locator(`.property-row[data-predicate="${predicate}"]`);
+  await row.waitFor();
+  return { row, value: row.locator('.property-value') };
 }
 
 export async function saveToGit(page) {

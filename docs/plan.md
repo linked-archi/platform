@@ -34,8 +34,14 @@ defines the rest of local acceptance (A), shared versioned persistence (B), full
 
 The [npm release guide](npm-releases.md) records the current versions and package owners. The
 [workspace release evidence](https://github.com/linked-archi/workspace/blob/main/.agents/tasks/phase-c-release/tasks.md#published-2026-12-06)
-records the tested archives. **The Phase C package gate is closed.** Hosted diagrams, shared reports,
-reviewed import publication and hosted metamodel bundles remain W05/F05 work. The registry kernel
+records the tested archives. **The Phase C package gate is closed.** Hosted diagrams, reviewed import
+publication and reports on a pinned version are qualified since 2026-12-10
+([E3](#e3-diagrams-reports-and-bulk-edit)). Shared report definitions are kept per model since 2026-12-11.
+A model on a sealed extension bundle opens and is edited in the hosted Workspace since 2026-12-11. The
+platform stores a metamodel set a workspace administrator publishes and answers its documents at their
+IRIs since 2026-12-11, and Workspace's Administration publishes a generated set since the same day.
+A model is put on a published set by a reviewed change since the same day. The authoring screens remain
+W05/F05 work. The registry kernel
 and la-gram-git each contain the same 272 bundled asset files and match the W05 bundle digest
 `5bfcc619375bf871a1c9c29c2a6e0181b34d359b76dc91cc669af3bc1d4a2062`.
 
@@ -457,6 +463,99 @@ of that workspace and has all four graph grants. Workspace preview `0.1.1-stagin
 (archive SHA-256 `e8080ca22cf02e781d5e67e917b602c21e6f4920fed2272639c55f680a8691c9`) labels
 direct publication **Submit to branch**. The packaged OIDC browser test passed on Git and RDF4J.
 
+**Workspace members, 2026-12-10.** A workspace administrator lists the members with their roles and
+model grants, adds an account, replaces a role and its grants, and removes a member (first slice of
+TEN-04, with the TEN-03 role matrix unchanged). Workspace shows this under **Administration → Members
+and access**. Changes carry the list revision, wait for a model write in progress, keep one
+administrator and are audited. Machine credentials, tenant administration and two-tenant isolation
+stay in M1. `make qualify-hosted-foundation` covers the requests on PostgreSQL with signed-in
+sessions: role and CSRF refusals, invalid settings, a stale revision, grant defaults and denials,
+revocation on the member's next request, the last administrator and the audit records. The packaged
+OIDC browser run on Git and RDF4J has an administrator revoke and restore a viewer's access to a
+model in the section, with the hosted JAR (SHA-256
+`20c6441357ab0cfdd66751c6c9ec9b55078e414ff4bb7ffa6d434f3fa300ce97`, working tree based on
+`e795f3f`) and Workspace preview `0.1.1-staging.20261210.3` (archive SHA-256
+`c1d8994949765a64b0e05780a63933a01316bbb9305a6bf1135042a30cfadbba`, working tree based on
+`2b7e7f7`). The contract check, the hosted editing qualification and the source OIDC run also pass.
+Staging runs this pair since 2026-12-10 as release `members-c1d899494976-20c64413`: the public module
+matched the tested bytes, the schema stayed at version 6 with no migration, and the member list
+answers 401 without a session. Both accounts of the `diagram-qualification` workspace are now its
+administrators, each with all four graph grants; an operator made that change, since the workspace had
+no administrator to make it. The signed-in check of the section on staging is still to do by hand.
+Later the same day: an account made administrator while its Workspace is open gets the section when its
+access is next read, without a reload. The packaged OIDC browser run promotes the editor while its page
+is open and restores the role, on Git and RDF4J, with Workspace preview `0.1.1-staging.20261210.5`
+(archive SHA-256 `010033d8f16d9e8c7fa897c75ff348162f3e813d60213cd3479c2fbd81b543c2`) on the hosted
+JAR staging runs; the server is unchanged. Staging serves that archive since 2026-12-10 as release
+`promotion-010033d8f16d-f77dba87`, with the same server JARs and the tested module bytes. Adding a member
+by e-mail address: decision confirmed on 2026-12-10, an invitation link that the invitee accepts after
+signing in with that address verified by the identity provider; the platform also keeps each member's
+verified address and last sign-in, so that the list shows addresses.
+
+**Invitations by e-mail address, 2026-12-10.** An administrator invites an address with a role and model
+grants; the platform keeps the token's SHA-256 and returns the token once, and Workspace shows the link
+`/invitations/{token}` to copy and send. The link leads through sign-in to a page rendered by the server,
+where the invitee accepts; the account becomes a member when the identity provider reports the invited
+address as verified. Invitations are valid once, for seven days, and can be revoked. Migration V7 adds the
+invitation tables and a member's verified address and last sign-in, recorded at each sign-in of a member
+and cleared when the account leaves its last workspace. The application now asks for the `email` scope.
+`make qualify-hosted-foundation` covers the requests and pages on PostgreSQL: refusals by role, CSRF,
+revision and settings, one invitation per address, an unverified address, another address, an existing
+member, acceptance with the page's form, spent, revoked and expired links, the recorded addresses and the
+audit events. A browser refused for another or an unverified address stays signed in with that account, so
+the link opened again there comes back to the refusal; the refusal pages therefore send the invitee to a
+new private window. The packaged OIDC browser run on Git and RDF4J has the administrator invite an address
+in **Members and access** and copy the link. The invited account opens it in another browser, gets the
+page under its policy, accepts and lands in Workspace on the model. The link is then refused, the list
+shows the member's address, role and sign-in, a second invitation is revoked and its link refused, and
+the audit holds one creation and one acceptance. That run used the hosted JAR (SHA-256
+`63319858fca298866d136ba4f594c77b9eb25b905962f198ab688c51063b90fb`, working tree based on `e795f3f`) and
+Workspace preview `0.1.1-staging.20261210.6` (archive SHA-256
+`2ab9e502a39cdf175cb82ede27b3d3f57f28b3a0ddee9fdb5fbf64b728b8a678`, working tree based on `2b7e7f7`).
+The contract check, the source OIDC run and the hosted editing qualification also pass. With the `email`
+scope, a provider that publishes a UserInfo endpoint is also asked for the account's claims at sign-in;
+the test issuer publishes none, so the first sign-in on staging checks that step. Staging runs this pair
+since 2026-12-10 as release `invitations-2ab9e502a39c-63319858`: migration V7 applied (schema version 7),
+the public module matched the tested bytes, sign-in asks the provider for `openid email`, an unknown
+invitation link answers 404 under the page's policy, and the member list answers 401 without a session.
+The registry was dumped before the migration. Still to do by hand: the first sign-in, and an invitation
+accepted in a private window.
+
+**Forge two-tool qualification, 2026-12-10.** `make qualify-forge-two-tool` passed on Git and RDF4J
+against four private test repositories on GitLab.com, with la-gram web `0.6.0` and la-gram-git `0.1.2`.
+Separate editor and service deploy keys hold the working and publication repositories, and both
+wrong-identity writes were refused. Read back from the forge the same day: each `published/main` ends in
+a merge commit with two parents over the Workspace and the la-gram version, the delivered TriG has the
+SHA-256 recorded in `linked-archi-version.json`, the manifest names the four graphs and asset pin
+`5bfcc619…`, and `published/*` accepts pushes from the service key only, with no force push. The build
+on staging also passes the local hosted two-tool run on both stores. Staging's editable Shop model is
+bound since 2026-12-10 to a working and a publication repository of its own on GitLab.com, with a
+service key generated on the server as the only writer of `published/*`. The round trip there, with
+deployed sign-in and la-gram's own GitLab connection, is the open part of the E2/B exit.
+
+**Branch and Git controls, 2026-12-10.** The round trip needed requests made by hand: starting a
+branch, delivering it to Git, preparing the working ref in a Git client and submitting the working
+commit. Workspace now has *New branch*, and on Review a Git panel with *Publish to Git* and *Submit
+Git changes for review*. Platform reports the Git state of a branch
+(`GET …/branches/{branchId}/git`), states with the editing access who may deliver and submit, and
+with the binding option `start-working-refs` starts the working ref at each delivery and moves it
+forward off a reviewed submission; a commit not yet submitted stays. `make qualify-hosted-git`
+covers the option on a third repository pair: status, start, an editor's commit, repeat delivery,
+submission, review and the move after it. `make qualify-hosted-two-tool` now clicks the three
+controls on Git and RDF4J, and its report says so. Members and access offers one access choice per
+model (none, read, or read and change) and writes the four graph grants together; a partial grant
+set by the operator is shown and kept. These runs used the hosted JAR (SHA-256
+`f77dba875b88678c4944d1e57c2977f821ba808fbb78316e32465126ac98a88c`), the operator JAR (SHA-256
+`ac6744ed5ba914d11f10dde4ab292f7be334efca9bb0181e6144fba373abcbf5`) and Workspace preview
+`0.1.1-staging.20261210.4` (archive SHA-256
+`0cc5037062ad99b351d6e1262c93b6b61ca289098ba3dbe48f01d89588c988bf`), working trees based on
+`e795f3f` and `2b7e7f7`. The contract check, the foundation, editing, delivery and OIDC
+qualifications also pass. Staging runs these artifacts since 2026-12-10 as release
+`git-controls-0cc5037062ad-f77dba87`: the public module matched the tested bytes, the schema stayed
+at version 6 with no migration, and the Git status route answers 401 without a session. Its binding
+sets `start-working-refs`, and its service key may push to the working repository; `published/*`
+still accepts the service key only. To do: the round trip there on the tools' own screens.
+
 **Packaged Platform preview, 2026-12-09.** The local staging bundle contains the Java 25 server and
 operator import JARs built from `7732990`, the locked model codec, and the published Workspace
 `0.1.0` tarball. Its SHA-256 is `1eb1d36a4093e7340404f4a01158f90480fe673993c5b52a65c9ebd71aeb5e45`.
@@ -535,6 +634,108 @@ engine installed from npm. The Phase C release gate closed on 2026-12-06.
 
 The owner's implementation order is Phase C package qualification, server work through
 W05/F05, then the W03 scroll check. The hosted E3 checks run during the server work.
+
+**Hosted diagrams, reviewed import and reports, 2026-12-10.** A hosted session opens the complete version
+into the editor session a local file gets. Creating a view, the staged editor, the spreadsheet import and
+the reports therefore work on a hosted model as they are, and *Submit for review* sends the draft as one
+change set. The browser runs now show it on Git and RDF4J, with no product change.
+`make qualify-workspace-delivery` takes a CSV import of two names and a diagram created from two
+Inventory rows through review and publication, beside the rename and the diagram move it had. Review
+shows the imported values and the new view. The published TriG holds the new names and none of the
+replaced ones. A viewer's refresh shows the names and draws the diagram where its author saw it. The
+viewer's reports answer from the version its session has open: from the seed while the head has already
+moved, and from the published version after the refresh, through a privately saved definition.
+`make qualify-hosted-two-tool` has Workspace create that diagram beside its rename. The merge with
+la-gram's diagram edit keeps it, the released la-gram pulls the merged version from Git, and la-gram
+draws both shapes where the Workspace preview draws them. Workspace's own platform suite takes the same
+steps on both stores. Both runs used Workspace preview `0.1.1-staging.20261210.6` (archive SHA-256
+`2ab9e502a39cdf175cb82ede27b3d3f57f28b3a0ddee9fdb5fbf64b728b8a678`). The delivery run used the hosted JAR
+deployed to staging that day (SHA-256
+`63319858fca298866d136ba4f594c77b9eb25b905962f198ab688c51063b90fb`), and the two-tool run the same
+sources with la-gram web `0.6.0` and la-gram-git `0.1.2`. The first three lines of the exit below hold on
+a hosted model.
+
+**Shared report definitions, 2026-12-11.** The members who read a whole model share report definitions
+for it ([routes and rules](hosted-foundation.md#share-report-definitions)): the platform keeps a name,
+the digest of the asset set and the settings, per model, and no result. An editor, curator or
+administrator adds a definition; its author, a curator or an administrator removes it. Each change is
+made against the list's revision and audited. Workspace lists them in Reports beside the private ones.
+`make qualify-hosted-editing` reads the access each role is told, and `make qualify-workspace-delivery`
+has an editor share a definition, a viewer run it on the published version, and a curator remove it, on
+Git and RDF4J, with both changes in the audit log.
+
+**A model on a stored extension, 2026-12-11.** A version that pins a sealed extension bundle answers the
+bundle's index and documents to the accounts that read the version
+([routes](hosted-foundation.md#bind-published-models-to-workspaces)). The hosted page still serves the bundled asset
+set alone: Workspace reads the extension's documents for the version it opens, recomputes the pin and
+refuses a bundle that is not the version's. `make qualify-canonical-models` checks the routes on Git and
+RDF4J: who reads them, the exact bytes, and the refusal of a bundle that is missing or differs from its
+index. `make qualify-workspace-delivery` with `STUDIO_ENGINE` opens a model on an extension generated
+by the released engine. The fact sheet shows the extension's type and field, a draft without the required
+field has a violation, the platform validates the submitted value against the extension, the curator's
+Review names the field, and the published version keeps the pin.
+
+**Published metamodel sets, 2026-12-11 (F05).** A workspace administrator publishes the Turtle documents
+of a generated set ([requests and rules](hosted-foundation.md#publish-a-metamodel-set-for-a-workspace)).
+The platform takes a set only under the address it has for that workspace's sets, loads it through the
+kernel in the model codec before storing anything, and keeps it in its database as a sealed bundle that
+is not changed afterwards: the same set is the same bundle, and an address holds one set. Each document
+is answered at its IRI to anyone, as Turtle, with an entity tag. The directory the codec reads is a copy
+that the service writes again from the database when a file of it is missing. `make
+qualify-canonical-models` publishes a set generated by the released engine at such an address and checks
+who may publish and list, each refusal, the stored record and its audit event, the open documents, a
+model stored on the set in Git and RDF4J, and an installation that starts with an empty directory.
+Workspace's Administration lists a workspace's sets and publishes one from the Turtle files an authoring
+tool exported: it names each document as the kernel does, shows the address each is answered at, and asks
+the administrator to confirm that anyone may read them. `make qualify-workspace-delivery` with
+`STUDIO_ENGINE` takes these steps in the packaged Workspace, with a set the platform refuses, the same set
+again and other documents for its address.
+
+**A model on a published set, 2026-12-11 (F05, W08).** A model takes a set of its workspace by a change
+set that names the set ([requests and rules](hosted-foundation.md#put-a-model-on-a-published-set)). The
+model is on the bundled assets. The change declares what the version declares and every metamodel of the
+set, and the platform validates the model against the set. Whoever submits the change, and whoever
+publishes it, writes every graph of the model. The review names the set and the published version pins
+it; later changes keep the pin. A branch that has not adopted takes no merge from one that has. A member
+of the workspace reads a published set through the session before any version pins it. `make
+qualify-canonical-models` checks, on Git and RDF4J, who may adopt, each refusal, the review, the pin, the
+changes that follow, the merges, the audit records and a publication recovered after a failure. In
+Workspace, **Adopt** in Administration opens a draft of the open model on a set, and Review says what the
+change does. `make qualify-workspace-delivery` with `STUDIO_ENGINE` puts a model of each store on the
+published set from the packaged Workspace: an administrator adopts and submits, a curator publishes, and
+Workspace opens the new version on the set. An element of the type the set adds is then made, reviewed
+under the set's names and published on the same pin.
+
+**A published set in both tools, 2026-12-11.** `make qualify-hosted-two-tool` with `STUDIO_ENGINE` ends on
+a published set, on both stores ([steps](branch-interoperability.md#run-the-hosted-browser-round-trip)).
+The merged model takes the set and Git delivers that version. The released la-gram web `0.6.0` reads the
+set's documents at their addresses, has both metamodels the model declares, and writes the delivered file
+byte for byte. Workspace then adds an element of the set's type with the field the set requires. la-gram
+shows the field under the set's name with that value, changes it and saves to Git. Workspace submits the
+commit, the platform validates it against the pinned set, Review names the field as the set does, and the
+published version is la-gram's file on the same pin. A viewer's Workspace and la-gram on the publication
+show la-gram's value. With this the fourth line of the exit below holds on a hosted model.
+
+Open (F05, W08): a later set for a model that has one, and the authoring screens. The released
+`la-gram-git` `0.1.2` has the bundled metamodels alone, so its `check` reports the delivered file of a
+model on a set as not written by la-gram: to agree with la-gram how the CLI is given a set. To decide:
+what the version in a set's address stands for, which settles whether a revision may be published under
+an address that has a set and how a model moves to it.
+
+**On staging, 2026-12-11.** Staging runs this work since 2026-12-11 as release
+`phase-c-1079ff5b2154-cc01fae4`. It has the hosted JAR (SHA-256
+`cc01fae4278846d439f0a867f763766947fb66858763f3133bdecd6652d5d5aa`), the operator JAR (SHA-256
+`f437fff7ed0440ffd431ac469a4f776715eab0595be06e9c0219790dbd21106d`) and the model codec (SHA-256
+`c46d3ef78936fc0a150e8ea6c5827551bdf70308282fc81d168e557d84c1f3cc`), from a working tree based on
+`e795f3f`. It also has Workspace preview `0.1.1-staging.20261211.7` (archive SHA-256
+`1079ff5b2154faf674e4c429be61d0e32ce5ea937fca0160325cf4183a9d1a9d`), from a working tree based on
+`2b7e7f7`. `make qualify-workspace-delivery` with `STUDIO_ENGINE` passed on those exact files on Git and
+RDF4J, and so did the source OIDC run. Before the switch, the new codec answered the release's Shop
+fixture as the running one did. Migrations V8 and V9 applied (schema version 9). The public module matched
+the tested bytes, and the routes of shared definitions and of sets answer 401 without a session. Sets are
+off there: staging names no public origin, so it publishes no set and answers no `/meta/` address until
+the version in a set's address is decided. The preceding release is kept for a rollback; it runs on the
+migrated schema, since V8 and V9 only add tables.
 
 **Exit:**
 
@@ -730,12 +931,21 @@ Prefixes name where the work happens:
 3. **Qualify hosted E2/B.** Local evidence covers F02 canonical import/export, the F03 OIDC editing API
    and publication recovery, and the signed-in Workspace flow with scoped opening and conflict resolution.
    The published Workspace archive passed pinned delivery and the local two-tool round trip on both stores.
-   Qualify the SSH binding on the intended forge with authenticated working refs and service-only publication
-   refs, then repeat the two-tool scenario on that forge with deployed sign-in and la-gram's native connection.
+   The SSH binding is qualified on GitLab.com with authenticated working refs and service-only publication
+   refs, and staging's editable Shop model is bound to repositories of its own there. Workspace's branch
+   and Git controls replace the requests made by hand. Repeat the two-tool scenario on staging with
+   deployed sign-in and la-gram's native connection, on the tools' own screens.
    Use the existing [E2 exit](#e2-server-editing-contract).
 4. **Complete hosted Phase C.** W05/F05 supply hosted diagram saves, shared reports, reviewed import
    publication and versioned Studio asset serving. Exercise an authored extension in both tools and
-   preserve the workspace-first delivery order for follow-up Studio work.
+   preserve the workspace-first delivery order for follow-up Studio work. Hosted diagrams, the reviewed
+   import and reports on the open version are [qualified](#e3-diagrams-reports-and-bulk-edit) since
+   2026-12-10, and shared report definitions are kept per model since 2026-12-11. A model on a sealed
+   extension bundle opens, is edited and published in the hosted Workspace since 2026-12-11. The
+   platform stores a set an administrator publishes and answers it by IRI since 2026-12-11, and
+   Workspace's Administration publishes one since the same day. A model is put on a published set by a
+   reviewed change, from Administration, since the same day. Staging runs all of it since 2026-12-11,
+   with sets off ([on staging](#e3-diagrams-reports-and-bulk-edit)). Open: the authoring screens.
 5. **Run the W03 scroll check after server work.** Qualify the 10,000-element 60 fps target on the
    released workspace stack before closing the remaining local A check. Native spoken feedback
    stays in the accessibility backlog. F06/W09 live collaboration follows the hosted editing gate.
@@ -786,5 +996,7 @@ The defaults below allow implementation to proceed; real environment values are 
 | Cloud accounts, regions, domains, budget | Internal Compose first; DO and AWS profiles in the same release | P19 staging provisioning |
 | Workload and recovery objectives | Measure representative models, concurrency and restore duration; agree retention, RPO/RTO and operational owner | P19/P20 |
 | V2 source ownership | Edited models platform-owned; imported sources read-only or overlay, decided per source | F03, before the first server save |
+| Access narrower than a model | Members get access per model: none, read, or read and change. The stored form stays a grant per graph ([PD-11](decisions.md#pd-11)), which Workspace writes for the whole model. Access by view, by element type or by element owner is not planned and would revise PD-11 | To decide, before more roles are added |
+| Invitation records | An invitation keeps its address after it is accepted, revoked or expired, for the audit trail; a member's address is cleared when the account leaves its last workspace | To decide: how long to keep spent invitations, with the other retention terms of P19/P20 |
 
 Repository/endpoint credentials belong in configured secret storage. Exact graph IRIs are discovered and verified through an authorized connection and saved as dataset bindings, rather than guessed from the base namespace or embedded into UI code.

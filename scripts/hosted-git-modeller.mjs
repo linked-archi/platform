@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  displayedView, githubRoute, gitOid, gitRunner, modellerHost,
-  movePayments, openModeller, pullModeller, readModeller, saveToGit,
+  displayedView, drawnView, githubRoute, gitOid, gitRunner, modellerHost,
+  movePayments, openModeller, propertyRow, pullModeller, readModeller, saveToGit,
 } from './git-browser-modeller.mjs';
 
 const alias = 'fixture';
@@ -93,9 +93,9 @@ export async function createHostedModeller(config, model) {
   const server = await modellerHost(config.modeller);
   const endpoint = `http://127.0.0.1:${server.address().port}`;
 
-  async function open(browser, role) {
+  async function open(browser, role, elsewhere) {
     assert(sources[role], `The ${role} ref must be bound before opening la-gram`);
-    const page = await openModeller(browser, endpoint, role, alias, modelFile, provider, problems);
+    const page = await openModeller(browser, endpoint, role, alias, modelFile, provider, problems, elsewhere);
     pages.push(page);
     return page;
   }
@@ -119,7 +119,8 @@ export async function createHostedModeller(config, model) {
         publish: (commit, expected) => pushWork(commit, expected, workingRef),
       };
     },
-    openWorking: browser => open(browser, 'working'),
+    /** Opens the working ref in a page. `elsewhere` answers the page's requests to another origin. */
+    openWorking: (browser, elsewhere) => open(browser, 'working', elsewhere),
     async openPublication(browser, delivery) {
       checkDelivery(delivery);
       assert(!sources.published, 'The fixture publication ref is already bound');
@@ -131,7 +132,17 @@ export async function createHostedModeller(config, model) {
       };
       return open(browser, 'published');
     },
-    movePayments, displayedView, save: saveToGit, pull: pullModeller, read: readModeller,
+    /**
+     * Opens the publication ref again at a later delivery, in a page of its own. `elsewhere` answers the page's
+     * requests to another origin: a metamodel the delivered model declares is read at its address.
+     */
+    async reopenPublication(browser, delivery, elsewhere) {
+      checkDelivery(delivery);
+      assert(sources.published, 'The fixture publication ref is not bound');
+      assert.equal(await sources.published.refresh(), delivery.gitCommit);
+      return open(browser, 'published', elsewhere);
+    },
+    movePayments, displayedView, drawnView, save: saveToGit, pull: pullModeller, read: readModeller, property: propertyRow,
     async readWorking(commit) {
       assert.match(commit, gitOid);
       assert.equal(await sources.working.refresh(), commit);

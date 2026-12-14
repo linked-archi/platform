@@ -8,6 +8,7 @@ import java.util.HexFormat
 import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
@@ -53,6 +54,15 @@ class HostedGitIntegrationTest {
             }
         }
         val provider = GitProvider()
+        // A third binding lets the service identity start the working refs. A forge run keeps its two reserved pairs.
+        val started = if (provider.externalForge || System.getenv("LINKED_ARCHI_TEST_LA_GRAM_WEB") != null) null
+            else PublishedModelStore.git(gitRoot).use { store ->
+                val branch = store.provisionNormalized(TENANT, "shop-started", Files.readString(fixture), "trig", codec, "la-gram-bundled")
+                val version = branch.getValue("headVersion") as String
+                val published = checkNotNull(store.version(TENANT, "shop-started", version))
+                Model("shop-started", "git", branch.getValue("id") as String, version, published.trig.toByteArray(),
+                    json.valueToTree<JsonNode>(published.manifest.getValue("assetBundle")).text("sha256"), "started")
+            }
         val properties = buildList {
             add("--linked-archi.models.git-root=$gitRoot")
             add("--linked-archi.models.rdf4j.server=${rdf4j.server}")
@@ -68,6 +78,15 @@ class HostedGitIntegrationTest {
                 add("$prefix.publication-url=${provider.remote("published", model.backend)}")
                 add("$prefix.identity-file=${provider.publisher}")
             }
+            started?.let { model ->
+                val prefix = "--linked-archi.git.repositories[${models.size}]"
+                add("$prefix.tenant-id=$TENANT")
+                add("$prefix.model-id=${model.id}")
+                add("$prefix.work-url=${provider.remote("work", model.remote)}")
+                add("$prefix.publication-url=${provider.remote("published", model.remote)}")
+                add("$prefix.identity-file=${provider.publisher}")
+                add("$prefix.start-working-refs=true")
+            }
         }.toTypedArray()
 
         postgres().use { postgres ->
@@ -78,7 +97,8 @@ class HostedGitIntegrationTest {
                     return
                 }
                 val evidence = start(postgres, issuer, *properties).use { app ->
-                    db(postgres).use { register(it, issuer.issuerUri, models) }
+                    db(postgres).use { register(it, issuer.issuerUri, models + listOfNotNull(started)) }
+                    started?.let { qualifyStartedWorkingRef(app, issuer, it, provider) }
                     models.associateWith { qualify(app, issuer, it, provider) }
                 }
                 start(postgres, issuer, *properties).use { app ->
@@ -113,6 +133,19 @@ class HostedGitIntegrationTest {
         val archive = json.readTree(Files.readAllBytes(envPath("LINKED_ARCHI_TEST_WORKSPACE_DELIVERY")))
         val default = models.first { it.backend == "git" }
         assertTrue(models.all { it.assetSha256 == default.assetSha256 })
+        // With a Studio fixture the run ends on a metamodel set: an administrator publishes the fixture's second
+        // set, generated under the address this installation has for this workspace's sets, and each model takes it.
+        // Both tools then work on a field the set adds.
+        val studio = System.getenv("LINKED_ARCHI_TEST_STUDIO_FIXTURE")?.let { Path.of(it).toRealPath() }
+        val publication = studio?.let { json.readTree(Files.readAllBytes(it.resolve("studio-qualification.json"))).required("publication") }
+        check(publication == null || (publication.text("tenant") == TENANT && publication.text("workspace") == WORKSPACE)) {
+            "The fixture's published set is for another workspace"
+        }
+        // The installation has a public origin and a bundle directory, which holds nothing before the set is published.
+        val sets = if (publication == null) emptyArray() else arrayOf(
+            "--linked-archi.web.public-origin=${publication.text("origin")}",
+            "--linked-archi.models.bundle-directory=${Files.createDirectory(temporary.resolve("bundles"))}",
+        )
         val deliverySettings = arrayOf(
             "--linked-archi.web.after-sign-in=/workspace/",
             "--linked-archi.workspace-delivery.archive=${archive.text("archive")}",
@@ -122,7 +155,7 @@ class HostedGitIntegrationTest {
             "--linked-archi.workspace-delivery.tenant-id=$TENANT",
             "--linked-archi.workspace-delivery.model-id=${default.id}",
         )
-        val proof = start(postgres, issuer, *properties, *deliverySettings).use { app ->
+        val proof = start(postgres, issuer, *properties, *sets, *deliverySettings).use { app ->
             db(postgres).use { register(it, issuer.issuerUri, models) }
             val control = issuer.enableBrowserControl()
             val evidence = temporary.resolve("two-tool-evidence.json")
@@ -144,15 +177,19 @@ class HostedGitIntegrationTest {
                         "workUrl" to provider.remote("work", model.backend),
                         "publicationUrl" to provider.remote("published", model.backend))
                 },
-            )
-            runEditors(browserConfig, evidence)
+            ) + if (publication == null) emptyMap() else mapOf("extension" to mapOf(
+                // The files an administrator chooses in Administration, and what the fixture says they are.
+                "publication" to publication, "publishedDirectory" to checkNotNull(studio).resolve("published").toString()))
+            runEditors(browserConfig, evidence, if (publication == null) 240 else 420)
         }
         assertEquals(models.map { it.backend }.toSet(), proof.propertyNames().toSet())
-        start(postgres, issuer, *properties).use { app ->
+        start(postgres, issuer, *properties, *sets).use { app ->
             browser(app).use { curator ->
                 val csrf = curator.login(issuer, "curator")
                 for (model in models) {
                     val result = proof.required(model.backend)
+                    assertEquals(publication != null, result.has("adoption"))
+                    assertEquals(publication != null, result.has("field"))
                     checkEditorsPublication(curator, csrf, model, provider, result)
                     db(postgres).use { checkEditorsAudit(it, issuer.issuerUri, model, result) }
                 }
@@ -160,7 +197,7 @@ class HostedGitIntegrationTest {
         }
     }
 
-    private fun runEditors(config: Map<String, Any>, evidence: Path): JsonNode {
+    private fun runEditors(config: Map<String, Any>, evidence: Path, seconds: Long): JsonNode {
         val script = platformFile("scripts/verify-hosted-two-tool.mjs")
         val input = temporary.resolve("two-tool-config.json")
         val log = temporary.resolve("two-tool-browser.log")
@@ -168,8 +205,10 @@ class HostedGitIntegrationTest {
         val process = ProcessBuilder("node", script.toString(), input.toString())
             .redirectErrorStream(true).redirectOutput(log.toFile()).start()
         try {
-            assertTrue(process.waitFor(240, TimeUnit.SECONDS)) { Files.readString(log).takeLast(10_000) }
+            assertTrue(process.waitFor(seconds, TimeUnit.SECONDS)) { Files.readString(log).takeLast(10_000) }
             assertEquals(0, process.exitValue()) { Files.readString(log).takeLast(10_000) }
+            // The report keeps what each store's run passed and whether it used Workspace's own controls.
+            Files.readAllLines(log).filter { it.startsWith("PASS ") }.forEach(::println)
             return json.readTree(Files.readAllBytes(evidence))
         } finally {
             if (process.isAlive) {
@@ -184,7 +223,12 @@ class HostedGitIntegrationTest {
         val version = proof.text("versionId")
         val source = proof.text("sourceVersion")
         val main = model.branch(model.main)
-        checkHead(curator, main, version)
+        // With a published set the model took it after the merge, and both tools then worked on a field of the set:
+        // the head is the version reviewed from la-gram's commit, and the last delivery its.
+        val adoption = proof.get("adoption")
+        val field = proof.get("field")
+        val head = field?.required("edit")?.text("versionId") ?: adoption?.text("versionId") ?: version
+        checkHead(curator, main, head)
         checkHead(curator, model.branch(proof.text("sourceBranch")), source)
         val manifest = curator.expect(200, model.version(version))
         assertEquals(listOf(proof.text("workspaceVersion"), source), manifest.required("parents").values().map { it.stringValue() })
@@ -194,25 +238,149 @@ class HostedGitIntegrationTest {
         val rdf = curator.rdf(model.rdf(version))
         assertEquals(proof.text("sha256"), sha(rdf))
         assertEquals(sha(rdf), manifest.text("sha256"))
-        val delivery = curator.post(201, "$main/git-publication", expected(version), csrf)
-        assertEquals(proof.required("publication"), delivery)
+        val delivery = curator.post(201, "$main/git-publication", expected(head), csrf)
+        assertEquals((field?.required("edit") ?: adoption ?: proof).required("publication"), delivery)
 
         val checkout = Files.createDirectory(temporary.resolve("verified-${model.backend}"))
         provider.git(checkout, "init", "--quiet")
         provider.checkout(checkout, provider.remote("published", model.backend), delivery.text("gitRef"))
         assertEquals(delivery.text("gitCommit"), provider.gitText(checkout, "rev-parse", "HEAD"))
+        if (adoption != null) {
+            // The two versions made on the set are over the adopting one: each is checked and left for its parent.
+            checkSharedField(curator, model, provider, checkout, adoption, checkNotNull(field))
+            // The delivered file is the model on the set, over the commit of the merged version, which is checked below.
+            checkAdoptedDelivery(curator, model, provider, checkout, adoption, version)
+            checkAdoptedFile(provider, checkout, adoption)
+            provider.git(checkout, "checkout", "--quiet", "--detach", "HEAD^")
+        }
         assertArrayEquals(rdf, Files.readAllBytes(checkout.resolve(MODEL_FILE)))
+        // The diagram made in Workspace is in the file Git delivers, which the la-gram Git check below accepts.
+        proof.get("createdView")?.let { view ->
+            val name = "\"${view.text("name")}\""
+            assertFalse(model.rdf.decodeToString().contains(name), name)
+            assertTrue(rdf.decodeToString().contains(name), name)
+        }
         assertEquals(manifest, json.readTree(Files.readAllBytes(checkout.resolve("linked-archi-version.json"))))
         val gitParents = provider.gitText(checkout, "rev-list", "--parents", "--max-count=1", "HEAD").split(' ').drop(1)
         assertEquals(listOf(proof.text("workspaceVersion"), source), gitParents.map { parent ->
             json.readTree(provider.git(checkout, "show", "$parent:linked-archi-version.json")).text("id")
         })
         provider.command(checkout, listOf("node", envPath("LA_GRAM_GIT_CLI").toString(), "check", MODEL_FILE))
+        provider.git(checkout, "checkout", "--quiet", "--detach", delivery.text("gitCommit"))
 
         val sourceBranch = curator.expect(200, model.branch(proof.text("sourceBranch")))
         val workingRef = "refs/heads/work/${sourceBranch.text("name")}"
         provider.checkWritePermissions(checkout, model.backend, workingRef, proof.text("gitCommit"),
             delivery.text("gitRef"), delivery.text("gitCommit"))
+    }
+
+    /**
+     * The version that put the model on the published set, as the platform and Git hold it after the restart: one
+     * version over the merged one, with the set as its pin, declaring the set's metamodel. The commit Git was
+     * delivered has that file and that manifest, over the commit of the merged version.
+     */
+    private fun checkAdoptedDelivery(curator: HostedTestBrowser, model: Model, provider: GitProvider, checkout: Path,
+                                     adoption: JsonNode, merged: String) {
+        val manifest = curator.expect(200, model.version(adoption.text("versionId")))
+        assertEquals(listOf(merged), manifest.required("parents").values().map { it.stringValue() })
+        assertEquals(adoption.required("set"), manifest.required("assetBundle"))
+        assertNotEquals(model.assetSha256, manifest.required("assetBundle").text("sha256"))
+        val rdf = curator.rdf(model.rdf(adoption.text("versionId")))
+        assertEquals(adoption.text("sha256"), sha(rdf))
+        assertEquals(sha(rdf), manifest.text("sha256"))
+        assertArrayEquals(rdf, Files.readAllBytes(checkout.resolve(MODEL_FILE)))
+        assertEquals(manifest, json.readTree(Files.readAllBytes(checkout.resolve("linked-archi-version.json"))))
+        val parents = provider.gitText(checkout, "rev-list", "--parents", "--max-count=1", "HEAD").split(' ').drop(1)
+        assertEquals(listOf(merged), parents.map { parent ->
+            json.readTree(provider.git(checkout, "show", "$parent:linked-archi-version.json")).text("id")
+        })
+        // la-gram read the documents of the set where the delivered file's declaration points.
+        assertTrue(adoption.required("read").values().map { it.stringValue() }.all { it.startsWith("/meta/$TENANT/$WORKSPACE/") })
+    }
+
+    /**
+     * The work both tools did on a field of the set, as the platform and Git hold it after the restart. Over the
+     * adopting version is the one Workspace made, with the element and the value it gave, and over that the one
+     * reviewed from la-gram's commit, with la-gram's value. Both pin the set. Git was delivered each with its
+     * manifest, over the commit of its parent, and the working ref holds la-gram's commit with the same file. The
+     * worktree is at the head when this starts and at the adopting version's commit when it ends.
+     */
+    private fun checkSharedField(curator: HostedTestBrowser, model: Model, provider: GitProvider, checkout: Path,
+                                 adoption: JsonNode, field: JsonNode) {
+        val element = field.required("element")
+        val edit = field.required("edit")
+        fun delivered(step: JsonNode, parent: String): String {
+            val manifest = curator.expect(200, model.version(step.text("versionId")))
+            assertEquals(listOf(parent), manifest.required("parents").values().map { it.stringValue() })
+            assertEquals(adoption.required("set"), manifest.required("assetBundle"))
+            val rdf = curator.rdf(model.rdf(step.text("versionId")))
+            assertEquals(step.text("sha256"), sha(rdf))
+            assertEquals(sha(rdf), manifest.text("sha256"))
+            assertEquals(step.required("publication").text("gitCommit"), provider.gitText(checkout, "rev-parse", "HEAD"))
+            assertArrayEquals(rdf, Files.readAllBytes(checkout.resolve(MODEL_FILE)))
+            assertEquals(manifest, json.readTree(Files.readAllBytes(checkout.resolve("linked-archi-version.json"))))
+            val parents = provider.gitText(checkout, "rev-list", "--parents", "--max-count=1", "HEAD").split(' ').drop(1)
+            assertEquals(listOf(parent), parents.map { commit ->
+                json.readTree(provider.git(checkout, "show", "$commit:linked-archi-version.json")).text("id")
+            })
+            return rdf.decodeToString()
+        }
+        val name = "\"${field.text("name")}\""
+        val given = "\"${element.text("value")}\""
+        val revised = "\"${edit.text("value")}\""
+
+        val last = delivered(edit, element.text("versionId"))
+        assertTrue(last.contains(name) && last.contains(revised) && !last.contains(given), "The head has la-gram's value")
+        // The version is la-gram's commit as it was pushed: the working ref holds it, with the same file, over the
+        // commit Git was delivered for the version before.
+        val commit = edit.text("gitCommit")
+        assertEquals(commit, curator.expect(200, model.version(edit.text("versionId"))).text("gitCommit"))
+        val work = provider.remote("work", model.backend)
+        val workingRef = edit.required("publication").text("workingRef")
+        assertEquals(commit, provider.tip(checkout, work, workingRef))
+        provider.git(checkout, "fetch", "--quiet", "--no-tags", work, workingRef)
+        assertEquals(last, provider.git(checkout, "show", "$commit:$MODEL_FILE").decodeToString())
+        assertEquals(listOf(element.required("publication").text("gitCommit")),
+            provider.gitText(checkout, "rev-list", "--parents", "--max-count=1", commit).split(' ').drop(1))
+
+        provider.git(checkout, "checkout", "--quiet", "--detach", "HEAD^")
+        val first = delivered(element, adoption.text("versionId"))
+        assertTrue(first.contains(name) && first.contains(given) && !first.contains(revised), "The version before has Workspace's value")
+        assertFalse(curator.rdf(model.rdf(adoption.text("versionId"))).decodeToString().contains(name), name)
+        provider.git(checkout, "checkout", "--quiet", "--detach", "HEAD^")
+    }
+
+    /**
+     * What the released la-gram-git makes of the delivered file of a model on a published set. It has the bundled
+     * metamodels and reads no other: it checks the file without the set, and says so. A tool that has the set
+     * writes the set's namespaces with the prefixes the set declares; la-gram-git writes them in full, so it
+     * reports the file as not written by la-gram, and finds nothing else in it. Rewritten by it, the file differs
+     * in those prefixes alone and passes its check.
+     */
+    private fun checkAdoptedFile(provider: GitProvider, checkout: Path, adoption: JsonNode) {
+        val cli = envPath("LA_GRAM_GIT_CLI").toString()
+        val file = checkout.resolve(MODEL_FILE)
+        val delivered = Files.readString(file)
+        val prefix = Regex("""^@prefix ([A-Za-z][\w-]*): <(${Regex.escape(adoption.text("namespace"))}[^>]*)>\.$""")
+        val declared = delivered.lines().mapIndexedNotNull { index, line -> prefix.find(line)?.let { index + 1 to it.destructured } }
+        assertTrue(declared.isNotEmpty(), "The delivered file names the set's namespace by the prefix the set declares")
+
+        val report = provider.command(checkout, listOf("node", cli, "check", MODEL_FILE), successful = false).decodeToString()
+        val failures = report.lines().filter { it.startsWith("    ") }.map { it.trim() }
+        assertEquals(listOf("not as la-gram writes it (from line ${declared.first().first}): `la-gram-git fix $MODEL_FILE` rewrites it"),
+            failures, report)
+        assertTrue(report.contains("validated without ${adoption.text("metamodel")}: la-gram-git does not have it"), report)
+
+        provider.command(checkout, listOf("node", cli, "fix", MODEL_FILE))
+        var expected = delivered.lines().filterNot { prefix.matches(it) }.joinToString("\n")
+        for ((_, names) in declared) {
+            val (name, namespace) = names
+            expected = expected.replace(Regex("""(?<![\w-])${Regex.escape(name)}:([A-Za-z_][\w-]*)""")) { "<$namespace${it.groupValues[1]}>" }
+        }
+        assertEquals(expected, Files.readString(file), "la-gram-git writes the file with the set's names in full, and nothing else differs")
+        provider.command(checkout, listOf("node", cli, "check", MODEL_FILE))
+        provider.git(checkout, "checkout", "--quiet", "--", MODEL_FILE)
+        assertEquals(delivered, Files.readString(file))
     }
 
     private fun qualify(app: ConfigurableApplicationContext, issuer: SyntheticOidcIssuer, model: Model, provider: GitProvider): Proof {
@@ -309,13 +477,87 @@ class HostedGitIntegrationTest {
         }
     }
 
+    /** The Git state of a branch, and a service identity that starts and resets the working ref without losing work. */
+    private fun qualifyStartedWorkingRef(app: ConfigurableApplicationContext, issuer: SyntheticOidcIssuer, model: Model, provider: GitProvider) {
+        val workRepo = provider.remote("work", model.remote)
+        val publicationRepo = provider.remote("published", model.remote)
+        val main = model.branch(model.main)
+        browser(app).use { editor -> browser(app).use { curator ->
+            val editorCsrf = editor.login(issuer, "editor")
+            val curatorCsrf = curator.login(issuer, "curator")
+            val permissions = editor.expect(200, "${model.path}/editing-access").required("git")
+            assertFalse(permissions.required("deliver").asBoolean())
+            assertTrue(permissions.required("submit").asBoolean())
+            assertTrue(curator.expect(200, "${model.path}/editing-access").required("git").required("deliver").asBoolean())
+            browser(app).use { viewer ->
+                viewer.login(issuer, "viewer")
+                assertFalse(viewer.expect(200, "${model.path}/editing-access").required("git").required("submit").asBoolean())
+                assertEquals("forbidden", viewer.expect(403, "$main/git").text("code"))
+            }
+            browser(app).use { scoped ->
+                scoped.login(issuer, "scoped-curator")
+                assertEquals("forbidden_graph", scoped.expect(403, "$main/git").text("code"))
+            }
+
+            val before = editor.expect(200, "$main/git")
+            assertEquals(listOf(model.main, model.seed, publicationRepo, "refs/heads/published/main", workRepo, "refs/heads/work/main", "absent"),
+                listOf("branchId", "headVersion", "publicationRepository", "publicationRef", "workingRepository", "workingRef", "workingState")
+                    .map { before.text(it) })
+            assertFalse(before.required("delivered").asBoolean())
+            assertTrue(before.required("startsWorkingRef").asBoolean())
+            assertEquals(MODEL_FILE, before.text("modelFile"))
+            assertFalse(before.has("publishedCommit") || before.has("workingCommit"))
+
+            val seed = curator.post(201, "$main/git-publication", expected(model.seed), curatorCsrf)
+            assertEquals(workRepo, seed.text("workingRepository"))
+            val repo = Files.createDirectory(temporary.resolve("client-started"))
+            provider.git(repo, "init", "--quiet")
+            assertEquals(seed.text("gitCommit"), provider.tip(repo, workRepo, seed.text("workingRef")))
+            val current = editor.expect(200, "$main/git")
+            assertTrue(current.required("delivered").asBoolean())
+            assertEquals(listOf(seed.text("gitCommit"), seed.text("gitCommit"), "current"),
+                listOf("publishedCommit", "workingCommit", "workingState").map { current.text(it) })
+
+            // The editor commits on the started ref: no scratch checkout of the publication repository is needed.
+            provider.checkout(repo, workRepo, seed.text("workingRef"))
+            val changed = Files.readString(repo.resolve(MODEL_FILE)).replace("\"Payments\"@en", "\"Started Payments\"@en")
+            Files.writeString(repo.resolve(MODEL_FILE), changed)
+            val cli = envPath("LA_GRAM_GIT_CLI")
+            provider.command(repo, listOf("node", cli.toString(), "fix", MODEL_FILE))
+            provider.git(repo, "add", MODEL_FILE)
+            provider.git(repo, "commit", "--quiet", "-m", "Update Payments on the started working branch")
+            val gitCommit = provider.gitText(repo, "rev-parse", "HEAD")
+            provider.git(repo, "push", "--quiet", workRepo, "HEAD:${seed.text("workingRef")}")
+            val ahead = editor.expect(200, "$main/git")
+            assertEquals(listOf(gitCommit, "ahead"), listOf("workingCommit", "workingState").map { ahead.text(it) })
+            // A repeat delivery leaves work that is not reviewed yet.
+            assertEquals(seed, curator.post(201, "$main/git-publication", expected(model.seed), curatorCsrf))
+            assertEquals(gitCommit, provider.tip(repo, workRepo, seed.text("workingRef")))
+
+            val review = editor.post(201, "$main/git", expected(model.seed) + ("gitCommit" to gitCommit), editorCsrf)
+            val accept = expected(model.seed) + ("candidateSha256" to review.text("candidateSha256"))
+            val version = curator.post(201, "${model.path}/reviews/${review.text("id")}/publish", accept, curatorCsrf)
+            val behind = curator.expect(200, "$main/git")
+            assertFalse(behind.required("delivered").asBoolean())
+            assertEquals(listOf(gitCommit, "behind"), listOf("workingCommit", "workingState").map { behind.text(it) })
+
+            // Delivering the reviewed head moves the working ref from the reviewed submission to the new base.
+            val delivered = curator.post(201, "$main/git-publication", expected(version.text("id")), curatorCsrf)
+            assertNotEquals(gitCommit, delivered.text("gitCommit"))
+            assertEquals(delivered.text("gitCommit"), provider.tip(repo, workRepo, seed.text("workingRef")))
+            assertEquals("current", editor.expect(200, "$main/git").text("workingState"))
+            provider.checkout(repo, workRepo, seed.text("workingRef"))
+            assertEquals(seed.text("gitCommit"), provider.gitText(repo, "rev-parse", "HEAD^"))
+        } }
+    }
+
     private fun register(db: Connection, issuer: String, models: List<Model>) {
         db.autoCommit = false
         mutate(db, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Hosted Git qualification")
         mutate(db, "INSERT INTO workspaces (tenant_id, id, name, review_policy) VALUES (?, ?, ?, ?)",
             TENANT, WORKSPACE, "Hosted Git review", "four-eyes")
-        val roles = mapOf("editor" to "editor", "git-editor" to "editor", "curator" to "curator", "viewer" to "viewer",
-            "scoped-editor" to "editor", "scoped-curator" to "curator")
+        val roles = mapOf("admin" to "administrator", "editor" to "editor", "git-editor" to "editor", "curator" to "curator",
+            "viewer" to "viewer", "scoped-editor" to "editor", "scoped-curator" to "curator")
         for ((subject, role) in roles) {
             mutate(db, "INSERT INTO principals (issuer, subject) VALUES (?, ?)", issuer, subject)
             mutate(db, "INSERT INTO workspace_memberships (tenant_id, workspace_id, issuer, subject, role) VALUES (?, ?, ?, ?, ?)",
@@ -355,6 +597,24 @@ class HostedGitIntegrationTest {
             listOf("model.review.publish", "curator", mergedVersion, mergedReview),
             listOf("model.git.deliver", "curator", mergedVersion, null),
         )), main.toString())
+        proof.get("adoption")?.let { adoption ->
+            assertTrue(main.containsAll(listOf(
+                listOf("model.change.submit", "admin", mergedVersion, adoption.text("reviewId")),
+                listOf("model.review.publish", "curator", adoption.text("versionId"), adoption.text("reviewId")),
+                listOf("model.git.deliver", "curator", adoption.text("versionId"), null),
+            )), main.toString())
+            // The work on the set's field: Workspace's change over the adopting version, and la-gram's commit over that.
+            val element = proof.required("field").required("element")
+            val edit = proof.required("field").required("edit")
+            assertTrue(main.containsAll(listOf(
+                listOf("model.change.submit", "admin", adoption.text("versionId"), element.text("reviewId")),
+                listOf("model.review.publish", "curator", element.text("versionId"), element.text("reviewId")),
+                listOf("model.git.deliver", "curator", element.text("versionId"), null),
+                listOf("model.git.ingest", "git-editor", element.text("versionId"), edit.text("reviewId")),
+                listOf("model.review.publish", "curator", edit.text("versionId"), edit.text("reviewId")),
+                listOf("model.git.deliver", "curator", edit.text("versionId"), null),
+            )), main.toString())
+        }
         val work = auditRecords(db, issuer, model, proof.text("sourceBranch"))
         val gitReview = proof.text("gitReviewId")
         assertTrue(work.containsAll(listOf(
@@ -378,7 +638,7 @@ class HostedGitIntegrationTest {
         }
 
     private data class Model(val id: String, val backend: String, val main: String, val seed: String, val rdf: ByteArray,
-                             val assetSha256: String) {
+                             val assetSha256: String, val remote: String = backend) {
         val path = "/api/v1/tenants/$TENANT/models/$id"
         val branches = "$path/branches"
         fun branch(id: String) = "$branches/$id"

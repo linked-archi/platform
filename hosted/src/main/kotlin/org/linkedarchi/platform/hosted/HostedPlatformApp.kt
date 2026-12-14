@@ -30,11 +30,17 @@ internal class HostedSecurity(@param:Value("\${linked-archi.web.after-sign-in:/a
     }
 
     @Bean
-    fun hostedSecurityFilterChain(http: HttpSecurity): SecurityFilterChain = http
+    fun hostedSecurityFilterChain(http: HttpSecurity, members: WorkspaceMembers): SecurityFilterChain = http
         .authorizeHttpRequests { it
             .requestMatchers("/health", "/oauth2/authorization/platform", "/login/oauth2/code/platform", "/login").permitAll()
             .requestMatchers(HttpMethod.GET, "/workspace/build/**", "/workspace/metamodel/**").permitAll()
             .requestMatchers(HttpMethod.HEAD, "/workspace/build/**", "/workspace/metamodel/**").permitAll()
+            // A document of a published metamodel set is read at its IRI by anyone, as a tool loads a metamodel (PD-16).
+            .requestMatchers(HttpMethod.GET, "/meta/*/*/*/*/*").permitAll()
+            .requestMatchers(HttpMethod.HEAD, "/meta/*/*/*/*/*").permitAll()
+            // An invitation link opens signed out and leads to sign-in; accepting it needs the signed-in account.
+            .requestMatchers("/invitations/current").authenticated()
+            .requestMatchers(HttpMethod.GET, "/invitations/*").permitAll()
             .anyRequest().authenticated()
         }
         .headers { headers ->
@@ -45,7 +51,7 @@ internal class HostedSecurity(@param:Value("\${linked-archi.web.after-sign-in:/a
             }
         }
         .exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }
-        .oauth2Login { it.defaultSuccessUrl(afterSignIn, true) }
+        .oauth2Login { it.successHandler(HostedSignInHandler(afterSignIn, members)) }
         .logout { it.logoutSuccessHandler(HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)) }
         .build()
 }
