@@ -3,7 +3,7 @@
 The [hosted editing contract](../contracts/openapi-editing.json) is a draft for F02–F04 and W05. The
 workspace and other editors can submit change sets. la-gram can work on Git branches and submit
 commits through the Git bridge. Read-only clients can resolve a branch head and read the authorized
-RDF at an immutable version. [PD-20](decisions.md#pd-20) proposes branch identity and merge behavior.
+RDF at an immutable version. [PD-20](decisions.md#pd-20) decides branch identity and merge behavior.
 
 | Client action | Contract |
 | --- | --- |

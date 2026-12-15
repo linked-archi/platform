@@ -144,8 +144,8 @@ archives provide compiled entries, declarations and the Vue graph's scoped style
 
 Keep proprietary overlays/rules/templates/configuration in separately owned content packages and registered
 server-side bindings. Use synthetic fixtures in module tests, demos, screenshots and CI artifacts.
-The six renderer candidates use Apache-2.0 under [PD-04](decisions.md#pd-04). R01 tracks release approval
-and installation from the registry under [PD-15](decisions.md#pd-15).
+The six renderer packages use Apache-2.0 under [PD-04](decisions.md#pd-04), and are on public npm since
+2026-12-06 under [PD-15](decisions.md#pd-15) ([release order](npm-releases.md)).
 
 ## Verification
 
