@@ -87,7 +87,7 @@ Evidence locations:
 - `.local/proofs/run.*/`: converter/JVM/image hashes, server logs, initial load, rollback, committed insert/delete, clean restart, process-kill recovery and cold backup/restore checks.
 - `contracts/adapters/`: all six RDF descriptors marked `rdf-fixture-proof`, while `platformStatus` remains `planned`.
 
-The successful extended HTTP run verifies **151 converter statements plus 37 synthetic/state statements across 13 contexts**. Every recovery stage checks both native default/blank-node contexts and their mapped equivalents, then restores and exports the logical dataset. Successful test projects and volumes are removed; failed test resources are stopped and retained with diagnostics. Development volumes and proprietary models are not used.
+The successful extended HTTP run verifies **157 converter statements plus 37 synthetic/state statements across 13 contexts**. Every recovery stage checks both native default/blank-node contexts and their mapped equivalents, then restores and exports the logical dataset. Successful test projects and volumes are removed; failed test resources are stopped and retained with diagnostics. Development volumes and proprietary models are not used.
 
 ## Remaining implementation gates
 

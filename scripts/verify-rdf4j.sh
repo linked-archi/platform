@@ -3,13 +3,13 @@ set -euo pipefail
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 workspace_dir=$(CDPATH= cd -- "$project_dir/../../.." && pwd)
-converter_jar=${CONVERTER_JAR:-"$workspace_dir/tools/converters/linked-archi-converters/converter-archimate/build/libs/archimate2linkedarchi.jar"}
+converter_jar=${CONVERTER_JAR:-$(python3 "$project_dir/scripts/converter_release.py" --jar archimate)}
 java_bin=${JAVA_BIN:-java}
 if [ -z "${JAVA_BIN:-}" ] && [ -x /opt/homebrew/opt/openjdk@25/bin/java ]; then
     java_bin=/opt/homebrew/opt/openjdk@25/bin/java
 fi
 if [ ! -f "$converter_jar" ]; then
-    printf '%s\n' 'Build the converter first or set CONVERTER_JAR.' >&2
+    printf '%s\n' 'Run make converters to fetch the released converters, or set CONVERTER_JAR.' >&2
     exit 1
 fi
 mkdir -p "$project_dir/.local/proofs"

@@ -17,6 +17,9 @@ from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 PROJECT = Path(__file__).resolve().parents[1]
+# The statements the pinned ArchiMate converter writes for fixtures/capability-demo.xml: a release that writes
+# other statements changes it.
+FIXTURE_STATEMENTS = 157
 
 
 def main():
@@ -227,13 +230,13 @@ def main():
         first_manifest = json.loads(first_semantic)
         assert first_manifest["bundleSha256"] == initial_bundle
         (evidence / "first-semantic-manifest.json").write_text(first_semantic)
-        expected_counts = {"statements": 151, "elements": 5, "relationships": 4, "capabilities": 4, "views": 1, "graphs": 4}
+        expected_counts = {"statements": FIXTURE_STATEMENTS, "elements": 5, "relationships": 4, "capabilities": 4, "views": 1, "graphs": 4}
         assert all(first["counts"][key] == value for key, value in expected_counts.items()), first
         assert request(app, first["links"]["source"]) == fixture
         canonical = request(app, first["links"]["rdf"])
         (evidence / "model.trig").write_bytes(canonical)
         assert b"reifies" in canonical and len(canonical) > 100
-        assert int(request(rdf, "/rdf4j-server/repositories/linked-archi/size")) == 151
+        assert int(request(rdf, "/rdf4j-server/repositories/linked-archi/size")) == FIXTURE_STATEMENTS
 
         labels = {
             "commerce": "Commerce", "billing": "Billing", "fulfilment": "Order fulfilment",
@@ -283,7 +286,7 @@ def main():
         print("Semantic refresh without restart and retained import asset isolation passed.", flush=True)
         assert second["id"] != first["id"]
         assert second["counts"] == first["counts"]
-        assert int(request(rdf, "/rdf4j-server/repositories/linked-archi/size")) == 302
+        assert int(request(rdf, "/rdf4j-server/repositories/linked-archi/size")) == 2 * FIXTURE_STATEMENTS
         assert request(app, first["links"]["rdf"]) == canonical, "Re-import changed the first artifact"
         second_graph, second_capabilities = check_views(app, second, revised_labels)
         assert second_graph["modelId"] == first_graph["modelId"]
@@ -395,7 +398,7 @@ def main():
         app = service_url("app")
         interrupted = json.loads(request(app, "/api/imports/" + second["id"]))
         assert interrupted["status"] == "failed", interrupted
-        assert int(request(rdf, "/rdf4j-server/repositories/linked-archi/size")) == size_before_failure - 151
+        assert int(request(rdf, "/rdf4j-server/repositories/linked-archi/size")) == size_before_failure - FIXTURE_STATEMENTS
         assert json.loads(request(app, "/api/imports/" + first["id"]))["status"] == "ready"
         assert request(app, first["links"]["rdf"]) == canonical
         for kind in ("graph", "capabilities"):

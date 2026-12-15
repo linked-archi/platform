@@ -15,6 +15,12 @@ prepare-app:
 lock-adapters:
 	python3 scripts/prepare-app.py --update-lock
 
+# The converters the scripts run: the JARs of one release of linked-archi/converters, checked against its
+# SHA256SUMS (scripts/converter_release.py).
+.PHONY: converters
+converters:
+	python3 scripts/converter_release.py
+
 up: check-docker prepare-app
 	$(COMPOSE) up --detach --build --wait --wait-timeout 300 rdf4j app
 	@echo 'Upload models: http://127.0.0.1:$(PLATFORM_PORT)/'

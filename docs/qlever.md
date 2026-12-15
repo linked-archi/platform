@@ -87,7 +87,7 @@ Run a local, isolated QLever service with a recorded image digest/version and te
 | Maintenance | Controlled write pause, rebuild and cutover preserve published versions and subsequent persisted writes |
 | Capacity | Memory/disk/latency recorded for indexing, successive uploads, queries and rebuild with co-located services |
 
-The converter fixture produces 151 statements, five elements, four relationships and four capabilities, including a capability with two parents. Extend it with two versions/workspaces, literal edge cases, cross-graph blank nodes and cyclic capability input for this experiment.
+The converter fixture produces 157 statements, five elements, four relationships and four capabilities, including a capability with two parents. Extend it with two versions/workspaces, literal edge cases, cross-graph blank nodes and cyclic capability input for this experiment.
 
 The compliance documentation notes that QLever returns integer values as `xsd:int` and uses a signed 60-bit representation. Its query/export output must not be assumed to reproduce arbitrary source numeric types or lexical forms. Preserve canonical artifacts regardless; treat any loss affecting required application semantics as a selection issue.
 

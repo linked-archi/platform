@@ -1,10 +1,10 @@
 {
   "schemaVersion": "linked-archi.converter-qualification-report/v1",
   "synthetic": true,
-  "createdAt": "2026-10-18T10:21:13.748662+00:00",
-  "java": "openjdk version \"25.0.4.1\" 2026-08-18",
-  "dependencyLockSha256": "afdc6469aac6f10604d4261bd82e13196be3d67eb367994d6d5a52c12c86f11e",
-  "verifierSha256": "d148a5b8d3b025a64b9931a143c686e77d159199ffff2515a737f1c382dec4b4",
+  "createdAt": "2026-12-15T09:11:56.794819+00:00",
+  "java": "openjdk version \"25.0.4.1\" 2026-08-18 LTS",
+  "dependencyLockSha256": "5b95d89bd676c67853eca1310b3577d1980e0fd6e828eba948d9682a322f2879",
+  "verifierSha256": "240cacbf69800754002115fef65dc5cd470cfd6f32902e2f95ce6c16714e5254",
   "fixtureSha256": {
     "backstage/catalog.yaml": "4759c29f5dc7fbc53fd21f58fd2b7af2abe199b1dbc7429356666a92f1abb934",
     "backstage/directory/component.yaml": "83209eafc40d774eb3750f65651edc9f9698dc2d334f3a007f93e38457620ae3",
@@ -27,7 +27,7 @@
     "structurizr/mapping.yaml": "fa13eb4a918545b9e61909b6309e8a573e5f64defa13644619960143c4dc830b",
     "structurizr/workspace.json": "ff3ced4b9102b8196cd083da59cbee8439cf86c185f72643704f3234fdec1e3a",
     "structurizr/wrong-shape.json": "01c5f49354abe63c28508d09eb067229a36f7c0e59c11b7a2b63eec2563d2ebc",
-    "suite.json": "cb3424ca934bc43595640b38053ad8c61ba740967348cb2987aa2597ecef63f7"
+    "suite.json": "67b909b5d2ac58da64fb1fab76641a511ee23502fa6a94e5b1822dcab37e1760"
   },
   "cases": [
     {
@@ -46,14 +46,14 @@
         "https://example.org/qualification/c4/synthetic/graph/semantic",
         "https://example.org/qualification/c4/synthetic/graph/views"
       ],
-      "statements": 139,
+      "statements": 144,
       "reifiedTriples": 2,
       "renameIdentity": "passed",
       "validation": {
         "verdict": "conforms",
-        "matchedTargetClasses": 7,
-        "declaredTargetClasses": 17,
-        "reportPresent": false
+        "matchedTargetClasses": 9,
+        "declaredTargetClasses": 23,
+        "reportPresent": true
       },
       "integrationGate": "The pinned Structurizr converter emits view membership and links but not the fixture x/y coordinates. Use a generated layout unless a geometry adapter is added.",
       "passed": true
@@ -76,7 +76,7 @@
         "https://example.org/qualification/c4/synthetic/graph/provenance",
         "https://example.org/qualification/c4/synthetic/graph/semantic"
       ],
-      "statements": 55,
+      "statements": 60,
       "integrationGate": "Retain INFO-level mapping-loss diagnostics and require explicit custom-type mapping for shape coverage.",
       "passed": true
     },
@@ -101,7 +101,7 @@
         "https://example.org/qualification/c4/synthetic/graph/model",
         "https://example.org/qualification/c4/synthetic/graph/provenance"
       ],
-      "statements": 33,
+      "statements": 38,
       "integrationGate": "Reject documents without the expected workspace model before invoking the converter; empty RDF is not proof of a valid workspace.",
       "passed": true
     },
@@ -120,13 +120,13 @@
         "https://example.org/qualification/backstage/synthetic/graph/provenance",
         "https://example.org/qualification/backstage/synthetic/graph/semantic"
       ],
-      "statements": 273,
+      "statements": 274,
       "reifiedTriples": 6,
       "renameIdentity": "passed",
       "validation": {
         "verdict": "conforms",
         "matchedTargetClasses": 16,
-        "declaredTargetClasses": 25,
+        "declaredTargetClasses": 32,
         "reportPresent": true
       },
       "passed": true
@@ -147,13 +147,13 @@
         "https://example.org/qualification/backstage/synthetic/graph/semantic/component-yaml",
         "https://example.org/qualification/backstage/synthetic/graph/semantic/group-yaml"
       ],
-      "statements": 99,
+      "statements": 104,
       "reifiedTriples": 1,
       "renameIdentity": "passed",
       "validation": {
         "verdict": "conforms",
         "matchedTargetClasses": 5,
-        "declaredTargetClasses": 25,
+        "declaredTargetClasses": 32,
         "reportPresent": true
       },
       "passed": true
@@ -176,11 +176,11 @@
         "https://example.org/qualification/backstage/synthetic/graph/provenance",
         "https://example.org/qualification/backstage/synthetic/graph/semantic"
       ],
-      "statements": 70,
+      "statements": 75,
       "validation": {
         "verdict": "nonconforms",
         "matchedTargetClasses": 4,
-        "declaredTargetClasses": 25,
+        "declaredTargetClasses": 32,
         "reportPresent": true
       },
       "integrationGate": "Keep unresolved-reference and unmapped-annotation findings; do not claim all endpoints or source fields are represented.",
@@ -207,7 +207,7 @@
         "https://example.org/qualification/backstage/synthetic/graph/model",
         "https://example.org/qualification/backstage/synthetic/graph/provenance"
       ],
-      "statements": 30,
+      "statements": 35,
       "integrationGate": "Require supported entity kind and metadata identity for every input document; do not accept arbitrary YAML as a catalog.",
       "passed": true
     },
@@ -226,7 +226,7 @@
         "https://example.org/qualification/leanix/synthetic/graph/provenance",
         "https://example.org/qualification/leanix/synthetic/graph/semantic"
       ],
-      "statements": 106,
+      "statements": 111,
       "reifiedTriples": 2,
       "renameIdentity": "passed",
       "mappingExit": 0,
@@ -234,7 +234,7 @@
       "validation": {
         "verdict": "conforms",
         "matchedTargetClasses": 5,
-        "declaredTargetClasses": 23,
+        "declaredTargetClasses": 34,
         "reportPresent": true
       },
       "passed": true
@@ -254,7 +254,7 @@
         "https://example.org/qualification/leanix/synthetic/graph/provenance",
         "https://example.org/qualification/leanix/synthetic/graph/semantic"
       ],
-      "statements": 69,
+      "statements": 74,
       "reifiedTriples": 0,
       "renameIdentity": "passed",
       "mappingExit": 0,
@@ -262,7 +262,7 @@
       "validation": {
         "verdict": "conforms",
         "matchedTargetClasses": 2,
-        "declaredTargetClasses": 23,
+        "declaredTargetClasses": 34,
         "reportPresent": true
       },
       "passed": true
@@ -283,14 +283,14 @@
         "https://example.org/qualification/leanix/synthetic/graph/semantic",
         "https://example.org/qualification/leanix/synthetic/graph/views"
       ],
-      "statements": 125,
+      "statements": 130,
       "validation": {
-        "verdict": "conforms",
-        "matchedTargetClasses": 5,
-        "declaredTargetClasses": 23,
+        "verdict": "nonconforms",
+        "matchedTargetClasses": 6,
+        "declaredTargetClasses": 34,
         "reportPresent": true
       },
-      "integrationGate": "Diagram membership is qualified; the proprietary state/layout blob is not interpreted.",
+      "integrationGate": "Diagram membership is qualified; the proprietary state/layout blob is not interpreted. A LeanIX diagram claims no viewpoint, and core's shapes ask every view for exactly one arch:viewConformsToViewpoint, so the report does not conform until core lets a view claim none.",
       "passed": true
     },
     {
@@ -313,7 +313,7 @@
         "https://example.org/qualification/leanix/synthetic/graph/provenance",
         "https://example.org/qualification/leanix/synthetic/graph/semantic"
       ],
-      "statements": 55,
+      "statements": 60,
       "mappingExit": 1,
       "mappingNotes": [],
       "integrationGate": "Require explicit metamodel/type/subtype mapping and surface dropped workspace fields.",
@@ -337,7 +337,7 @@
         "https://example.org/qualification/leanix/synthetic/graph/provenance",
         "https://example.org/qualification/leanix/synthetic/graph/semantic"
       ],
-      "statements": 43,
+      "statements": 48,
       "integrationGate": "Reject duplicate or missing fact-sheet identities in platform preflight.",
       "passed": true
     },
@@ -369,7 +369,7 @@
         "https://example.org/qualification/leanix/synthetic/graph/model",
         "https://example.org/qualification/leanix/synthetic/graph/provenance"
       ],
-      "statements": 30,
+      "statements": 35,
       "integrationGate": "Require canonical leanixExport and factSheets structure; raw GraphQL responses are not this input format.",
       "passed": true
     },
@@ -390,7 +390,7 @@
         "https://example.org/qualification/c4/synthetic/graph/provenance",
         "https://example.org/qualification/c4/synthetic/graph/semantic"
       ],
-      "statements": 56,
+      "statements": 61,
       "integrationGate": "Retain INFO-level mapping-loss diagnostics and require explicit custom-type mapping for shape coverage.",
       "passed": true
     },
@@ -411,11 +411,11 @@
         "https://example.org/qualification/backstage/synthetic/graph/provenance",
         "https://example.org/qualification/backstage/synthetic/graph/semantic"
       ],
-      "statements": 71,
+      "statements": 76,
       "validation": {
         "verdict": "nonconforms",
         "matchedTargetClasses": 4,
-        "declaredTargetClasses": 25,
+        "declaredTargetClasses": 32,
         "reportPresent": true
       },
       "integrationGate": "Keep unresolved-reference and unmapped-annotation findings; do not claim all endpoints or source fields are represented.",
@@ -436,7 +436,7 @@
         "https://example.org/qualification/leanix/synthetic/graph/provenance",
         "https://example.org/qualification/leanix/synthetic/graph/semantic"
       ],
-      "statements": 59,
+      "statements": 64,
       "mappingExit": 0,
       "mappingNotes": [],
       "integrationGate": "Require explicit metamodel/type/subtype mapping and surface dropped workspace fields.",
@@ -459,7 +459,7 @@
         "https://example.org/qualification/leanix/synthetic/graph/provenance",
         "https://example.org/qualification/leanix/synthetic/graph/semantic"
       ],
-      "statements": 100,
+      "statements": 105,
       "reifiedTriples": 0,
       "mappingExit": 0,
       "mappingNotes": [
@@ -471,7 +471,7 @@
       "validation": {
         "verdict": "conforms",
         "matchedTargetClasses": 3,
-        "declaredTargetClasses": 23,
+        "declaredTargetClasses": 34,
         "reportPresent": true
       },
       "integrationGate": "The v3 mapping report exits zero with n/a relationships: do not infer relationship-class coverage from its exit code. Generic endpoints are retained without v4 types.",

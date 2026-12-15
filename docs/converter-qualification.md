@@ -49,11 +49,11 @@ make verify-contracts
 
 The runner creates `.local/qualification-venv` and installs `requirements-qualification.txt` on first use. Java 25 or newer is required. It uses the Homebrew Java 25 executable when available, otherwise `java` on PATH. Set `JAVA_BIN` to use another installation.
 
-The default inputs are the existing sibling JARs under `tools/converters/linked-archi-converters/converter-{structurizr,backstage,leanix}/build/libs/` and assets under `linked-archi-meta`. Overrides are `STRUCTURIZR_CONVERTER_JAR`, `BACKSTAGE_CONVERTER_JAR`, `LEANIX_CONVERTER_JAR` and `SEMANTIC_ASSETS`. Overrides must still match the lock.
+The default inputs are the JARs of the converters' release the platform pins, which `make converters` fetches into `.local/converters/<version>/` and checks against the release's `SHA256SUMS`, and Meta as `make meta-assets` assembles it in `.local/meta-assets`. Overrides are `STRUCTURIZR_CONVERTER_JAR`, `BACKSTAGE_CONVERTER_JAR`, `LEANIX_CONVERTER_JAR` and `SEMANTIC_ASSETS`. Overrides must still match the lock.
 
 Each run writes logs, converted RDF, available SHACL reports, renamed-input results and `report.json` to a new `.local/converter-qualification/run-*` directory. It does not call the platform API, load RDF4J, alter development imports or rebuild sibling repositories. Inputs are hand-authored synthetic examples in `fixtures/converter-qualification/`.
 
-To intentionally accept a different converter build or semantic asset set:
+To intentionally accept a different converter build or semantic asset set (for another release, change `RELEASE` in `scripts/converter_release.py` and run `make converters` first):
 
 ```sh
 make lock-converter-qualification
@@ -68,4 +68,4 @@ make verify-contracts
 
 A pass means the pinned converters exhibit the documented fixture behavior. Known empty-input acceptance and mapping limitations are passing **regression probes**, not approved production behavior. Promotion to the upload API requires the integration gates above, retained source/quality evidence and end-to-end platform tests.
 
-This qualification tests prebuilt JARs and records source checkout observations separately. It does not attest that the JARs were reproducibly built from those revisions. Full RDF 1.2 query/MCP fidelity, broad SHACL/derivation qualification, live connectors, tenant authorization and production capacity remain outside this report.
+This qualification tests released JARs and records the release and its source revision separately. It does not attest that the JARs were reproducibly built from that revision. Full RDF 1.2 query/MCP fidelity, broad SHACL/derivation qualification, live connectors, tenant authorization and production capacity remain outside this report.

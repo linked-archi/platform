@@ -56,7 +56,7 @@ Run the isolated HTTP/NativeStore verification with Java 25, a built converter J
 make verify
 ```
 
-The completed run preserved 151 canonical statements plus seven probe/state statements across seven named graphs and cleaned up its disposable containers and volumes. The development repository remained healthy and unchanged.
+The run preserves the converter's 157 canonical statements plus 37 synthetic/state statements across 13 contexts, and removes its disposable containers and volumes. It does not touch the development repository.
 
 Stop the development service while retaining its data with `make stop`. The first builds download the checksum-pinned RDF4J WAR and digest-pinned Tomcat/JDK images, plus Ubuntu packages for `curl` and certificates. See [local development](docs/local-development.md) for prerequisites, overrides, proof stages and retained evidence.
 
@@ -126,13 +126,14 @@ RDF4J 6 documents RDF 1.2 triple terms and SPARQL 1.2 support. The verified serv
 
 ## Run the converter and MemoryStore proof
 
-Requires Java 25 and a freshly built ArchiMate converter JAR. From this project directory:
+Requires Java 25 and the released ArchiMate converter. From this project directory:
 
 ```sh
+make converters meta-assets
 JAVA_BIN=/path/to/java25/bin/java sh scripts/verify-converter.sh
 ```
 
-The script resolves the sibling converter checkout in this workspace and reads Meta from `.local/meta-assets` (`make meta-assets`). Override `CONVERTER_JAR` and `SEMANTIC_ASSETS` for another layout. It uses temporary files and cleans them up. The synthetic fixture contains four capabilities, a capability with two parents, a disconnected application component and one diagram. See [discovery evidence](docs/discovery.md) for verified results and remaining limits.
+`make converters` fetches the JARs of the converters' release the platform pins into `.local/converters/`, checked against the release's checksums, and `make meta-assets` assembles Meta into `.local/meta-assets`. Override `CONVERTER_JAR` and `SEMANTIC_ASSETS` for another build or layout. It uses temporary files and cleans them up. The synthetic fixture contains four capabilities, a capability with two parents, a disconnected application component and one diagram. See [discovery evidence](docs/discovery.md) for verified results and remaining limits.
 
 ## Decisions needed
 

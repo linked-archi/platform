@@ -3,53 +3,64 @@
   "converters": {
     "structurizr": {
       "filename": "structurizr2linkedarchi.jar",
-      "sha256": "664a5f7a69c7a29bcd1d36d9b2ef4ccb90d4b9c2e9b7694181a0a27010fb5c2e",
-      "version": "1.3.0-SNAPSHOT"
+      "sha256": "b9930c0a0aad2d6630d64a4aa3d28bb22eba1d474e248134af41ad56a66a2594",
+      "version": "1.4.0"
     },
     "backstage": {
       "filename": "backstage2linkedarchi.jar",
-      "sha256": "14b728add88d26c9234380bfb21286f9d616369572792183b9e51577b79997e0",
-      "version": "1.3.0-SNAPSHOT"
+      "sha256": "ddd180fd235f8517e236d7b81575c9df60d7c52c274e91e9e39171a6e28a0b8e",
+      "version": "1.4.0"
     },
     "leanix": {
       "filename": "leanix2linkedarchi.jar",
-      "sha256": "01626490ce11619736bfe397d98be84ab38138511ab12bc571d309c5207bab06",
-      "version": "1.3.0-SNAPSHOT"
+      "sha256": "038da09bd4ac22cb2c73bfcaeeaead341025d5fdb6c9ed18b1eeaa349194737d",
+      "version": "1.4.0"
     }
   },
   "semanticAssets": {
-    "core/core-onto.ttl": "122279a78f418ec44671b06a5ccd27d3145bc65daa950207f962c5d030ec2dbf",
-    "core/core-shapes.ttl": "8bf96429cadc1e0a8e6153f566aefad6ec1ab4553f4b00adfc5c15a4897636f1",
-    "extensions/processes/archProcesses.ttl": "150c4ecedeb8e8b1de4360a561a6b6320a073d01aebb94a4e031b89b0ee69d8b",
-    "modelingLanguages/backstage/backstage-onto.ttl": "99e20d20e6ff04de5801a89016013e8ff40e5dddab8f844c6f664f413779c1a7",
-    "modelingLanguages/backstage/backstage-shapes.ttl": "337ec4086fac26ed2e823131f0dc7041f4e2855bf1f1cf13fecf52d19770217c",
-    "modelingLanguages/c4/c4-onto.ttl": "a1f4930fbe904a004ecd492ef58b91a3f7da02d95211fea508f11270977a5264",
-    "modelingLanguages/c4/c4-shapes.ttl": "93ff95afd3904802e4388d37efb290ea34e82632b468e9fac23132dae6c32a35",
-    "modelingLanguages/c4/structurizr-onto.ttl": "67eb934028088879b1005a4e65bcfcb6e97718fd70dae6b049422877f123165a",
-    "modelingLanguages/c4/structurizr-shapes.ttl": "1f3be72ee514d2026a26cc29ca4363b1e7ab1742cc6d165d769b197b1d1ef5ea",
-    "modelingLanguages/leanIX/leanIX-shapes.ttl": "192e1a8bb56fd651998304120e69a9f2ce7d2106da40b16f91c10481e77e6999",
-    "modelingLanguages/leanIX/leanIX-v3-onto.ttl": "b4b5d43ba509f5b503ee5798afed438089b305c608d3aac7968a4bfbc274e31e",
-    "modelingLanguages/leanIX/leanIX-v4-onto.ttl": "10073d2520d335a369eb8b82b428b4559dde9365aaf8804455877cd3de722ff6"
+    "core/core-onto.ttl": "b99dd7b40092b8bf34c4b941b3a92ab5d58e1af21903b6e5935473645d841d3a",
+    "core/core-shapes.ttl": "9078458d8e4deed1cd5562ba915861c547d50241160563c1bd6795384a5e8a78",
+    "extensions/processes/archProcesses.ttl": "fa678f74340cdfe2e045182a3c19ad23e908fc69e40567da647355d48625ee30",
+    "modelingLanguages/backstage/backstage-onto.ttl": "6089e0c2763987725e17b09b52f4db25729465e1d1aa263bada63e898910e7e5",
+    "modelingLanguages/backstage/backstage-shapes.ttl": "adfa019d19b1c11a173baf44114e2a43b49dfac380c0475e054d9e2fc793346d",
+    "modelingLanguages/c4/c4-onto.ttl": "5f0a5ecbd5a16cd85e5f3fff30012cd6b7b3c98c3a759ed135fb5b5b4f68624e",
+    "modelingLanguages/c4/c4-shapes.ttl": "ee28927360ad54962d26e61273161621ac0fff75a078b0e633fc8da2af8d2af1",
+    "modelingLanguages/c4/c4-viewpoints.ttl": "3cea9f56d49ee06b33a421525e20deff2cfc7bc4adfdd0bc348b96a8742acaef",
+    "modelingLanguages/c4/structurizr-onto.ttl": "4639eabea9aade9991eff68aff1d3cc666a4bd4a3691d599d4e44be63360bdd8",
+    "modelingLanguages/c4/structurizr-shapes.ttl": "9c929ed8f8ce8066747234cf45acca827717846af568d4dfda02fcf7291cbb2e",
+    "modelingLanguages/leanIX/leanIX-shapes.ttl": "eba5f2892f32b4b8f74b32c27d6ecb8dd755fa4362c37763eafdf2e7a24610ee",
+    "modelingLanguages/leanIX/leanIX-v3-onto.ttl": "9fdc218b41133b3379e3deab4564fe8c7b7fa7d885699f883bfe9e1cf7ca160d",
+    "modelingLanguages/leanIX/leanIX-v4-onto.ttl": "d856592e92d91a1c3c759abd4940d3cfa021b164495317999e0b9d00f8e2740e"
   },
   "sourceObservations": {
     "converters": {
       "structurizr": {
-        "revision": "1b5dc9ba35a1da8eb3352c0abb929b34b6d82e0d",
-        "selectedPathsModified": false
+        "release": "1.4.0",
+        "revision": "a6c664224f5a20db10f086bdab03221886b03106",
+        "repository": "https://github.com/linked-archi/converters"
       },
       "backstage": {
-        "revision": "1b5dc9ba35a1da8eb3352c0abb929b34b6d82e0d",
-        "selectedPathsModified": false
+        "release": "1.4.0",
+        "revision": "a6c664224f5a20db10f086bdab03221886b03106",
+        "repository": "https://github.com/linked-archi/converters"
       },
       "leanix": {
-        "revision": "1b5dc9ba35a1da8eb3352c0abb929b34b6d82e0d",
-        "selectedPathsModified": false
+        "release": "1.4.0",
+        "revision": "a6c664224f5a20db10f086bdab03221886b03106",
+        "repository": "https://github.com/linked-archi/converters"
       }
     },
     "semanticAssets": {
-      "revision": "8f7305e09aa5d2d9e923a391cdc566cace989b2e",
+      "revision": "7a230d0d836a0baafc86e855cb75a19bb025aefe",
+      "modules": {
+        "meta-backstage": "4900fa15d19ec37b21b4bdaa01dc294eb5b52046",
+        "meta-c4": "084bb712ff6c23f1e557a5f7bd531f592020fca9",
+        "meta-core": "20448767a20db2a1560ab5ccdf6206f62223cf3e",
+        "meta-extensions": "3c19061907acd8a69421bc28738d8844346c2c86",
+        "meta-leanix": "45278bcd2d18cef7ef7ae2b0fdc2fba04b4658f4"
+      },
       "selectedPathsModified": false
     }
   },
-  "buildProvenance": "Pinned prebuilt JARs, not a reproducible source build. Checkout observations do not attest build provenance."
+  "buildProvenance": "Pinned released JARs, not a reproducible source build. A release observation names the release and its source revision; it does not attest build provenance."
 }
