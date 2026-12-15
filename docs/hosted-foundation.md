@@ -287,7 +287,8 @@ https://platform.example.org/meta/example/architecture/<extension>/<version>/<do
 `<extension>` is 1 to 63 lower-case letters, digits and hyphens. `<version>` and `<document>` are
 letters, digits, dots, underscores and hyphens. The author generates the set with that address as its
 base, for example `https://platform.example.org/meta/example/architecture/operations/1.0.0/`, which
-makes its ontology `…/operations/1.0.0/onto#`.
+makes its ontology `…/operations/1.0.0/onto#`. `<version>` is the extension's language version: the
+[revisions](#publish-a-revision-of-a-set) of one extension share its address.
 
 `GET …/workspaces/{workspaceId}/asset-bundles` lists the workspace's sets for any of its members, with
 the workspace's `namespace` and with `publish`, which says whether the account can publish there. A
@@ -326,6 +327,7 @@ the reason. The answer to a stored set is HTTP 201 with its record:
 | `id` | The bundle identifier: the SHA-256 of the set's entries, each as IRI, file name and SHA-256 |
 | `sha256` | The pin a model version carries for the bundle, as the codec computes it |
 | `namespace` | The address every document of the set is under |
+| `revision` | The set's number among the revisions published under its address, from 1 |
 | `documents` | The entries of the bundle's index: `iri`, `path` and `sha256` |
 | `metamodels` | The `iri`, `name` and language `version` of each metamodel the kernel loaded from the set |
 | `publishedAt` | When the set was stored |
@@ -333,16 +335,39 @@ the reason. The answer to a stored set is HTTP 201 with its record:
 - A set has 1 to 64 documents of at most 4 MiB each and 8 MiB together. A file name ends in `.ttl`, has
   no folder, and is used once in a set whatever its letter case.
 - The same set is the same bundle: sending it again answers HTTP 200 with the stored record.
-- A published set is not changed and not removed. An address holds one set: another set under it is
-  refused with HTTP 409 `asset_namespace_taken`. Publish a revision under another `<version>`.
+- A published set is not changed and not removed. Another set under its address is its
+  [next revision](#publish-a-revision-of-a-set).
 - One set is checked at a time. A second request in that time is refused with HTTP 503 and can be sent
   again.
 
 Each publication is recorded as a `workspace.asset-bundle.publish` audit event with the bundle, its pin,
-its address and the digest of the bundled assets the kernel loaded it beside, in the same transaction. To store a model on a published set, name the set's `id` as
+its address, its revision and the digest of the bundled assets the kernel loaded it beside, in the same
+transaction. To store a model on a published set, name the set's `id` as
 `bundleId` and its `sha256` as `expectedBundleSha256` in the [import](#import-a-canonical-model)
 configuration, with the hosted service's bundle directory as `bundleDirectory`. A model that is stored
 already takes a set [by a change](#put-a-model-on-a-published-set).
+
+### Publish a revision of a set
+
+A set published under an address that has a set already is the next revision of that set: the revisions
+of an address are numbered from 1 in the order they were published, and the list gives them in that
+order. A revision may change labels, forms and notation, and add types, fields, viewpoints and concepts. It
+keeps what the revision before it defines:
+
+- the same metamodels, with the same language versions;
+- every type, field, viewpoint and concept, as the same kind of term: each IRI under the address that a
+  document types as a class, a property, a viewpoint or a SKOS concept (of a taxonomy or a viewpoint
+  catalogue), or that a form names as a field's path;
+- each version IRI on the bytes it names. A document declares its version IRI under its own address, as
+  `<document address>/<version>`, and a changed document declares a new one.
+
+A set that removes or renames a term, changes a language version, or changes a document under a version
+IRI published before, is refused with HTTP 422 `invalid_asset_bundle` and the reason. Such a change is
+another language version of the extension: publish it under another `<version>`. A set sent while
+another set is stored under its address is refused with HTTP 503, and can be sent again.
+
+Publishing a revision changes no model: a version keeps the revision it pins until a change
+[moves it](#move-a-model-to-another-revision).
 
 ### Read a published document
 
@@ -351,8 +376,14 @@ fragment. It answers the stored Turtle to anyone, without a session and to a pag
 (`Access-Control-Allow-Origin: *`), which is how a modelling tool loads the metamodel a model declares.
 The answer carries the document's SHA-256 as its `ETag` and `Cache-Control: no-cache`, so a reader that
 sends the tag in `If-None-Match` gets HTTP 304. `HEAD` answers the headers alone. A request that accepts
-no `text/turtle` gets HTTP 406, and an address without a published document HTTP 404. Nothing else under
-`/meta/` is open. A proxy in front of the application passes `/meta/` to it on the public origin.
+no `text/turtle` gets HTTP 406, and an address without a published document HTTP 404.
+
+The address answers the latest revision of its set. A document's version IRI without its fragment,
+`/meta/<tenant>/<workspace>/<extension>/<version>/<document>/<document version>`, answers the bytes
+published under it in the same way, whichever revision is the latest: the version a model was made on,
+and a later document's `owl:priorVersion`, stay readable. A document that declares no version IRI, such
+as a generated taxonomy, is answered at its address alone. Nothing else under `/meta/` is open. A proxy
+in front of the application passes `/meta/` to it on the public origin.
 
 ### Put a model on a published set
 
@@ -396,14 +427,15 @@ POST /api/v1/tenants/example/models/shop/branches/main/change-sets
   candidate that declares anything else is refused with HTTP 422 `validation_failed` and the reason.
 - The base version is on the bundled assets, and a model takes a set once. The set the version is on
   already is refused with HTTP 409 `already_integrated`, and another set with HTTP 422
-  `invalid_change_set`.
+  `invalid_change_set`. A version on a set names another revision of it instead, to
+  [move](#move-a-model-to-another-revision).
 - A set decides how every graph of the model is read and checked, so whoever submits or publishes an
   adoption writes every graph. An account that writes some of them is refused with HTTP 403
   `forbidden_graph`.
 
 The review carries the set as `assetBundle`, and the workspace's review policy applies to it as to any
-change. The version published from it pins the set, and so does every later version of the branch: the
-set's shapes hold for the changes that follow. The submission, the publication and a publication the
+change. The version published from it pins the set, and so does every later version of the branch until
+one moves to another revision: the set's shapes hold for the changes that follow. The submission, the publication and a publication the
 service [recovers](#recover-interrupted-review-publications) are recorded in the audit log with the set
 as `assetBundle` in their details. The record of the publication also names the bundled assets that
 validated the version, as `bundledAssetsSha256`.
@@ -412,6 +444,23 @@ A branch that adopted a set merges a branch from before the adoption. A branch w
 it has not adopted is refused with HTTP 409 `merge_conflict`: the set is adopted on that branch first.
 A reviewer's tool has the published version's metamodels loaded, so it shows the terms of the set by
 their IRIs until the adoption is published.
+
+### Move a model to another revision
+
+A version on a set moves to another revision of the same set, later or earlier, by a change set that
+names that revision as `assetBundle`, as an adoption names a set. Only the pin changes: the change may
+be empty, the candidate declares what the base version declares, and no statement is rewritten for the
+move. It is validated against the revision it names, and reviewed, published and recorded in the audit
+log as an adoption is, by an account that writes every graph.
+
+A version uses the terms of the revision it pins and no later one's. A statement that names an IRI under
+the address of one of the set's documents, which none of the revision's documents names, blocks the
+change with a finding that gives the IRI. So a model moves back to an earlier revision once it no longer
+uses what the later one added, and the change that stops using it may be the move itself.
+
+A branch merges a branch on an earlier revision of its set, and the merge keeps the target's revision. A
+source on a later revision than the target's is refused with HTTP 409 `merge_conflict`: the target moves
+to that revision first.
 
 A version on a set is [delivered to Git](#connect-a-hosted-git-repository) like any other:
 `linked-archi-version.json` pins the set, and the model file declares the set's metamodels. The platform
@@ -425,8 +474,10 @@ written by la-gram.
 
 ### Where the sets are kept
 
-The database is the record of a published set: its documents by SHA-256, the bytes of its index and its
-entries. The database backup covers them. The bundle directory holds a copy for the codec, the index
+The database is the record of a published set: its documents by SHA-256, the bytes of its index, its
+entries and the version IRIs its documents declare. The database backup covers them. A set published
+before the platform had revisions is revision 1 of its address, and answers at its version IRIs once its
+next revision is published. The bundle directory holds a copy for the codec, the index
 `<id>.json` and the documents in a folder `<id>/`. The service writes the copy when a set is published,
 and writes it again when a version's `asset-bundle` requests or a codec run find that the directory lacks
 a file of it. A new or emptied bundle directory needs no restore.
@@ -438,11 +489,14 @@ directory alone, so import a model on a published set while the directory has it
 bundle takes a name that is not 64 lower-case hexadecimal digits.
 
 `make qualify-canonical-models` publishes a set generated by the released Studio engine and checks who
-may publish and list, each refusal, the stored record and its audit event, the open documents, a model
-stored on the set in Git and RDF4J, and the directory written again from the database. It then puts a
-model on a published set in Git and RDF4J: who reads a set and who adopts, each refusal, the reviewed
-and published version with its pin, the set's shapes on the changes that follow, merges in both
-directions, the audit records and a recovered publication.
+may publish and list, each refusal, the stored record and its audit event, a later revision and the
+revisions refused for a renamed field, another language version and a document changed under its version
+IRI, the open documents at their addresses and version IRIs, a model stored on the set in Git and RDF4J,
+and the directory written again from the database. It then puts a model on a published set in Git and
+RDF4J: who reads a set and who adopts, each refusal, the reviewed and published version with its pin,
+the set's shapes on the changes that follow, merges in both directions, the audit records and a recovered
+publication. Last, the model moves to the later revision and back, with the field only the later
+revision defines, and merges between branches on either revision.
 
 ## Enable hosted editing
 

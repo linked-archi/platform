@@ -42,17 +42,19 @@ internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = 
 
     /**
      * Validates [trig] against the bundle of [definition]. With [adoption] the edit puts the model of
-     * [targetTriG] on that bundle: the codec holds it to the rule of an adoption, and its reason for refusing
-     * one is told, since whoever adopts a set reads the whole model.
+     * [targetTriG] on that bundle: the codec holds it to the rule of an adoption. With [reveal] the codec's
+     * reason for refusing the edit is told: whoever puts a model on a set, or on another revision of it,
+     * reads the whole model.
      */
-    fun validate(trig: String, definition: ModelDefinition, targetTriG: String? = null, adoption: Boolean = false): Validation {
+    fun validate(trig: String, definition: ModelDefinition, targetTriG: String? = null, adoption: Boolean = false,
+                 reveal: Boolean = adoption): Validation {
         val canonical = codec ?: run {
             // The command-line validator reads the assets it was installed with, and no set beside them.
-            if (adoption) throw EditingFailure(422, "invalid_change_set", "This installation has no metamodel sets to adopt.")
+            if (reveal) throw EditingFailure(422, "invalid_change_set", "This installation has no metamodel sets to adopt.")
             return validateWithCli(trig, definition)
         }
         val bundle = definition.assetBundle
-        val result = codecOperation(definition, reveal = adoption) {
+        val result = codecOperation(definition, reveal = reveal) {
             canonical.convert(trig, "trig", "trig", bundle.id, bundle.sha256, validate = true,
                 reportValidation = true, baseline = targetTriG, adoption = adoption)
         }

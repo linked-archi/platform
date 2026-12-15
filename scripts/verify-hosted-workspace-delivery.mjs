@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { button, hostedWorkspaceBrowser, name, readHostedBrowserConfig, sha256 } from './hosted-workspace-browser.mjs';
 
@@ -320,8 +320,9 @@ async function qualifyExtension(browser, backend, model, extension) {
  * this installation has for the workspace's sets (hosted W08 step 2a). The section says what the chosen files
  * are before anything is sent, and sends them once the administrator has confirmed that anyone may read them.
  * The platform refuses a set its kernel does not load, with its reason on the screen; stores the complete set;
- * answers the same files with the stored set; and keeps what it has when other documents come for the address.
- * Anyone then reads each document at its address, as Workspace named it.
+ * answers the same files with the stored set; and keeps what it has when a document comes changed under the
+ * version it had, which is no revision (step 2d). Anyone then reads each document at its address, as Workspace
+ * named it.
  */
 async function qualifyMetamodelSets(browser, model, publication, directory) {
   const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'metamodel-set-checks.mjs')).href);
@@ -389,26 +390,29 @@ async function qualifyMetamodelSets(browser, model, publication, directory) {
     }
     await get(anonymous.request, setsPath, 401);
 
-    // The same files again are the stored set; other documents for its address are not taken.
+    // The same files again are the stored set. Files for an address that holds a set are its next revision, and
+    // a document changed under the version it had is none: the platform keeps what it has and says why (PD-16).
     const repeated = await clickApi(admin,
-      await checks.chooseMetamodelSet(admin.workspace, files, { ...shown, addressHeld: true }), setsPath, 'POST', 200);
+      await checks.chooseMetamodelSet(admin.workspace, files, { ...shown, latestRevision: 1 }), setsPath, 'POST', 200);
     assert.deepEqual(repeated, created);
-    await checks.checkMetamodelSetPublished(admin.workspace, shown, true);
+    await checks.checkMetamodelSetPublished(admin.workspace, shown, { again: true });
     const changed = files.map(file => file === shapes.file
       ? { ...file, buffer: Buffer.concat([file.buffer, Buffer.from('\n# A later revision.\n')]) } : file);
-    const taken = await clickApi(admin,
-      await checks.chooseMetamodelSet(admin.workspace, changed, { ...shown, addressHeld: true }), setsPath, 'POST', 409);
-    assert.equal(taken.code, 'asset_namespace_taken');
-    await checks.checkMetamodelSetTaken(admin.workspace);
+    const unversioned = await clickApi(admin,
+      await checks.chooseMetamodelSet(admin.workspace, changed, { ...shown, latestRevision: 1 }), setsPath, 'POST', 422);
+    assert.equal(unversioned.code, 'invalid_asset_bundle');
+    assert.equal(unversioned.message.startsWith(`The document ${shapes.name} declares the version IRI ${shapes.address}/1.0.0, `),
+      true, unversioned.message);
+    await checks.checkMetamodelSetRefused(admin.workspace, unversioned.message);
     assert.deepEqual((await json(admin, setsPath)).bundles, [created]);
     const stored = await get(anonymous.request, new URL(shapes.address).pathname, 200, 'text/turtle');
     assert.equal(sha256(await stored.body()), shapes.sha256);
     await checks.checkAdoptionNotOffered(admin.workspace, publication.namespace);
 
     // The browser reports the two requests the platform refused, and nothing else.
-    assert.deepEqual(admin.errors.map(error => /status of (\d+)/.exec(error)?.[1]), ['422', '409'], admin.errors.join('\n'));
+    assert.deepEqual(admin.errors.map(error => /status of (\d+)/.exec(error)?.[1]), ['422', '422'], admin.errors.join('\n'));
     console.log(`PASS Workspace ${config.package.version} publishes the metamodel set ${created.id} at ${created.namespace}: ` +
-      'files named by the kernel, public reading confirmed, kernel refusal shown, same set answered, address kept');
+      'files named by the kernel, public reading confirmed, kernel refusal shown, same set answered, unversioned change refused');
     return { id: created.id, sha256: created.sha256 };
   } finally {
     await anonymous.close();
@@ -546,6 +550,145 @@ async function qualifyAdoption(browser, backend, model, set, publication) {
       `${set.sha256}, then an element of the set's type with its required field, reviewed and published on the same pin`);
     return { reviewId: review.id, versionId: published.id,
       element: { reviewId: addition.id, versionId: added.id, name: element.name, value: element.value } };
+  } finally {
+    for (const actor of [admin, curator]) await actor.context.close();
+  }
+}
+
+/** The version IRI a generated document declares, as the URL it is answered at, or none for a document without one. */
+function versionUrl(text) {
+  const declared = /owl:versionIRI\s+<([^>]+)>/.exec(text)?.[1];
+  return declared && declared.replace(/#$/, '');
+}
+
+/**
+ * An administrator publishes, in Administration, the next revision of the set at its address (hosted W08 step
+ * 2d): the documents' next version, which names the support tier otherwise and adds an optional field for the
+ * support hours. The section says which revision the files become before anything is sent, and lists both
+ * revisions once the platform holds the second. Anyone then reads the latest revision at a document's address,
+ * and each revision at the version IRIs of its documents.
+ */
+async function qualifyRevision(browser, model, publication, directory, first) {
+  const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'metamodel-set-checks.mjs')).href);
+  const setsPath = `/api/v1/tenants/${config.tenantId}/workspaces/${publication.workspace}/asset-bundles`;
+  const read = async (folder, { iri, name }) => {
+    const buffer = await readFile(join(folder, name));
+    const address = iri.split('#')[0];
+    return { name, address, iri: address + '#', sha256: sha256(buffer), version: versionUrl(buffer.toString('utf8')),
+      file: { name, mimeType: 'text/turtle', buffer } };
+  };
+  const earlier = await Promise.all(publication.documents.map(document => read(directory, document)));
+  const documents = await Promise.all(publication.documents.map(document =>
+    read(join(dirname(directory), publication.revisions.later), document)));
+  // Each document that declares a version has a new one; the taxonomy declares none.
+  assert.deepEqual(documents.map(document => document.version && document.version.slice(document.address.length)),
+    earlier.map(document => document.version && '/1.1.0'));
+  assert.equal(documents.filter(document => document.version).length, 4);
+  const shown = { metamodel: 'Service operations Metamodel', version: '1.0', manifestIri: publication.manifestIri,
+    namespace: publication.namespace, documents };
+  const admin = await openWorkspace(browser, model, 'admin', false);
+  const anonymous = await browser.newContext();
+  try {
+    await checks.openMetamodelSets(admin.workspace);
+    const created = await clickApi(admin, await checks.chooseMetamodelSet(admin.workspace, documents.map(document => document.file),
+      { ...shown, latestRevision: 1 }), setsPath, 'POST', 201);
+    assert.equal(created.namespace, publication.namespace);
+    assert.equal(created.revision, 2);
+    assert.deepEqual(created.metamodels, [{ iri: publication.manifestIri, name: shown.metamodel, version: shown.version }]);
+    assert.deepEqual(created.documents.map(document => [document.iri, document.sha256]).sort(),
+      documents.map(document => [document.iri, document.sha256]).sort());
+    await checks.checkMetamodelSetPublished(admin.workspace, shown, { revision: 2 });
+    assert.deepEqual((await json(admin, setsPath)).bundles.map(bundle => [bundle.id, bundle.revision]), [[first.id, 1], [created.id, 2]]);
+
+    // Anyone reads the latest revision at a document's address, and each revision at its documents' version IRIs.
+    for (const [index, document] of documents.entries()) {
+      const latest = await get(anonymous.request, new URL(document.address).pathname, 200, 'text/turtle');
+      assert.equal(sha256(await latest.body()), document.sha256);
+      for (const revision of [earlier[index], document].filter(item => item.version)) {
+        const versioned = await get(anonymous.request, new URL(revision.version).pathname, 200, 'text/turtle');
+        assert.equal(sha256(await versioned.body()), revision.sha256, revision.version);
+      }
+    }
+    assert.deepEqual(admin.errors, []);
+    console.log(`PASS Workspace ${config.package.version} publishes revision 2 of ${created.namespace} as ${created.id}: ` +
+      'the revision told before sending, both revisions listed, the latest at each address and each at its version IRIs');
+    return { id: created.id, sha256: created.sha256, revision: created.revision };
+  } finally {
+    await anonymous.close();
+    await admin.context.close();
+  }
+}
+
+/**
+ * An administrator moves a model on revision 1 of the set to revision 2 (hosted W08 step 2d). Use this revision,
+ * in Administration, opens a draft of the head of its branch on revision 2: Workspace reads the revision where the
+ * workspace keeps it and changes nothing in the model. Review changes says what the move changes in the forms.
+ * Submitted, the change set names revision 2 and changes no statement, and the review says so to its author and to
+ * a curator, who publishes it. The new version pins revision 2 and has the RDF of the version before it.
+ * Workspace then opens it on revision 2, and Administration marks that revision and offers to move back.
+ */
+async function qualifyMove(browser, backend, model, revision, publication, adoption) {
+  const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'metamodel-set-checks.mjs')).href);
+  const admin = await openWorkspace(browser, model, 'admin', false);
+  const curator = await openWorkspace(browser, model, 'curator', false);
+  try {
+    const branch = `${admin.modelPath}/branches/${model.branch}`;
+    const head = adoption.element.versionId;
+    const pin = { id: revision.id, sha256: revision.sha256 };
+    const setPath = `/api/v1/tenants/${config.tenantId}/workspaces/${publication.workspace}/asset-bundles/${revision.id}`;
+    // Revision 2 names the support tier otherwise and adds an optional field to the form of the set's type.
+    const forms = ['Supported application: Support hours is added to the form.',
+      'Supported application: Support tier is now named Support level.'];
+    assert.equal((await json(admin, branch)).headVersion, head);
+    assert.notDeepEqual((await json(admin, `${admin.modelPath}/versions/${head}`)).assetBundle, pin);
+
+    await checks.moveToRevision(admin.workspace, publication.namespace, 1, 2);
+    // Workspace read the index of the revision through the administrator's session, and the draft is the browser's.
+    const index = await (await get(admin.context.request, setPath)).body();
+    assert.equal(sha256(await admin.responses.get(setPath).body()), sha256(index));
+    assert.equal((await json(curator, branch)).headVersion, head);
+
+    await checks.checkMoveDraft(admin.workspace, publication.namespace, 1, 2, forms);
+    await admin.workspace.getByRole('textbox', { name: 'Review title', exact: true }).fill('Move to revision 2');
+    const sent = admin.page.waitForRequest(request =>
+      request.url() === config.baseUrl + branch + '/change-sets' && request.method() === 'POST');
+    const review = await clickApi(admin, button(admin, 'Submit for review'), branch + '/change-sets', 'POST', 201);
+    // The change set names the revision as the workspace's list gives it, and changes no statement.
+    const body = (await sent).postDataJSON();
+    assert.deepEqual(body.assetBundle, pin);
+    assert.deepEqual([body.removed.trig, body.added.trig], ['', '']);
+    assert.equal(review.state, 'ready', 'The platform validated the model against the revision it moves to');
+    assert.equal(review.baseVersion, head);
+    assert.deepEqual(review.assetBundle, pin);
+    await checks.checkMoveReview(admin.workspace, publication.namespace, 1, 2, forms);
+
+    await curator.review.click();
+    assert.deepEqual((await inspectReview(curator, review)).assetBundle, pin);
+    await checks.checkMoveReview(curator.workspace, publication.namespace, 1, 2, forms);
+    const published = await clickApi(curator, button(curator, 'Publish'), `${admin.modelPath}/reviews/${review.id}/publish`, 'POST', 201);
+    assert.deepEqual(published.parents, [head]);
+    assert.deepEqual(published.assetBundle, pin);
+    // A move rewrites no statement: the new version has the RDF of the one before it.
+    assert.equal(published.sha256, (await json(curator, `${admin.modelPath}/versions/${head}`)).sha256);
+
+    // The administrator had the version before the move open. After its refresh Workspace has read the bundle of
+    // the new version, which is revision 2, and Administration marks that revision and offers revision 1.
+    const bundlePath = `${admin.modelPath}/versions/${published.id}/asset-bundle`;
+    await admin.inventory.click();
+    const refresh = button(admin, 'Refresh version');
+    await Promise.all([
+      admin.page.waitForResponse(item => item.url() === config.baseUrl + bundlePath && item.ok()),
+      refresh.click(),
+    ]);
+    await refresh.and(admin.workspace.locator('button:enabled')).waitFor();
+    assert.equal(sha256(await admin.responses.get(bundlePath).body()), sha256(index));
+    await name(admin, 'Payments').waitFor();
+    await checks.checkMetamodelSetPinned(admin.workspace, publication.namespace, { revision: 2, others: [1] });
+    for (const actor of [admin, curator]) assert.deepEqual(actor.errors, []);
+    console.log(`PASS ${backend} Workspace ${config.package.version} moves ${model.id} to revision 2 of ${publication.namespace}: ` +
+      'draft on the revision from Administration, form changes in review, change set of the pin alone, ' +
+      `published version on ${revision.sha256} with the RDF of the version before it`);
+    return { reviewId: review.id, versionId: published.id };
   } finally {
     for (const actor of [admin, curator]) await actor.context.close();
   }
@@ -691,6 +834,13 @@ try {
     for (const backend of ['git', 'rdf4j']) {
       evidence[backend].adoption = await qualifyAdoption(browser, backend, config.extension.adopting[backend],
         evidence.metamodelSet, config.extension.publication);
+    }
+    // The set's next revision is published once, and each of those models moves to it.
+    evidence.metamodelRevision = await qualifyRevision(browser, config.extension.models.git, config.extension.publication,
+      config.extension.publishedDirectory, evidence.metamodelSet);
+    for (const backend of ['git', 'rdf4j']) {
+      evidence[backend].move = await qualifyMove(browser, backend, config.extension.adopting[backend],
+        evidence.metamodelRevision, config.extension.publication, evidence[backend].adoption);
     }
   }
   await writeFile(config.evidencePath, JSON.stringify(evidence) + '\n');

@@ -35,9 +35,10 @@ internal class HostedSecurity(@param:Value("\${linked-archi.web.after-sign-in:/a
             .requestMatchers("/health", "/oauth2/authorization/platform", "/login/oauth2/code/platform", "/login").permitAll()
             .requestMatchers(HttpMethod.GET, "/workspace/build/**", "/workspace/metamodel/**").permitAll()
             .requestMatchers(HttpMethod.HEAD, "/workspace/build/**", "/workspace/metamodel/**").permitAll()
-            // A document of a published metamodel set is read at its IRI by anyone, as a tool loads a metamodel (PD-16).
-            .requestMatchers(HttpMethod.GET, "/meta/*/*/*/*/*").permitAll()
-            .requestMatchers(HttpMethod.HEAD, "/meta/*/*/*/*/*").permitAll()
+            // A document of a published metamodel set is read at its IRI by anyone, as a tool loads a metamodel (PD-16),
+            // and at the version IRI it declares under its own address.
+            .requestMatchers(HttpMethod.GET, "/meta/*/*/*/*/*", "/meta/*/*/*/*/*/*").permitAll()
+            .requestMatchers(HttpMethod.HEAD, "/meta/*/*/*/*/*", "/meta/*/*/*/*/*/*").permitAll()
             // An invitation link opens signed out and leads to sign-in; accepting it needs the signed-in account.
             .requestMatchers("/invitations/current").authenticated()
             .requestMatchers(HttpMethod.GET, "/invitations/*").permitAll()

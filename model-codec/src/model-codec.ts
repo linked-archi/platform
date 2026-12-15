@@ -241,7 +241,59 @@ function checkMergedGraphs(merged: readonly Quad[], parents: readonly Quad[][]) 
   }
 }
 
-function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<string>, report: boolean) {
+/** A blocking finding about a term of the model, in the form the validation report gives its findings. */
+interface TermFinding { readonly message: string; readonly focusNode: string }
+
+/**
+ * The terms of a sealed set that the model names and the pinned documents do not. A set answers for its own
+ * addresses: an IRI whose address is that of one of its documents is a term of the set, defined when one of its
+ * documents names it (a form names a field by its path alone). So a model on an earlier revision of a set does
+ * not use a type or a field that only a later revision defines.
+ */
+function undefinedTerms(model: readonly Quad[], documents: SealedDocuments): TermFinding[] {
+  let named: Set<string> | undefined;
+  const namedBySet = () => {
+    if (!named) {
+      named = new Set<string>();
+      const add = (term: Term): void => {
+        if (term.termType === 'Quad') [term.subject, term.predicate, term.object].forEach(add);
+        else if (term.termType === 'NamedNode') named!.add(term.value);
+      };
+      for (const document of documents.values()) {
+        let quads: Quad[];
+        try {
+          quads = parseModelText(document.text, document.format);
+        } catch {
+          throw new InputError(`The metamodel document ${document.location} could not be read.`);
+        }
+        for (const quad of quads) [quad.subject, quad.predicate, quad.object].forEach(add);
+      }
+    }
+    return named;
+  };
+  const found = new Map<string, string>();
+  const visit = (term: Term, focus: string): void => {
+    if (term.termType === 'Quad') {
+      visit(term.subject, focus);
+      visit(term.predicate, focus);
+      visit(term.object, focus);
+      return;
+    }
+    if (term.termType !== 'NamedNode' || found.has(term.value)) return;
+    if (documents.has(dereferenceUrl(term.value)) && !namedBySet().has(term.value)) found.set(term.value, focus);
+  };
+  for (const quad of model) {
+    visit(quad.subject, quad.subject.value);
+    visit(quad.predicate, quad.subject.value);
+    visit(quad.object, quad.subject.value);
+  }
+  return [...found].sort(([a], [b]) => a.localeCompare(b)).map(([iri, focusNode]) => ({
+    message: `The metamodel set this version is pinned to does not define ${iri}.`, focusNode,
+  }));
+}
+
+function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<string>, report: boolean,
+  terms: readonly TermFinding[] = []) {
   const model = io.modelQuads();
   // An edit supplies data to validate. Only sealed documents supply rules and
   // relationship tables. ModelIO keeps the input model in the default graph.
@@ -274,11 +326,16 @@ function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<
     result.sourceShape && result.sourceConstraintComponent === NAMESPACES.sh + 'SPARQLConstraintComponent';
   const failure = results.find(result => !result.sourceShape || (result.severity === 'Violation' && !advisory(result)));
   if (!report) {
+    if (terms.length) throw new InputError(`Model validation failed: ${terms[0]!.message}`);
     if (failure) throw new InputError(`Model validation failed: ${failure.message}`);
     return undefined;
   }
+  // A term the pinned set does not define blocks the change as a violation does.
+  const termFindings = terms.slice(0, 10).map(({ message, focusNode }) => ({
+    severity: 'Violation', message: message.slice(0, 1024), ...(focusNode.length <= 2048 && { focusNode }),
+  }));
   // Keep the blocking finding visible even if the bounded report omits later results.
-  const findings = [failure, ...results.slice(0, 40).filter(result => result !== failure)].flatMap(result => {
+  const findings = [...termFindings, ...[failure, ...results.slice(0, 40).filter(result => result !== failure)].flatMap(result => {
     if (!result) return [];
     return [{
       severity: result.severity,
@@ -288,9 +345,9 @@ function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<
       ...(result.sourceShape && result.sourceShape.length <= 2048 && { sourceShape: result.sourceShape }),
       ...(advisory(result) && { advisory: 'true' }),
     }];
-  });
+  })];
   let bytes = 0;
-  return { blocked: failure !== undefined, findings: findings.filter(finding => {
+  return { blocked: failure !== undefined || termFindings.length > 0, findings: findings.filter(finding => {
     bytes += Buffer.byteLength(JSON.stringify(finding), 'utf8') + 1;
     return bytes <= 40 * 1024;
   }) };
@@ -426,7 +483,9 @@ async function convert(request: Request) {
       sameQuads(mergedTriples, normalized, false, 'Canonical serialization would change the merged RDF terms.');
       checkMergedGraphs(normalized, [base, input, source]);
     }
-    const validation = request.validate ? checkValidation(store, io, shapeGraphs, request.reportValidation) : undefined;
+    // A model on a set of its own uses the terms of the revision it is pinned to, and no later one's.
+    const terms = request.validate && documents ? undefinedTerms(normalized, documents) : [];
+    const validation = request.validate ? checkValidation(store, io, shapeGraphs, request.reportValidation, terms) : undefined;
 
     const output = request.outputFormat === 'trig' ? trig : io.serialize(modelIri, { format: 'turtle' });
     if (request.outputFormat === 'turtle') sameQuads(normalized, parse(output, 'turtle'), false, 'Turtle serialization would change RDF terms.');

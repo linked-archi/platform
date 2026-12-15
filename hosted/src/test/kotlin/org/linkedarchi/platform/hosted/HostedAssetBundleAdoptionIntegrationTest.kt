@@ -40,10 +40,14 @@ class HostedAssetBundleAdoptionIntegrationTest {
         val publication = json.readTree(Files.readAllBytes(generated.resolve("studio-qualification.json"))).required("publication")
         val site = Site(publication.text("tenant"), publication.text("workspace"), publication.text("origin"))
         val namespace = publication.text("namespace")
-        val terms = Terms(publication.text("manifestIri"), publication.text("typeIri"), publication.text("fieldIri"))
-        val set = publication.required("documents").values().map {
-            Document(it.text("iri"), it.text("name"), Files.readString(generated.resolve("published").resolve(it.text("name"))))
+        val terms = Terms(publication.text("manifestIri"), publication.text("typeIri"), publication.text("fieldIri"),
+            publication.text("hoursIri"))
+        fun documents(folder: String) = publication.required("documents").values().map {
+            Document(it.text("iri"), it.text("name"), Files.readString(generated.resolve(folder).resolve(it.text("name"))))
         }
+        val set = documents("published")
+        // The next revision of the set, under the same address: it relabels a field and adds another.
+        val revision = documents(publication.required("revisions").text("later"))
         // The same extension under a later version of this workspace's address, and under the other workspace's.
         val later = set.map { it.under(namespace, "${site.root}operations/1.0.1/") }
         val neighbouring = set.map { it.under(namespace, "${site.origin}/meta/${site.tenant}/other/operations/1.0.0/") }
@@ -62,9 +66,11 @@ class HostedAssetBundleAdoptionIntegrationTest {
                     seed(postgres, issuer.issuerUri, site, models)
                     Actors(app, issuer, listOf("admin", "curator", "editor", "scoped-editor", "viewer", "outsider", NEIGHBOUR)).use { actors ->
                         val bundle = actors["admin"].post(201, site.sets, body(set))
+                        val revised = actors["admin"].post(201, site.sets, body(revision))
+                        assertEquals(listOf(1, 2), listOf(bundle, revised).map { it.required("revision").asInt() })
                         val second = actors["admin"].post(201, site.sets, body(later))
                         val other = actors[NEIGHBOUR].post(201, site.otherSets, body(neighbouring))
-                        assertEquals(3, listOf(bundle, second, other).map { it.text("id") }.toSet().size)
+                        assertEquals(4, listOf(bundle, revised, second, other).map { it.text("id") }.toSet().size)
                         verifyMemberReads(app, actors, site, bundle, other, set, bundles)
 
                         for (model in models) {
@@ -81,6 +87,7 @@ class HostedAssetBundleAdoptionIntegrationTest {
                             verifyMerges(actors, model, bundle, earlier, earlierHead, head)
                             verifyAudit(postgres, model, bundle, second, other, adoption)
                             verifyRecovery(app, postgres, model, bundle, adoption)
+                            verifyRevisionMoves(actors, postgres, model, terms, bundle, revised)
                         }
                     }
                 }
@@ -212,7 +219,7 @@ class HostedAssetBundleAdoptionIntegrationTest {
         assertEquals(listOf("ready", "workspace", "Adopt service operations"), listOf("state", "origin", "message").map { review.text(it) })
         assertEquals(pinOf(bundle), json.convertValue(review.required("assetBundle"), Map::class.java))
         // The codec read the set from the directory: its files were put there for it.
-        assertEquals(bundleFiles(bundle), files(bundles))
+        assertTrue(files(bundles).containsAll(bundleFiles(bundle)), files(bundles).toString())
         // The stored review names the set, for the reviewer who publishes it.
         assertEquals(review, curator.browser.expect(200, model.review(review.text("id"))))
 
@@ -382,6 +389,77 @@ class HostedAssetBundleAdoptionIntegrationTest {
         assertEquals(live.copy(outcome = "recovered"), recovered.last())
     }
 
+    /**
+     * A model on a set moves to another revision of it, later or earlier, by a reviewed change that names the
+     * revision: only the pin changes. The revision a version is pinned to decides which terms of the set it uses,
+     * and a branch on an earlier revision merges into one on a later revision, not the other way round.
+     */
+    private fun verifyRevisionMoves(actors: Actors, postgres: PostgreSQLContainer, model: Model, terms: Terms, bundle: JsonNode,
+                                    revised: JsonNode) {
+        val editor = actors["editor"]
+        val viewer = actors["viewer"].browser
+        val changes = model.changes(model.main)
+        fun pin(node: JsonNode) = json.convertValue(node.required("assetBundle"), Map::class.java)
+        val start = viewer.expect(200, model.branch(model.main)).text("headVersion")
+        assertEquals(pinOf(bundle), pin(viewer.expect(200, model.version(start))))
+
+        // The field the later revision adds is no term of the revision this version is on.
+        val hours = statement("semantic", "payments", terms.hours, "\"Weekdays\"")
+        val undefined = "The metamodel set this version is pinned to does not define ${terms.hours}."
+        val early = editor.post(201, changes, change(start, "", hours))
+        assertEquals("blocked", early.text("state"))
+        assertTrue(early.required("findings").values().any { it.text("message") == undefined }, early.toString())
+
+        // A branch that stays on the first revision, with a change of its own.
+        val staying = editor.post(201, model.branches, mapOf("name" to "staying", "fromVersion" to start)).text("id")
+        val stayingHead = publish(actors, model, editor.post(201, model.changes(staying),
+            change(start, label("payments", "Payment engine"), label("payments", "Payment service")))).text("id")
+
+        // The move is a review like any other, by whoever writes every graph.
+        actors["scoped-editor"].error(403, "forbidden_graph", changes, change(start, "", "", revised))
+        val move = editor.post(201, changes, change(start, "", "", revised) + ("message" to "Take revision 2"))
+        assertEquals(listOf("ready", "Take revision 2"), listOf(move.text("state"), move.text("message")))
+        assertEquals(pinOf(revised), pin(move))
+        val moved = publish(actors, model, move)
+        assertEquals(pinOf(revised), pin(moved))
+        assertEquals(listOf(start), moved.required("parents").values().map { it.asString() })
+        // No statement changed: the version is the one it moved from, on the later revision.
+        assertEquals(viewer.expectResponse(200, model.rdf(start), headers = TRIG).body().decodeToString(),
+            viewer.expectResponse(200, model.rdf(moved.text("id")), headers = TRIG).body().decodeToString())
+        editor.error(409, "already_integrated", changes, change(moved.text("id"), "", "", revised))
+        val withHours = publish(actors, model, editor.post(201, changes, change(moved.text("id"), "", hours)))
+        assertEquals(pinOf(revised), pin(withHours))
+
+        // A branch on the earlier revision merges into this one. This one merges into it once it has moved too.
+        val merge = editor.post(201, model.merges(model.main),
+            mapOf("sourceBranchId" to staying, "sourceVersion" to stayingHead, "expectedHeadVersion" to withHours.text("id")))
+        assertEquals(listOf("ready", "merge"), listOf(merge.text("state"), merge.text("origin")))
+        val merged = publish(actors, model, merge)
+        assertEquals(pinOf(revised), pin(merged))
+        val ahead = editor.post(409, model.merges(staying),
+            mapOf("sourceBranchId" to model.main, "sourceVersion" to merged.text("id"), "expectedHeadVersion" to stayingHead))
+        assertEquals("merge_conflict", ahead.text("code"))
+        assertTrue(ahead.text("message").contains("later revision of this branch's metamodel set"), ahead.text("message"))
+        val caughtUp = publish(actors, model, editor.post(201, model.changes(staying), change(stayingHead, "", "", revised)))
+        assertEquals("ready", editor.post(201, model.merges(staying),
+            mapOf("sourceBranchId" to model.main, "sourceVersion" to merged.text("id"), "expectedHeadVersion" to caughtUp.text("id"))).text("state"))
+
+        // Back to the first revision: not while the model uses what only the later one defines. The change that stops
+        // using it moves back.
+        val blocked = editor.post(201, changes, change(merged.text("id"), "", "", bundle))
+        assertEquals(listOf("blocked", pinOf(bundle)), listOf(blocked.text("state"), pin(blocked)))
+        assertTrue(blocked.required("findings").values().any { it.text("message") == undefined }, blocked.toString())
+        val back = publish(actors, model, editor.post(201, changes, change(merged.text("id"), hours, "", bundle)))
+        assertEquals(pinOf(bundle), pin(back))
+        val turtle = actors["admin"].browser.expectResponse(200, "${model.version(back.text("id"))}/turtle", headers = TURTLE).body().decodeToString()
+        assertTrue(turtle.contains("Payment service") && !turtle.contains("Weekdays"), turtle)
+
+        // Each move is recorded as an adoption is: its publication names the revision the version is pinned to.
+        val published = audit(postgres, model).filter { it.action == "model.review.publish" && it.outcome == "succeeded" }
+        assertEquals(listOf(revised.text("id"), revised.text("id"), bundle.text("id")),
+            listOf(moved, caughtUp, back).map { version -> published.single { it.version == version.text("id") }.assetBundle })
+    }
+
     private fun publish(actors: Actors, model: Model, review: JsonNode): JsonNode {
         assertEquals("ready", review.text("state"), review.toString())
         return actors["curator"].post(201, model.publish(review.text("id")), publishBody(review))
@@ -446,7 +524,8 @@ class HostedAssetBundleAdoptionIntegrationTest {
     /** The review that adopted the set, the one the set's shapes blocked, and the version published from the first. */
     private class Adoption(val review: String, val blocked: String, val version: String)
 
-    private class Terms(val manifest: String, val type: String, val field: String)
+    /** The terms of the set: its manifest, a type, the field its form requires and the field its next revision adds. */
+    private class Terms(val manifest: String, val type: String, val field: String, val hours: String)
 
     private data class Document(val iri: String, val name: String, val content: String) {
         fun entry() = mapOf("iri" to iri, "name" to name, "content" to content)

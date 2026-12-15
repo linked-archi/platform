@@ -19,8 +19,13 @@ internal data class Editor(
 
 internal data class WorkspaceReview(val selfPublish: Boolean, val sourceBranchId: String? = null, val optional: Boolean = false)
 
+/**
+ * [revisions] answers which revision of a published metamodel set a bundle is, for the sets of the model's
+ * workspace: a model on a set moves to another revision of it, and a branch takes a merge from an earlier one.
+ */
 internal class EditingService(
     private val store: EditingStore, private val rdf: EditingRdf, private val gitOutbox: GitOutbox? = null,
+    private val revisions: (String) -> SetRevision? = { null },
 ) : AutoCloseable {
     fun bootstrap(key: ModelKey, editor: Editor, modelIri: String, trig: String, sha: String, gitSeed: String?): Branch {
         editor.requirePrivilege("provision")
@@ -64,7 +69,8 @@ internal class EditingService(
     /**
      * Stages a change set. With [adopt] the change puts the model on that metamodel set: the candidate is
      * validated against the set and the review records it. The caller has checked that the set is one this
-     * model may take. Only a version on the bundled assets adopts: a set is taken once.
+     * model may take. A version on the bundled assets adopts a set once, declaring its metamodels; a version
+     * on a set moves to another revision of it, later or earlier, and declares what it declared.
      */
     fun submit(key: ModelKey, editor: Editor, branchId: String, base: String, removed: String, removedSha: String,
                added: String, addedSha: String, origin: String, message: String? = null, adopt: AssetBundle? = null): Review {
@@ -78,17 +84,21 @@ internal class EditingService(
         verifyDigest(removed, removedSha)
         verifyDigest(added, addedSha)
         val target = version(key, base)
+        val pinned = target.pinnedAssets(definition)
         if (adopt != null) {
-            val pinned = target.pinnedAssets(definition)
-            if (pinned == adopt) throw EditingFailure(409, "already_integrated", "This version is on that metamodel set already.")
-            if (pinned.id != BUNDLED_ASSETS_ID)
-                throw EditingFailure(422, "invalid_change_set", "This model is on a metamodel set already. It cannot take another one.")
+            if (pinned.id == adopt.id) throw EditingFailure(409, "already_integrated", "This version is on that metamodel set already.")
+            val from = revisions(pinned.id)
+            val to = revisions(adopt.id)
+            if (pinned.id != BUNDLED_ASSETS_ID && (from == null || to == null || from.address != to.address))
+                throw EditingFailure(422, "invalid_change_set",
+                    "This model is on a metamodel set already. It takes another revision of that set, not another set.")
         }
         val before = rdf.read(target.trig, definition.graphs.values)
         val subtractions = rdf.read(removed, definition.graphs.values)
         val additions = rdf.read(added, definition.graphs.values)
         return stageDelta(key, editor, definition, branch, target, before, subtractions, additions, origin,
-            message = message?.trim()?.takeIf(String::isNotEmpty), adopt = adopt)
+            message = message?.trim()?.takeIf(String::isNotEmpty), adopt = adopt,
+            adoption = adopt != null && pinned.id == BUNDLED_ASSETS_ID)
     }
 
     fun refreshSource(key: ModelKey, editor: Editor, branchId: String, expected: String, revision: String,
@@ -117,10 +127,11 @@ internal class EditingService(
             "import", SourceRefresh(revision, sha))
     }
 
+    /** [adoption]: the change declares the metamodels of [adopt], which the version is the first to take. */
     private fun stageDelta(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, target: Version,
                            before: Model, subtractions: Collection<Statement>, additions: Collection<Statement>,
                            origin: String, sourceRefresh: SourceRefresh? = null, message: String? = null,
-                           adopt: AssetBundle? = null): Review {
+                           adopt: AssetBundle? = null, adoption: Boolean = false): Review {
         val touched = (subtractions.asSequence() + additions.asSequence()).map { checkNotNull(it.context).stringValue() }.toSet()
         checkWrite(editor, definition, touched)
         if (!before.containsAll(subtractions))
@@ -128,7 +139,7 @@ internal class EditingService(
         val candidate = rdf.write((before - subtractions) + additions)
         return saveCandidate(key, editor, definition.copy(assetBundle = adopt ?: target.pinnedAssets(definition)),
             branch, target.id, null, candidate, origin, targetTriG = target.trig, sourceRefresh = sourceRefresh, message = message,
-            adopt = adopt)
+            adopt = adopt, adoption = adoption)
     }
 
     fun previewMerge(key: ModelKey, editor: Editor, targetBranch: String, sourceBranch: String,
@@ -151,10 +162,17 @@ internal class EditingService(
         val base = (shared - superseded).singleOrNull()
             ?: throw EditingFailure(409, "merge_conflict", "This merge requires one unambiguous common ancestor.")
         val pinned = definition.copy(assetBundle = get(target).pinnedAssets(definition))
-        // The target decides the set. A source from before the target adopted one is on the bundled assets.
+        // The target decides the set. A source from before the target adopted one is on the bundled assets, and a
+        // source from before the target moved to a later revision of its set is on an earlier one.
         val sourceAssets = get(source).pinnedAssets(definition)
-        if (sourceAssets != pinned.assetBundle && sourceAssets.id != BUNDLED_ASSETS_ID)
-            throw EditingFailure(409, "merge_conflict", "The source branch is on a metamodel set this branch has not adopted. Adopt the set on this branch first.")
+        if (sourceAssets.id != pinned.assetBundle.id && sourceAssets.id != BUNDLED_ASSETS_ID) {
+            val from = revisions(sourceAssets.id)
+            val to = revisions(pinned.assetBundle.id)
+            if (from == null || to == null || from.address != to.address)
+                throw EditingFailure(409, "merge_conflict", "The source branch is on a metamodel set this branch has not adopted. Adopt the set on this branch first.")
+            if (from.number > to.number)
+                throw EditingFailure(409, "merge_conflict", "The source branch is on a later revision of this branch's metamodel set. Move this branch to that revision first.")
+        }
         val result = rdf.merge(get(base).trig, get(target).trig, get(source).trig, pinned)
         return if (result.trig != null) saveCandidate(key, editor, pinned, branch, base, source, result.trig, "merge",
             targetTriG = get(target).trig)
@@ -383,9 +401,10 @@ internal class EditingService(
     private fun saveCandidate(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, base: String,
                               source: String?, candidate: String, origin: String, commit: String? = null,
                               targetTriG: String, resolution: ReviewResolution? = null, resolvedFrom: String? = null,
-                              sourceRefresh: SourceRefresh? = null, message: String? = null, adopt: AssetBundle? = null): Review {
+                              sourceRefresh: SourceRefresh? = null, message: String? = null, adopt: AssetBundle? = null,
+                              adoption: Boolean = false): Review {
         verifyModel(candidate, definition)
-        val validation = rdf.validate(candidate, definition, targetTriG, adoption = adopt != null)
+        val validation = rdf.validate(candidate, definition, targetTriG, adoption = adoption, reveal = adopt != null)
         val portable = if (commit == null) validation.canonical ?: candidate else candidate
         return Review(newId("review"), branch.id, base, branch.headVersion, source,
             if (validation.blocked) "blocked" else "ready", editor.id, origin,

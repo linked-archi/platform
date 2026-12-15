@@ -26,7 +26,7 @@ internal data class ModelWriteTarget(val branchId: String? = null, val reviewId:
 
 @Service
 internal class HostedModelWrites(private val registry: HostedModelRegistry, private val backends: HostedModelBackends,
-                                 private val git: HostedGitBindings) {
+                                 private val git: HostedGitBindings, private val assetBundles: PublishedAssetBundles) {
     @Transactional
     fun <T> perform(tenant: String, model: String, principal: HostedPrincipal, expectedWorkspace: String, expectedReviewPolicy: String?,
                     write: (PublishedModelEditor) -> T): T {
@@ -51,7 +51,9 @@ internal class HostedModelWrites(private val registry: HostedModelRegistry, priv
         return store.editor(tenant, model, principal.editingActorId(), binding.readRoles, binding.writeRoles,
             canEdit = binding.canDraft, canPublish = binding.canReview,
             selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec, git = git.find(tenant, model),
-            sourceBranchId = binding.sourceBranchId, canRefreshSource = binding.role == "administrator", optionalReview = binding.reviewPolicy == "optional")
+            sourceBranchId = binding.sourceBranchId, canRefreshSource = binding.role == "administrator", optionalReview = binding.reviewPolicy == "optional",
+            // The revisions of the sets the model's own workspace published: a model moves between them.
+            revisions = { bundleId -> assetBundles.revision(tenant, binding.workspaceId, bundleId) })
     }
 }
 

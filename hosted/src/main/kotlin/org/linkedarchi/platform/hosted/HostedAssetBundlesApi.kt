@@ -69,15 +69,26 @@ internal class HostedAssetBundlesApi(private val bundles: PublishedAssetBundles)
             .body(bundles.document(tenantId, workspaceId, user.hostedPrincipal(), bundleId, sha256))
 
     /**
-     * A document of a published set, at its IRI without the fragment. It is answered as Turtle to anyone, from a
-     * page of any origin, which is how a modelling tool loads a metamodel a model declares.
+     * A document of a published set, at its IRI without the fragment, as the latest revision of its address has it.
+     * It is answered as Turtle to anyone, from a page of any origin, which is how a modelling tool loads a metamodel
+     * a model declares.
      */
     @GetMapping("/meta/{tenantId}/{workspaceId}/{extension}/{version}/{document}")
     fun document(@PathVariable tenantId: String, @PathVariable workspaceId: String, @PathVariable extension: String,
                  @PathVariable version: String, @PathVariable document: String,
-                 @RequestHeader(HttpHeaders.ACCEPT, required = false) accept: String?): ResponseEntity<ByteArray> {
-        val found = bundles.address("/meta/$tenantId/$workspaceId/$extension/$version/$document")?.let(bundles::served)
-            ?: return open(404).build()
+                 @RequestHeader(HttpHeaders.ACCEPT, required = false) accept: String?): ResponseEntity<ByteArray> =
+        answer(bundles.address("/meta/$tenantId/$workspaceId/$extension/$version/$document")?.let(bundles::served), accept)
+
+    /** A document at the version IRI it declares under its own address: the bytes a revision published under it. */
+    @GetMapping("/meta/{tenantId}/{workspaceId}/{extension}/{version}/{document}/{documentVersion}")
+    fun documentVersion(@PathVariable tenantId: String, @PathVariable workspaceId: String, @PathVariable extension: String,
+                        @PathVariable version: String, @PathVariable document: String, @PathVariable documentVersion: String,
+                        @RequestHeader(HttpHeaders.ACCEPT, required = false) accept: String?): ResponseEntity<ByteArray> =
+        answer(bundles.address("/meta/$tenantId/$workspaceId/$extension/$version/$document/$documentVersion")
+            ?.let(bundles::servedVersion), accept)
+
+    private fun answer(found: ServedAssetDocument?, accept: String?): ResponseEntity<ByteArray> {
+        if (found == null) return open(404).build()
         if (!acceptsTurtle(accept)) return open(406).build()
         // The tag names the bytes: a request that has them is answered 304.
         return open(200).contentType(TURTLE).eTag("\"${found.sha256}\"").body(found.content)
@@ -89,7 +100,7 @@ internal class HostedAssetBundlesApi(private val bundles: PublishedAssetBundles)
             .body(mapOf("code" to failure.code, "message" to (failure.message ?: failure.code)))
 
     private fun record(bundle: PublishedAssetBundle): Map<String, Any?> = linkedMapOf(
-        "id" to bundle.id, "sha256" to bundle.sha256, "namespace" to bundle.namespace,
+        "id" to bundle.id, "sha256" to bundle.sha256, "namespace" to bundle.namespace, "revision" to bundle.revision,
         "documents" to bundle.documents.map { linkedMapOf("iri" to it.iri, "path" to it.path, "sha256" to it.sha256) },
         "metamodels" to json.readTree(bundle.metamodels), "publishedAt" to bundle.publishedAt.toString(),
     )

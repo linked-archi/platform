@@ -37,9 +37,17 @@ class HostedAssetBundlePublicationIntegrationTest {
         val site = Site(publication.text("tenant"), publication.text("workspace"), publication.text("origin"))
         val namespace = publication.text("namespace")
         assertEquals("${site.root}operations/1.0.0/", namespace)
-        val set = publication.required("documents").values().map {
-            Document(it.text("iri"), it.text("name"), Files.readString(generated.resolve("published").resolve(it.text("name"))))
+        fun documents(folder: String) = publication.required("documents").values().map {
+            Document(it.text("iri"), it.text("name"), Files.readString(generated.resolve(folder).resolve(it.text("name"))))
         }
+        val set = documents("published")
+        // Later revisions of the set: one the platform takes, and changes it refuses under the same address.
+        val revisions = publication.required("revisions").properties().associate { (name, folder) -> name to documents(folder.stringValue()) }
+        val later = revisions.getValue("later")
+        // Each document but the taxonomy declares a version IRI under its own address: the version of the extension.
+        val versions = listOf("1.0.0" to set, "1.1.0" to later).flatMap { (version, documents) ->
+            documents.filterNot { it.name.endsWith("-tax.ttl") }.map { "${path(it.iri, site)}/$version" to it.content }
+        }.toMap()
         // The same extension at its author's own address: a set this installation does not answer.
         val elsewhere = json.readTree(Files.readAllBytes(generated.resolve("bundles/${fixture.text("bundleId")}.json")))
             .required("documents").values().map {
@@ -59,7 +67,8 @@ class HostedAssetBundlePublicationIntegrationTest {
             postgres.start()
             SyntheticOidcIssuer().use { issuer ->
                 lateinit var bundle: JsonNode
-                lateinit var versions: Map<String, String>
+                lateinit var revised: JsonNode
+                lateinit var models: Map<String, String>
                 start(postgres, issuer, *settings, "--linked-archi.models.bundle-directory=$bundles").use { app ->
                     seed(postgres, issuer.issuerUri, site)
                     verifyAccess(app, issuer, site, set)
@@ -68,44 +77,51 @@ class HostedAssetBundlePublicationIntegrationTest {
                         verifyRefusals(admin, csrf, site, set, elsewhere)
                         assertEquals(0, admin.expect(200, site.sets).required("bundles").size())
                         assertEquals(emptyList<Path>(), files(bundles))
-                        assertEquals(listOf(0, 0, 0), stored(postgres))
+                        assertEquals(listOf(0, 0, 0, 0), stored(postgres))
 
-                        bundle = publish(admin, csrf, site, set, namespace, publication, bundles)
-                        assertEquals(listOf(5, 1, 5), stored(postgres))
+                        bundle = publish(admin, csrf, site, set, publication, bundles)
+                        assertEquals(listOf(5, 1, 5, 4), stored(postgres))
                         // The record names the bundled set the kernel loaded the set beside.
                         val bundledAssets = CanonicalModelCodec(codecEntry).describe().installed
-                        assertEquals(listOf(Triple("admin", "succeeded", json.readTree("""
-                            {"bundle":"${bundle.text("id")}","sha256":"${bundle.text("sha256")}","namespace":"$namespace",
-                             "bundledAssetsSha256":"$bundledAssets"}
-                        """.trimIndent()))), audit(postgres, site))
-                        verifyRepeatAndTakenAddress(admin, csrf, site, set, bundle)
-                        assertEquals(listOf(5, 1, 5), stored(postgres))
+                        fun record(published: JsonNode) = Triple("admin", "succeeded", json.readTree("""
+                            {"bundle":"${published.text("id")}","sha256":"${published.text("sha256")}","namespace":"$namespace",
+                             "revision":${published.required("revision").asInt()},"bundledAssetsSha256":"$bundledAssets"}
+                        """.trimIndent()))
+                        assertEquals(listOf(record(bundle)), audit(postgres, site))
+                        // The same set again is the same bundle.
+                        assertEquals(bundle, admin.expect(200, site.sets, "POST", body(set), csrf))
+                        assertEquals(bundle, admin.expect(200, site.sets, "POST", body(set.reversed()), csrf))
+                        assertEquals(listOf(5, 1, 5, 4), stored(postgres))
                         assertEquals(1, audit(postgres, site).size)
+
+                        revised = verifyRevisions(admin, csrf, site, set, revisions, bundle, publication, bundles)
+                        assertEquals(listOf(10, 2, 10, 8), stored(postgres))
+                        assertEquals(listOf(record(bundle), record(revised)), audit(postgres, site))
                     }
                     browser(app).use { viewer ->
                         viewer.login(issuer, "viewer")
                         val listed = viewer.expect(200, site.sets)
                         assertFalse(listed.required("publish").asBoolean())
-                        assertEquals(listOf(bundle), listed.required("bundles").values().toList())
+                        assertEquals(listOf(bundle, revised), listed.required("bundles").values().toList())
                     }
-                    verifyOpenDocuments(app, site, set, namespace)
+                    verifyOpenDocuments(app, site, later, versions, namespace)
 
-                    // An operator stores a model on the published set, as on a bundle of their own: the codec computes the
-                    // pin the platform recorded.
-                    versions = provision(gitRoot, rdf4j, codecEntry, bundles, site, model, bundle)
-                    bind(postgres, site, versions)
-                    verifyModelOnPublishedSet(app, issuer, site, bundle, set, versions, bundles)
+                    // An operator stores a model on the first revision, as on a bundle of their own: the codec computes the
+                    // pin the platform recorded. A later revision changes no model.
+                    models = provision(gitRoot, rdf4j, codecEntry, bundles, site, model, bundle)
+                    bind(postgres, site, models)
+                    verifyModelOnPublishedSet(app, issuer, site, bundle, set, models, bundles)
                 }
 
-                // The database is the record: an installation that starts with another directory reads the set from it.
+                // The database is the record: an installation that starts with another directory reads the sets from it.
                 val replacement = Files.createDirectory(temporary.resolve("bundles-replaced"))
                 start(postgres, issuer, *settings, "--linked-archi.models.bundle-directory=$replacement").use { app ->
                     assertEquals(emptyList<Path>(), files(replacement))
-                    verifyOpenDocuments(app, site, set, namespace)
+                    verifyOpenDocuments(app, site, later, versions, namespace)
                     browser(app).use { viewer ->
                         viewer.login(issuer, "viewer")
-                        assertEquals(listOf(bundle), viewer.expect(200, site.sets).required("bundles").values().toList())
-                        for ((id, version) in versions) verifySealedCopy(viewer, site, id, version, bundle, set, replacement)
+                        assertEquals(listOf(bundle, revised), viewer.expect(200, site.sets).required("bundles").values().toList())
+                        for ((id, version) in models) verifySealedCopy(viewer, site, id, version, bundle, set, replacement)
                     }
                     assertEquals(bundleFiles(bundle), files(replacement))
                 }
@@ -137,8 +153,9 @@ class HostedAssetBundlePublicationIntegrationTest {
                     }
                     browser(app).use { anonymous ->
                         anonymous.expectResponse(404, "/meta/${site.tenant}/${site.workspace}/operations/1.0.0/onto", headers = TURTLE)
+                        anonymous.expectResponse(404, "/meta/${site.tenant}/${site.workspace}/operations/1.0.0/onto/1.0.0", headers = TURTLE)
                     }
-                    assertEquals(listOf(0, 0, 0), stored(postgres))
+                    assertEquals(listOf(0, 0, 0, 0), stored(postgres))
                 }
             }
         }
@@ -249,14 +266,15 @@ class HostedAssetBundlePublicationIntegrationTest {
     }
 
     /** The answer names the bundle by its entries, lists what was stored and what the kernel loaded from it. */
-    private fun publish(admin: HostedTestBrowser, csrf: HostedCsrf, site: Site, set: List<Document>, namespace: String,
-                        publication: JsonNode, bundles: Path): JsonNode {
+    private fun publish(admin: HostedTestBrowser, csrf: HostedCsrf, site: Site, set: List<Document>, publication: JsonNode,
+                        bundles: Path, revision: Int = 1, earlier: List<JsonNode> = emptyList()): JsonNode {
         val bundle = admin.expect(201, site.sets, "POST", body(set), csrf)
         val id = digest(set.map { "${it.iri}\t${it.name}\t${digest(it.content.toByteArray())}\n" }.sorted().joinToString("").toByteArray())
-        assertEquals(setOf("id", "sha256", "namespace", "documents", "metamodels", "publishedAt"), bundle.propertyNames().toSet())
+        assertEquals(setOf("id", "sha256", "namespace", "revision", "documents", "metamodels", "publishedAt"), bundle.propertyNames().toSet())
         assertEquals(id, bundle.text("id"))
         assertTrue(bundle.text("sha256").matches(Regex("[a-f0-9]{64}")) && bundle.text("sha256") != id)
-        assertEquals(namespace, bundle.text("namespace"))
+        assertEquals(publication.text("namespace"), bundle.text("namespace"))
+        assertEquals(revision, bundle.required("revision").asInt())
         assertEquals(set.sortedBy { it.iri }.map { listOf(it.iri, "$id/${it.name}", digest(it.content.toByteArray())) },
             bundle.required("documents").values().map { entry -> listOf("iri", "path", "sha256").map { entry.text(it) } })
         assertEquals(json.readTree("""
@@ -265,31 +283,67 @@ class HostedAssetBundlePublicationIntegrationTest {
         assertTrue(bundle.text("publishedAt").matches(Regex("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ")))
 
         // The directory the codec reads has the bundle as the codec reads one: the index, then each document it lists.
-        assertEquals(bundleFiles(bundle), files(bundles))
+        assertEquals((earlier + listOf(bundle)).flatMap(::bundleFiles).sorted(), files(bundles))
         assertEquals(json.readTree("""{"documents":${bundle.required("documents")}}"""), json.readTree(Files.readAllBytes(bundles.resolve("$id.json"))))
         for (document in set) assertEquals(document.content, Files.readString(bundles.resolve(id).resolve(document.name)))
         return bundle
     }
 
-    /** The same set again is the same bundle. Another set under its address is refused. */
-    private fun verifyRepeatAndTakenAddress(admin: HostedTestBrowser, csrf: HostedCsrf, site: Site, set: List<Document>, bundle: JsonNode) {
-        assertEquals(bundle, admin.expect(200, site.sets, "POST", body(set), csrf))
-        assertEquals(bundle, admin.expect(200, site.sets, "POST", body(set.reversed()), csrf))
-        val taxonomy = set.single { it.name.endsWith("-tax.ttl") }
-        val revised = set - taxonomy + taxonomy.copy(content = taxonomy.content + "\n# A later revision.\n")
-        val taken = admin.expect(409, site.sets, "POST", body(revised), csrf)
-        assertEquals("asset_namespace_taken", taken.text("code"))
+    /**
+     * A later set under the address is its next revision when it keeps what the revision before it defines: the
+     * same metamodels with their language versions, every type, field, viewpoint and concept, and each version IRI
+     * on the bytes it named. A breaking change is refused, and the address keeps its revisions.
+     */
+    private fun verifyRevisions(admin: HostedTestBrowser, csrf: HostedCsrf, site: Site, set: List<Document>,
+                                revisions: Map<String, List<Document>>, bundle: JsonNode, publication: JsonNode, bundles: Path): JsonNode {
+        val namespace = publication.text("namespace")
+        fun refused(changed: List<Document>, reason: String) {
+            val failure = admin.expect(422, site.sets, "POST", body(changed), csrf)
+            assertEquals("invalid_asset_bundle", failure.text("code"))
+            assertTrue(failure.text("message").contains(reason), "${failure.text("message")} does not say: $reason")
+        }
+        val breaking = "This set would be revision 2 of $namespace, which keeps what revision 1 defines."
+        refused(revisions.getValue("renamed"), "$breaking It no longer defines the field ${namespace}onto#supportTier. " +
+            "Publish a breaking change under a new version.")
+        refused(revisions.getValue("language"), "$breaking It gives the metamodel ${publication.text("manifestIri")} the language " +
+            "version 2.0, where revision 1 has 1.0.")
+        val shapes = set.single { it.name.endsWith("-shapes.ttl") }
+        refused(revisions.getValue("sameVersion"), "The document ${shapes.name} declares the version IRI ${namespace}shapes/1.0.0, " +
+            "which an earlier revision published with other content.")
+        // A version IRI is under the address of the document that declares it.
+        val later = revisions.getValue("later")
+        val onto = later.single { it.name.endsWith("-onto.ttl") }
+        refused(later - onto + onto.copy(content = onto.content.replace("${namespace}onto/1.1.0#", "${namespace}onto-1.1.0#")),
+            "The document ${onto.name} declares a version IRI that is not under its own address, ${namespace}onto/<version>.")
+        refused(later - onto + onto.copy(content = onto.content.replace("${namespace}onto/1.1.0#", "${namespace}onto/1.1.0/draft#")),
+            "declares a version IRI that is not under its own address")
         assertEquals(listOf(bundle), admin.expect(200, site.sets).required("bundles").values().toList())
+
+        val revised = publish(admin, csrf, site, later, publication, bundles, revision = 2, earlier = listOf(bundle))
+        // Each revision stays the bundle it is: publishing either again answers it.
+        assertEquals(revised, admin.expect(200, site.sets, "POST", body(later), csrf))
+        assertEquals(bundle, admin.expect(200, site.sets, "POST", body(set), csrf))
+        // A third revision keeps what the second defines: the field the second added stays, and so does the taxonomy
+        // concept it classifies its type under.
+        refused(revisions.getValue("renamed"), "This set would be revision 3 of $namespace, which keeps what revision 2 defines.")
+        refused(revisions.getValue("unclassified"), "This set would be revision 3 of $namespace, which keeps what revision 2 " +
+            "defines. It no longer defines the concept ${publication.text("conceptIri")}. Publish a breaking change under a new version.")
+        assertEquals(listOf(bundle, revised), admin.expect(200, site.sets).required("bundles").values().toList())
+        return revised
     }
 
-    /** Each document is answered at its IRI, without the fragment, to a reader who has no account (PD-16). */
-    private fun verifyOpenDocuments(app: ConfigurableApplicationContext, site: Site, set: List<Document>, namespace: String) {
+    /**
+     * Each document is answered at its IRI, without the fragment, to a reader who has no account (PD-16): as the
+     * latest revision of its set has it. Each version IRI, without the fragment, answers the bytes published under it.
+     */
+    private fun verifyOpenDocuments(app: ConfigurableApplicationContext, site: Site, latest: List<Document>, versions: Map<String, String>,
+                                    namespace: String) {
         browser(app).use { anonymous ->
-            for (document in set) {
-                val bytes = document.content.toByteArray()
+            for ((address, content) in latest.associate { path(it.iri, site) to it.content } + versions) {
+                val bytes = content.toByteArray()
                 val tag = "\"${digest(bytes)}\""
-                val answered = anonymous.expectResponse(200, path(document.iri, site), headers = TURTLE)
-                assertArrayEquals(bytes, answered.body())
+                val answered = anonymous.expectResponse(200, address, headers = TURTLE)
+                assertArrayEquals(bytes, answered.body(), address)
                 assertEquals(listOf("text/turtle;charset=UTF-8", "*", tag, "no-cache"),
                     listOf("Content-Type", "Access-Control-Allow-Origin", "ETag", "Cache-Control").map { answered.headers().firstValue(it).orElseThrow() })
                 assertTrue(answered.headers().allValues("Vary").any { it.contains("Accept") })
@@ -297,18 +351,18 @@ class HostedAssetBundlePublicationIntegrationTest {
 
                 // A reader that has these bytes is told so. A reader that has others gets the document.
                 for (held in listOf(tag, "W/$tag", "\"other\", $tag")) {
-                    val unchanged = anonymous.expectResponse(304, path(document.iri, site), headers = TURTLE + ("If-None-Match" to held))
+                    val unchanged = anonymous.expectResponse(304, address, headers = TURTLE + ("If-None-Match" to held))
                     assertEquals(0, unchanged.body().size)
                     assertEquals(listOf("*", tag), listOf("Access-Control-Allow-Origin", "ETag").map { unchanged.headers().firstValue(it).orElseThrow() })
                 }
-                assertArrayEquals(bytes, anonymous.expectResponse(200, path(document.iri, site),
+                assertArrayEquals(bytes, anonymous.expectResponse(200, address,
                     headers = TURTLE + ("If-None-Match" to "\"${"0".repeat(64)}\"")).body())
 
-                val head = anonymous.expectResponse(200, path(document.iri, site), "HEAD", headers = TURTLE)
+                val head = anonymous.expectResponse(200, address, "HEAD", headers = TURTLE)
                 assertEquals(0, head.body().size)
                 assertEquals(tag, head.headers().firstValue("ETag").orElseThrow())
             }
-            val one = path(set.first().iri, site)
+            val one = path(latest.first().iri, site)
             for (accepted in listOf("*/*", "text/*", "text/turtle;q=0.9, application/rdf+xml;q=0.5", "application/json, text/turtle"))
                 anonymous.expectResponse(200, one, headers = mapOf("Accept" to accepted))
             for (other in listOf("application/json", "application/rdf+xml", "text/html", "not a media type")) {
@@ -317,13 +371,16 @@ class HostedAssetBundlePublicationIntegrationTest {
                 assertEquals("*", refused.headers().firstValue("Access-Control-Allow-Origin").orElseThrow())
             }
             val root = namespace.removePrefix(site.origin)
+            // A version no revision declared is unknown, and so is one of the taxonomy, which declares none.
             for (unknown in listOf("${root}unknown", "${root}onto.ttl", "${root}ONTO", root.replace("/1.0.0/", "/1.0.1/") + "onto",
-                root.replace("/${site.workspace}/", "/other/") + "onto", root.replace("/${site.tenant}/", "/another/") + "onto")) {
+                root.replace("/${site.workspace}/", "/other/") + "onto", root.replace("/${site.tenant}/", "/another/") + "onto",
+                "${root}onto/1.2.0", "${root}onto/1.0.0.ttl", "${root}tax/1.0.0", "${root}unknown/1.0.0")) {
                 val missing = anonymous.expectResponse(404, unknown, headers = TURTLE)
                 assertEquals("*", missing.headers().firstValue("Access-Control-Allow-Origin").orElseThrow())
             }
-            // Only the documents are open: the namespace, a longer path and the list of sets answer no reader without an account.
-            for (closed in listOf(root, root.trimEnd('/'), "${root}onto/1.0.0", "/meta", "/meta/"))
+            // Only the documents and their versions are open: the namespace, a longer path and the list of sets answer
+            // no reader without an account.
+            for (closed in listOf(root, root.trimEnd('/'), "${root}onto/1.0.0/more", "/meta", "/meta/"))
                 assertTrue(anonymous.status(closed, headers = TURTLE) in setOf(401, 404), closed)
             anonymous.expect(401, site.sets)
             // Nothing is changed at an address.
@@ -391,7 +448,7 @@ class HostedAssetBundlePublicationIntegrationTest {
                 Files.delete(index)
                 val turtle = admin.expectResponse(200, "/api/v1/tenants/${site.tenant}/models/$modelId/versions/$version/turtle", headers = TURTLE)
                 assertTrue(turtle.body().decodeToString().contains("SupportedApplication"))
-                assertEquals(bundleFiles(bundle), files(bundles))
+                assertEquals(bundleFiles(bundle), filesOf(bundle, bundles))
             }
         }
     }
@@ -409,7 +466,7 @@ class HostedAssetBundlePublicationIntegrationTest {
             val bytes = document.content.toByteArray()
             assertArrayEquals(bytes, viewer.expectResponse(200, "$versionPath/asset-bundle/documents/${digest(bytes)}", headers = TURTLE).body())
         }
-        assertEquals(bundleFiles(bundle), files(bundles))
+        assertEquals(bundleFiles(bundle), filesOf(bundle, bundles))
     }
 
     private fun seed(postgres: PostgreSQLContainer, issuer: String, site: Site) {
@@ -438,9 +495,9 @@ class HostedAssetBundlePublicationIntegrationTest {
         }
     }
 
-    /** The rows of the three tables that keep published sets: documents, bundles and the entries of their indexes. */
+    /** The rows of the tables that keep published sets: documents, bundles, the entries of their indexes and version IRIs. */
     private fun stored(postgres: PostgreSQLContainer): List<Int> = db(postgres).use { db ->
-        listOf("hosted_asset_documents", "hosted_asset_bundles", "hosted_asset_bundle_documents").map { table ->
+        listOf("hosted_asset_documents", "hosted_asset_bundles", "hosted_asset_bundle_documents", "hosted_asset_document_versions").map { table ->
             db.prepareStatement("SELECT count(*) FROM $table").use { it.executeQuery().use { rows -> rows.next(); rows.getInt(1) } }
         }
     }
@@ -492,6 +549,11 @@ class HostedAssetBundlePublicationIntegrationTest {
         /** The regular files under [directory], relative to it. */
         fun files(directory: Path): List<Path> = Files.walk(directory).use { paths ->
             paths.filter { Files.isRegularFile(it) }.map(directory::relativize).sorted().toList()
+        }
+
+        /** The files of one bundle under [directory]: the directory holds the other revisions of its set beside it. */
+        fun filesOf(bundle: JsonNode, directory: Path): List<Path> = bundle.text("id").let { id ->
+            files(directory).filter { it.startsWith(id) || it == Path.of("$id.json") }
         }
 
         fun clear(folder: Path) = Files.list(folder).use { paths -> paths.forEach(Files::delete) }

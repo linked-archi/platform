@@ -85,14 +85,15 @@ class HostedWorkspaceOidcIntegrationTest {
                     runWorkspace(workspace, baseUrl, issuer.enableBrowserControl(), models, delivery, extensions, authored,
                         studio?.resolve("published"), adopting)
                 }
-                assertEquals(models.keys + listOfNotNull(publication?.let { "metamodelSet" }), evidence.propertyNames().toSet())
+                assertEquals(models.keys + if (publication == null) emptySet() else setOf("metamodelSet", "metamodelRevision"),
+                    evidence.propertyNames().toSet())
                 withHost(hostedJar, postgres, issuer, *properties) { baseUrl ->
                     HostedTestBrowser(baseUrl).use { viewer ->
                         viewer.login(issuer, "viewer")
                         if (publication != null) {
-                            val set = evidence.required("metamodelSet")
-                            checkMetamodelSet(viewer, baseUrl, set, publication, studio.resolve("published"))
-                            db(postgres).use { checkMetamodelSetAudit(it, set, publication) }
+                            val revisions = listOf("metamodelSet", "metamodelRevision").map(evidence::required)
+                            checkMetamodelSet(viewer, baseUrl, revisions, publication, studio)
+                            db(postgres).use { checkMetamodelSetAudit(it, revisions, publication) }
                         }
                         for ((backend, model) in models) {
                             val published = evidence.required(backend)
@@ -131,6 +132,15 @@ class HostedWorkspaceOidcIntegrationTest {
                                     // The adoption names the set in its records. The change after it adopts nothing.
                                     checkAdoptionAudit(it, adopted, adoption.text("reviewId"), set.text("id"))
                                     checkAdoptionAudit(it, adopted, element.text("reviewId"), null)
+                                    // The move names the revision it puts the model on.
+                                    val move = published.required("move")
+                                    val revision = evidence.required("metamodelRevision")
+                                    checkMove(viewer, adopted, move, element.text("versionId"), revision)
+                                    checkAudit(it, adopted, move.text("reviewId"), adopted.branch, issuer.issuerUri, listOf(
+                                        Triple("model.change.submit", "admin", element.text("versionId")),
+                                        Triple("model.review.publish", "curator", move.text("versionId")),
+                                    ))
+                                    checkAdoptionAudit(it, adopted, move.text("reviewId"), revision.text("id"))
                                 }
                                 if (delivery == null) {
                                     val merge = published.required("merge")
@@ -346,33 +356,47 @@ class HostedWorkspaceOidcIntegrationTest {
     }
 
     /**
-     * The set an administrator published in Administration is the workspace's after the restart: listed for a
-     * member who only reads, with the fixture's files under the IRIs Workspace named them by, and answered to
-     * anyone at those addresses (E3, hosted W08 step 2a).
+     * The set an administrator published in Administration, and its next revision, are the workspace's after the
+     * restart: listed for a member who only reads, each with the fixture's files under the IRIs Workspace named
+     * them by. Anyone reads the latest revision at a document's address, and each revision at the version IRIs
+     * of its documents (E3, hosted W08 steps 2a and 2d).
      */
-    private fun checkMetamodelSet(browser: HostedTestBrowser, baseUrl: URI, evidence: JsonNode, publication: JsonNode, files: Path) {
+    private fun checkMetamodelSet(browser: HostedTestBrowser, baseUrl: URI, evidence: List<JsonNode>, publication: JsonNode, studio: Path) {
         val listed = browser.expect(200, "/api/v1/tenants/$TENANT/workspaces/$WORKSPACE/asset-bundles")
         assertFalse(listed.required("publish").asBoolean())
-        val bundle = listed.required("bundles").values().single()
-        val id = evidence.text("id")
-        assertEquals(mapOf("id" to id, "sha256" to evidence.text("sha256"), "namespace" to publication.text("namespace")),
-            listOf("id", "sha256", "namespace").associateWith { bundle.text(it) })
-        // Workspace names a document as the kernel does for a set of files: by its IRI without a local name.
-        val sent = publication.required("documents").values().map { document ->
-            val name = document.text("name")
-            Triple(document.text("iri").substringBefore('#') + "#", name, Files.readAllBytes(files.resolve(name)))
+        val bundles = listed.required("bundles").values().toList()
+        val folders = listOf(studio.resolve("published"), studio.resolve(publication.required("revisions").text("later")))
+        assertEquals(evidence.size, bundles.size)
+        val revisions = evidence.zip(bundles).zip(folders).mapIndexed { index, (pair, files) ->
+            val (published, bundle) = pair
+            val id = published.text("id")
+            assertEquals(mapOf("id" to id, "sha256" to published.text("sha256"), "namespace" to publication.text("namespace"),
+                "revision" to "${index + 1}"), listOf("id", "sha256", "namespace", "revision").associateWith { bundle.path(it).asString() })
+            // Workspace names a document as the kernel does for a set of files: by its IRI without a local name.
+            val sent = publication.required("documents").values().map { document ->
+                val name = document.text("name")
+                Triple(document.text("iri").substringBefore('#') + "#", name, Files.readAllBytes(files.resolve(name)))
+            }
+            assertEquals(sent.map { (iri, name, bytes) -> listOf(iri, "$id/$name", digest(bytes)) }.toSet(),
+                bundle.required("documents").values().map { listOf(it.text("iri"), it.text("path"), it.text("sha256")) }.toSet())
+            assertEquals(digest(sent.map { (iri, name, bytes) -> "$iri\t$name\t${digest(bytes)}\n" }.sorted().joinToString("").toByteArray()), id)
+            assertEquals(listOf(listOf(publication.text("manifestIri"), "Service operations Metamodel", "1.0")),
+                bundle.required("metamodels").values().map { listOf(it.text("iri"), it.text("name"), it.text("version")) })
+            sent
         }
-        assertEquals(sent.map { (iri, name, bytes) -> listOf(iri, "$id/$name", digest(bytes)) }.toSet(),
-            bundle.required("documents").values().map { listOf(it.text("iri"), it.text("path"), it.text("sha256")) }.toSet())
-        assertEquals(digest(sent.map { (iri, name, bytes) -> "$iri\t$name\t${digest(bytes)}\n" }.sorted().joinToString("").toByteArray()), id)
-        assertEquals(listOf(listOf(publication.text("manifestIri"), "Service operations Metamodel", "1.0")),
-            bundle.required("metamodels").values().map { listOf(it.text("iri"), it.text("name"), it.text("version")) })
         HostedTestBrowser(baseUrl).use { anonymous ->
-            for ((iri, _, bytes) in sent) {
-                val response = anonymous.expectResponse(200, URI(iri).path, headers = mapOf("Accept" to "text/turtle"))
+            val turtle = mapOf("Accept" to "text/turtle")
+            for ((iri, _, bytes) in revisions.last()) {
+                val response = anonymous.expectResponse(200, URI(iri).path, headers = turtle)
                 assertArrayEquals(bytes, response.body(), iri)
                 assertEquals("*", response.headers().firstValue("Access-Control-Allow-Origin").orElse(null))
             }
+            // A document that declares a version is answered at its version IRI too, in the revision that has it.
+            val versioned = revisions.flatten().mapNotNull { (_, _, bytes) ->
+                VERSION_IRI.find(bytes.decodeToString())?.groupValues?.get(1)?.removeSuffix("#")?.let { it to bytes }
+            }
+            assertEquals(8, versioned.size)
+            for ((url, bytes) in versioned) assertArrayEquals(bytes, anonymous.expectResponse(200, URI(url).path, headers = turtle).body(), url)
             anonymous.expect(401, "/api/v1/tenants/$TENANT/workspaces/$WORKSPACE/asset-bundles")
         }
     }
@@ -404,7 +428,6 @@ class HostedWorkspaceOidcIntegrationTest {
 
         val element = evidence.required("element")
         val head = element.text("versionId")
-        assertEquals(head, browser.expect(200, "${model.path}/branches/${model.branch}").text("headVersion"))
         val later = browser.expect(200, "${model.path}/versions/$head")
         assertEquals(listOf(version), later.required("parents").values().map { it.stringValue() })
         assertEquals(adopted, pin(later))
@@ -418,6 +441,26 @@ class HostedWorkspaceOidcIntegrationTest {
             assertTrue(term.length > 2 && used.contains(term), "The head has $term")
             assertFalse(published.decodeToString().contains(term), "The adoption itself has no $term")
         }
+    }
+
+    /**
+     * The move of the adopted model to the set's next revision, read after the restart: the head of the branch
+     * pins revision 2, follows the version it moved from and has its RDF, and the bundle answered for it is
+     * revision 2 as its workspace keeps it (E3, hosted W08 step 2d).
+     */
+    private fun checkMove(browser: HostedTestBrowser, model: Seed, evidence: JsonNode, from: String, revision: JsonNode) {
+        val version = evidence.text("versionId")
+        assertEquals(version, browser.expect(200, "${model.path}/branches/${model.branch}").text("headVersion"))
+        val metadata = browser.expect(200, "${model.path}/versions/$version")
+        assertEquals(listOf(from), metadata.required("parents").values().map { it.stringValue() })
+        assertEquals(mapOf("id" to revision.text("id"), "sha256" to revision.text("sha256")),
+            metadata.required("assetBundle").properties().associate { (key, value) -> key to value.stringValue() })
+        val before = browser.expectResponse(200, "${model.path}/versions/$from/rdf", headers = TRIG).body()
+        val moved = browser.expectResponse(200, "${model.path}/versions/$version/rdf", headers = TRIG).body()
+        assertArrayEquals(before, moved, "A move rewrites no statement")
+        assertEquals(metadata.text("sha256"), digest(moved))
+        val stored = browser.expectResponse(200, "/api/v1/tenants/$TENANT/workspaces/$WORKSPACE/asset-bundles/${revision.text("id")}").body()
+        assertArrayEquals(stored, browser.expectResponse(200, "${model.path}/versions/$version/asset-bundle").body())
     }
 
     /** The submission and the publication of a review, with the set each names in its record: an adoption's, or none. */
@@ -437,17 +480,18 @@ class HostedWorkspaceOidcIntegrationTest {
     }
 
     /** One record of the publication, by the administrator: the refused and the repeated requests left none. */
-    private fun checkMetamodelSetAudit(db: Connection, evidence: JsonNode, publication: JsonNode) {
+    /** Each revision's publication, recorded once with its address and number. */
+    private fun checkMetamodelSetAudit(db: Connection, evidence: List<JsonNode>, publication: JsonNode) {
         db.prepareStatement("""
-            SELECT actor_subject, outcome, details->>'bundle', details->>'sha256', details->>'namespace' FROM audit_events
-             WHERE tenant_id = ? AND workspace_id = ? AND action = 'workspace.asset-bundle.publish' ORDER BY id
+            SELECT actor_subject, outcome, details->>'bundle', details->>'sha256', details->>'namespace', details->>'revision'
+              FROM audit_events WHERE tenant_id = ? AND workspace_id = ? AND action = 'workspace.asset-bundle.publish' ORDER BY id
         """.trimIndent()).use { statement ->
             statement.setString(1, TENANT)
             statement.setString(2, WORKSPACE)
             statement.executeQuery().use { rows ->
-                val events = buildList { while (rows.next()) add((1..5).map(rows::getString)) }
-                assertEquals(listOf(listOf("admin", "succeeded", evidence.text("id"), evidence.text("sha256"),
-                    publication.text("namespace"))), events)
+                val events = buildList { while (rows.next()) add((1..6).map(rows::getString)) }
+                assertEquals(evidence.mapIndexed { index, set -> listOf("admin", "succeeded", set.text("id"), set.text("sha256"),
+                    publication.text("namespace"), "${index + 1}") }, events)
             }
         }
     }
@@ -528,6 +572,8 @@ class HostedWorkspaceOidcIntegrationTest {
         const val MODEL_IRI = "https://example.org/acme/shop/model"
         const val ALL_GRAPHS = "{model,semantic,views,provenance}"
         val TRIG = mapOf("Accept" to "application/trig")
+        // The version a generated document declares; the taxonomy declares none.
+        val VERSION_IRI = Regex("""owl:versionIRI\s+<([^>]+)>""")
         val json: JsonMapper = JsonMapper.builder().build()
 
         fun requiredEnvironment(name: String): String = checkNotNull(System.getenv(name)) { "Set $name using make qualify-workspace-oidc" }

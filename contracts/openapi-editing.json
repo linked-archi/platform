@@ -198,7 +198,7 @@
         "description": "Any member of the workspace. A published set is a sealed metamodel bundle that a model version can pin beside the bundled assets. The namespace is the address every set of this workspace is under.",
         "security": [{"oidcSession": []}],
         "responses": {
-          "200": {"description": "The workspace's sets in the order they were published.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublishedAssetBundleList"}}}},
+          "200": {"description": "The workspace's sets by address, and the revisions of an address in the order they were published.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublishedAssetBundleList"}}}},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "404": {"description": "Workspace is not visible (not_found)."}
         }
@@ -206,7 +206,7 @@
       "post": {
         "operationId": "publishHostedWorkspaceAssetBundle",
         "summary": "Publish a generated metamodel set as an administrator",
-        "description": "Workspace administrators only, on an installation that has a public address, the model codec and its bundle directory. The request carries the Turtle documents an authoring tool generated for one metamodel set, each with the IRI it is read at and its file name, and states with public: true that the documents will be answered to anyone who has their address. Every IRI is under one address of the form {namespace}{extension}/{version}/{document}, with an optional fragment, where namespace is the one the list gives for the workspace. Before anything is stored the platform loads the set through the kernel beside the bundled assets: a set without a metamodel manifest, with a document no manifest names, or whose manifest names a document that is neither in the set nor bundled is refused with the reason. A stored set is not changed, and an address holds one set. The bundle identifier is the SHA-256 of the set's entries, each as IRI, file name and SHA-256 separated by tabs and ended by a line feed, sorted and concatenated: the same set is the same bundle, and sending it again answers 200 with the stored record. Publishing changes no model.",
+        "description": "Workspace administrators only, on an installation that has a public address, the model codec and its bundle directory. The request carries the Turtle documents an authoring tool generated for one metamodel set, each with the IRI it is read at and its file name, and states with public: true that the documents will be answered to anyone who has their address. Every IRI is under one address of the form {namespace}{extension}/{version}/{document}, with an optional fragment, where namespace is the one the list gives for the workspace. Before anything is stored the platform loads the set through the kernel beside the bundled assets: a set without a metamodel manifest, with a document no manifest names, or whose manifest names a document that is neither in the set nor bundled is refused with the reason. A stored set is not changed. The version in an address is the extension's language version, so a later set under the same address is its next revision: it describes the same metamodels with the same language versions, and keeps every type, field, viewpoint and concept the revision before it defines, as the same kind of term. A changed document declares a new version IRI, under its own address as {document address}/{version}: a version IRI names the bytes published under it for good. A set that removes or renames a term, or changes a language version, is refused with the reason, and is published under another version. The bundle identifier is the SHA-256 of the set's entries, each as IRI, file name and SHA-256 separated by tabs and ended by a line feed, sorted and concatenated: the same set is the same bundle, and sending it again answers 200 with the stored record. Publishing changes no model.",
         "security": [{"oidcSession": [], "csrfToken": []}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewAssetBundle"}}}},
         "responses": {
@@ -216,9 +216,8 @@
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "403": {"description": "Requires a workspace administrator and a valid CSRF token (forbidden)."},
           "404": {"description": "Workspace is not visible (not_found)."},
-          "409": {"description": "Another set is published under the same address (asset_namespace_taken)."},
-          "422": {"description": "A document's name, size or address is not allowed, or the kernel does not load the set as its manifest describes it (invalid_asset_bundle). The message gives the reason."},
-          "503": {"description": "The installation publishes no sets, another set is being published, or the set could not be checked (unavailable)."}
+          "422": {"description": "A document's name, size or address is not allowed, the kernel does not load the set as its manifest describes it, or the set does not keep what the latest revision under its address defines (invalid_asset_bundle). The message gives the reason."},
+          "503": {"description": "The installation publishes no sets, another set is being published or was published under the same address meanwhile, or the set could not be checked (unavailable)."}
         }
       }
     },
@@ -694,7 +693,7 @@
       "get": {
         "operationId": "getPublishedMetamodelDocument",
         "summary": "Read a document of a published metamodel set at its IRI",
-        "description": "Open to anyone, with no session, from a page of any origin: a tool that opens a model loads the metamodel the model declares from the IRIs of its documents. The path is the document's IRI on this installation without its fragment. The answer is the stored Turtle with an ETag that names its bytes, so a request that sends the tag in If-None-Match is answered 304. HEAD answers the same headers without the document.",
+        "description": "Open to anyone, with no session, from a page of any origin: a tool that opens a model loads the metamodel the model declares from the IRIs of its documents. The path is the document's IRI on this installation without its fragment, answered as the latest revision of its set has it. The answer is the stored Turtle with an ETag that names its bytes, so a request that sends the tag in If-None-Match is answered 304. HEAD answers the same headers without the document.",
         "security": [],
         "responses": {
           "200": {
@@ -712,6 +711,37 @@
         }
       }
     },
+    "/meta/{tenantId}/{workspaceId}/{extension}/{version}/{document}/{documentVersion}": {
+      "servers": [{"url": "/", "description": "The installation's public origin: these addresses are outside the API."}],
+      "parameters": [
+        {"in": "path", "name": "tenantId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "extension", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"}},
+        {"in": "path", "name": "version", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"}},
+        {"in": "path", "name": "document", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}},
+        {"in": "path", "name": "documentVersion", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"}}
+      ],
+      "get": {
+        "operationId": "getPublishedMetamodelDocumentVersion",
+        "summary": "Read a document of a published metamodel set at its version IRI",
+        "description": "Open to anyone, as the document's own address is. A document declares its version IRI under its own address, and the path is that IRI on this installation without its fragment. It answers the bytes published under the version IRI, whichever revision of the set is the latest, so the version a model was made on, and an owl:priorVersion, stay readable. The headers, the ETag and HEAD are those of the document's address.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The document as it was published under this version.",
+            "headers": {
+              "ETag": {"description": "The SHA-256 of the document, quoted.", "schema": {"type": "string"}},
+              "Access-Control-Allow-Origin": {"description": "Always *.", "schema": {"type": "string", "const": "*"}},
+              "Cache-Control": {"description": "Always no-cache: a stored copy is checked with the tag before it is used.", "schema": {"type": "string", "const": "no-cache"}}
+            },
+            "content": {"text/turtle": {"schema": {"type": "string"}}}
+          },
+          "304": {"description": "The copy named in If-None-Match is the published document."},
+          "404": {"description": "No published revision declared this version IRI."},
+          "406": {"description": "The request does not accept text/turtle."}
+        }
+      }
+    },
     "/models/{modelId}/branches/{branchId}/change-sets": {
       "parameters": [
         {
@@ -725,7 +755,7 @@
         "operationId": "submitChangeSet",
         "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Stage a graph-aware change set for review",
-        "description": "Apply removals, then additions, to a candidate based on the expected branch head. A removal must identify a quad present in the base. The server verifies both RDF part hashes, rejects the entire change when any touched graph is forbidden, records the authenticated proposer, and validates with the pinned asset bundle. Keep authored model provenance in its logical graph and platform audit under server control. A hosted branch bound to source refresh accepts changes through its refresh route. A review leaves the branch head in place. A hosted change set that names a metamodel set of the model's workspace with assetBundle puts the model on that set, and is the only change that alters which metamodels the model declares. A set the workspace has not published, or a base version that is on another set, returns invalid_change_set; a base version that is on the named set returns already_integrated; a candidate that does not declare what an adoption declares returns validation_failed with the reason; a submitter who does not write every graph returns forbidden_graph.",
+        "description": "Apply removals, then additions, to a candidate based on the expected branch head. A removal must identify a quad present in the base. The server verifies both RDF part hashes, rejects the entire change when any touched graph is forbidden, records the authenticated proposer, and validates with the pinned asset bundle. Keep authored model provenance in its logical graph and platform audit under server control. A hosted branch bound to source refresh accepts changes through its refresh route. A review leaves the branch head in place. A hosted change set that names a metamodel set of the model's workspace with assetBundle puts the model on that set, and is the only change that alters which metamodels the model declares. A base version on a set moves to another revision of it, later or earlier, the same way: only the pin changes, and the candidate is validated against that revision. A set the workspace has not published, or a base version on another set than the named one or a revision of it, returns invalid_change_set; a base version that is on the named set returns already_integrated; a candidate that does not declare what an adoption declares returns validation_failed with the reason; a submitter who does not write every graph returns forbidden_graph.",
         "requestBody": {
           "required": true,
           "content": {
@@ -903,7 +933,7 @@
         "operationId": "previewMerge",
         "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Create a review for merging two branch versions",
-        "description": "Resolve the common ancestor in the version graph and compare the pinned source with the expected target head using semantic merge rules. Both versions belong to the addressed model, and the source version must be reachable from the source branch. A branch bound to hosted source refresh can be a merge source. A semantic conflict creates a review in state conflicted. A stale target expectation returns head_changed. An already integrated source returns already_integrated without a new version. Source and target heads remain in place during review. The target decides the metamodel set: the candidate keeps the target's pin and is validated against it. A source from before the target adopted its set merges; a source on a set the target has not adopted returns merge_conflict, and the set is adopted on the target first.",
+        "description": "Resolve the common ancestor in the version graph and compare the pinned source with the expected target head using semantic merge rules. Both versions belong to the addressed model, and the source version must be reachable from the source branch. A branch bound to hosted source refresh can be a merge source. A semantic conflict creates a review in state conflicted. A stale target expectation returns head_changed. An already integrated source returns already_integrated without a new version. Source and target heads remain in place during review. The target decides the metamodel set: the candidate keeps the target's pin and is validated against it. A source from before the target adopted its set merges, and so does a source on an earlier revision of the target's set. A source on a set the target has not adopted returns merge_conflict, and the set is adopted on the target first; a source on a later revision returns merge_conflict, and the target moves to that revision first.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1314,7 +1344,8 @@
         "properties": {
           "id": {"$ref": "#/components/schemas/Sha256", "description": "The bundle identifier: the SHA-256 of the set's entries."},
           "sha256": {"$ref": "#/components/schemas/Sha256", "description": "The pin a model version carries for this bundle, as the model codec computes it from the stored index. It stays the same when the installation takes a kernel with other bundled assets."},
-          "namespace": {"type": "string", "format": "uri", "description": "The address every document of the set is under."},
+          "namespace": {"type": "string", "format": "uri", "description": "The address every document of the set is under. The revisions of a set share it."},
+          "revision": {"type": "integer", "minimum": 1, "description": "The number of this set among those published under its namespace, from 1, in the order they were published."},
           "documents": {
             "type": "array", "minItems": 1, "maxItems": 64,
             "description": "The entries of the bundle's index, ordered by IRI.",
@@ -1335,7 +1366,7 @@
           },
           "publishedAt": {"type": "string", "format": "date-time"}
         },
-        "required": ["id", "sha256", "namespace", "documents", "metamodels", "publishedAt"],
+        "required": ["id", "sha256", "namespace", "revision", "documents", "metamodels", "publishedAt"],
         "additionalProperties": false
       },
       "PublishedAssetBundleList": {
@@ -1636,7 +1667,7 @@
           },
           "assetBundle": {
             "type": "object",
-            "description": "Hosted session only. Names a metamodel set the model's workspace has published, by the identifier and the pin the workspace's list gives it: the change puts the model on that set. The candidate declares the metamodels the base version declares and every metamodel of the set, and no other, and it is validated against the set. The review records the set, and the version published from it pins the set, as every later version of the branch does. The base version is on the bundled assets: a model takes a set once. The submitter writes every graph of the model.",
+            "description": "Hosted session only. Names a metamodel set the model's workspace has published, by the identifier and the pin the workspace's list gives it: the change puts the model on that set. The candidate declares the metamodels the base version declares and every metamodel of the set, and no other, and it is validated against the set. The review records the set, and the version published from it pins the set, as the later versions of the branch do until one moves to another revision. The base version is on the bundled assets: a model takes a set once. A base version on a set names another revision of that set instead, later or earlier, published under the same address: the candidate declares what the base version declares, and the revision decides which terms of the set the model uses. The submitter writes every graph of the model.",
             "properties": {
               "id": {"$ref": "#/components/schemas/Sha256", "description": "The bundle identifier of the published set."},
               "sha256": {"$ref": "#/components/schemas/Sha256", "description": "The pin the platform recorded for the set."}
@@ -1827,7 +1858,7 @@
           },
           "resolution": {"$ref": "#/components/schemas/ResolutionPlan"},
           "resolvedFrom": {"$ref": "#/components/schemas/Id", "description": "Original immutable conflicted review."},
-          "assetBundle": {"$ref": "#/components/schemas/AssetBundle", "description": "The metamodel set this change puts the model on, for a change set that named one. The candidate was validated against it, and the version published from this review pins it. Publishing such a review requires write access to every graph."},
+          "assetBundle": {"$ref": "#/components/schemas/AssetBundle", "description": "The metamodel set, or the revision of it, this change puts the model on, for a change set that named one. The candidate was validated against it, and the version published from this review pins it. Publishing such a review requires write access to every graph."},
           "findings": {
             "type": "array",
             "items": {
