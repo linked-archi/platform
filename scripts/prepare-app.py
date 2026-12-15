@@ -11,17 +11,19 @@ import subprocess
 import sys
 import tempfile
 
+from meta_assets import missing_help, observation as meta_observation, semantic_assets
+
 PROJECT = Path(__file__).resolve().parents[1]
 WORKSPACE = PROJECT.parents[2]
 LOCK = PROJECT / "config/adapters.lock.json"
 ASSETS = (
     "core/core-onto.ttl",
     "core/core-shapes.ttl",
-    "core/LICENSE",
+    "core/LICENSE.md",
     "modelingLanguages/archimate/3.2/archimate3.2-onto.ttl",
     "modelingLanguages/archimate/3.2/archimate3.2-element-shapes.ttl",
     "modelingLanguages/archimate/3.2/archimate3.2-relationship-shapes.ttl",
-    "modelingLanguages/archimate/LICENSE",
+    "modelingLanguages/archimate/LICENSE.md",
     "modelingLanguages/bpmn/linkedarchi-bpmn-onto.ttl",
     "modelingLanguages/bpmn/linkedarchi-bpmn-infra-onto.ttl",
     "modelingLanguages/bpmn/linkedarchi-bpmndi-onto.ttl",
@@ -29,8 +31,11 @@ ASSETS = (
     "modelingLanguages/bpmn/linkedarchi-dc-onto.ttl",
     "modelingLanguages/bpmn/linkedarchi-bpmn-shacl.ttl",
     "modelingLanguages/bpmn/linkedarchi-bpmn-infra-shacl.ttl",
+    # The BPMN module's folder is modelingLanguages: its notice names its files from there.
+    "modelingLanguages/LICENSE.md",
     "modelingLanguages/uml/uml-onto.ttl",
     "modelingLanguages/uml/uml-shapes.ttl",
+    "modelingLanguages/uml/LICENSE.md",
 )
 
 
@@ -95,7 +100,7 @@ def refresh_semantic_assets(source, destination):
         if hashes != {name: sha256(source / name) for name in ASSETS}:
             raise OSError("Semantic source changed while staging; retry refresh.")
         manifest = {"schemaVersion": "linked-archi.semantic-bundle/v1", "bundleSha256": bundle_id,
-                    "files": hashes, "source": checkout_observation(source, ASSETS)}
+                    "files": hashes, "source": meta_observation(source, ASSETS)}
         (staging / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         # All selected asset paths are fixed ASCII paths, safe as Properties keys.
         (staging / "files.properties").write_text("".join(f"{name}={digest}\n" for name, digest in hashes.items()))
@@ -129,7 +134,7 @@ def main():
     args = parser.parse_args()
     converter = Path(os.environ.get("CONVERTER_JAR", str(WORKSPACE /
         "tools/converters/linked-archi-converters/converter-archimate/build/libs/archimate2linkedarchi.jar"))).resolve()
-    semantic = Path(os.environ.get("SEMANTIC_ASSETS", str(WORKSPACE / "linked-archi-meta"))).resolve()
+    semantic = semantic_assets()
     if args.semantic_only:
         refresh_semantic_assets(semantic, PROJECT / ".local/semantic-assets")
         return 0
@@ -144,8 +149,7 @@ def main():
         for path in missing:
             print(f"  {path}", file=sys.stderr)
         print("Build the sibling ArchiMate, BPMN and PlantUML converters with Java 25, or set "
-              "CONVERTER_JAR, BPMN_CONVERTER_JAR and PLANTUML_CONVERTER_JAR. "
-              "Set SEMANTIC_ASSETS for a different linked-archi-meta checkout.", file=sys.stderr)
+              "CONVERTER_JAR, BPMN_CONVERTER_JAR and PLANTUML_CONVERTER_JAR. " + missing_help(), file=sys.stderr)
         return 1
 
     observed = {
@@ -157,7 +161,7 @@ def main():
     if args.update_lock:
         observed["sourceObservations"] = {
             "converters": {name: checkout_observation(source.parent) for name, (source, _) in converters.items()},
-            "semanticAssets": checkout_observation(semantic, ASSETS),
+            "semanticAssets": meta_observation(semantic, ASSETS),
         }
         observed["buildProvenance"] = "Artifact hashes are authoritative. Checkout observations do not prove that a JAR was built from that revision."
         LOCK.write_text(json.dumps(observed, indent=2) + "\n")

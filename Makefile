@@ -200,6 +200,19 @@ lock-rule-qualification:
 record-rule-qualification: check-docker
 	python3 scripts/qualify-rules.py --write-summary
 
+# Meta for the scripts that read it: meta-index assembles the module checkouts beside it, every file at the path
+# the locks name (scripts/meta_assets.py). Run it again after a change to Meta.
+META_ROOT ?= $(abspath ../../../meta)
+META_VENV ?= .local/meta-venv
+$(META_VENV)/.ready: $(META_ROOT)/meta-index/requirements.txt
+	python3 -m venv $(META_VENV)
+	$(META_VENV)/bin/python -m pip install -r $(META_ROOT)/meta-index/requirements.txt
+	touch $@
+
+.PHONY: meta-assets
+meta-assets: $(META_VENV)/.ready
+	python3 scripts/meta_assets.py --meta-root "$(META_ROOT)" --python "$(META_VENV)/bin/python"
+
 # Content refresh: the running app captures the new bundle only for new imports.
 .PHONY: refresh-semantic-assets
 refresh-semantic-assets:

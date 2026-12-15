@@ -42,7 +42,7 @@ In Vue, open **Relationship graph** for a ready import. Search updates the graph
 
 Startup checks Docker with a 15-second timeout, packages locked converter binaries into the app image and refreshes semantic assets from the configured source into a read-only mounted bundle. Override the app port with `PLATFORM_PORT=18083 make up`. RDF4J's separate endpoint defaults to port 18080; `RDF4J_PORT=18081 make up` changes only that port. Its `/size` endpoint is a statement count, not the upload page. Both services bind to loopback; this prototype has no sign-in and is intended for trusted test models.
 
-Semantic assets are dynamic. After updating the local `linked-archi-meta` checkout, run `make refresh-semantic-assets`; use `SEMANTIC_ASSETS=/path/to/linked-archi-meta make refresh-semantic-assets` for another source. New imports use the refreshed ontologies/shapes without an app rebuild or restart, and retain their exact files and hashes. Existing imports keep their original validation evidence. Run `make up` once when upgrading to this implementation to install the mount and updated app. See [semantic refresh](docs/local-development.md#refresh-semantic-assets) for the scope and remaining connector work.
+Semantic assets are dynamic. Meta is written in its module repositories, checked out beside `meta-index` in the workspace's `meta/` folder; `make meta-assets` has `meta-index` assemble them into `.local/meta-assets`, every file at its published path. After a change to Meta, run `make meta-assets refresh-semantic-assets`; use `SEMANTIC_ASSETS=/path/to/tree make refresh-semantic-assets` for another directory with that layout. New imports use the refreshed ontologies/shapes without an app rebuild or restart, and retain their exact files and hashes. Existing imports keep their original validation evidence. Run `make up` once when upgrading to this implementation to install the mount and updated app. See [semantic refresh](docs/local-development.md#refresh-semantic-assets) for the scope and remaining connector work.
 
 Check the complete upload/conversion workflow in a separate disposable project:
 
@@ -132,7 +132,7 @@ Requires Java 25 and a freshly built ArchiMate converter JAR. From this project 
 JAVA_BIN=/path/to/java25/bin/java sh scripts/verify-converter.sh
 ```
 
-The script resolves the sibling repositories in this workspace. Override `CONVERTER_JAR` and `SEMANTIC_ASSETS` for another layout. It uses temporary files and cleans them up. The synthetic fixture contains four capabilities, a capability with two parents, a disconnected application component and one diagram. See [discovery evidence](docs/discovery.md) for verified results and remaining limits.
+The script resolves the sibling converter checkout in this workspace and reads Meta from `.local/meta-assets` (`make meta-assets`). Override `CONVERTER_JAR` and `SEMANTIC_ASSETS` for another layout. It uses temporary files and cleans them up. The synthetic fixture contains four capabilities, a capability with two parents, a disconnected application component and one diagram. See [discovery evidence](docs/discovery.md) for verified results and remaining limits.
 
 ## Decisions needed
 

@@ -59,21 +59,21 @@ RDF4J's default repository URL is `http://127.0.0.1:18080/rdf4j-server/repositor
 
 ## Refresh semantic assets
 
-After changing or updating the source checkout:
+After a change to Meta:
 
 ```sh
-make refresh-semantic-assets
-# Or select another source directory:
-SEMANTIC_ASSETS=/path/to/linked-archi-meta make refresh-semantic-assets
+make meta-assets refresh-semantic-assets
+# Or select another source directory with the same layout:
+SEMANTIC_ASSETS=/path/to/tree make refresh-semantic-assets
 ```
 
 `make up` and `make prepare-app` also refresh assets. On the first upgrade to this implementation, run `make up` to rebuild the app and install the bind mount. Subsequent semantic-only refreshes need no restart or converter rebuild. The standalone refresh command does not check converter binaries.
 
-The default source is the sibling `linked-archi-meta`. Refresh reads the current working-tree files, including local edits; it does not fetch/pull Git or change that repository. Only the runtime profiles' selected ontology, shape and license files are staged. Arbitrary new rules or files are not automatically executed. Configured Git/HTTPS acquisition and scheduled refresh are planned connector work.
+The default source is `.local/meta-assets`. `make meta-assets` has `meta-index` assemble the Meta module checkouts beside it in the workspace's `meta/` folder, each module under its folder of the published layout (`core/`, `modelingLanguages/archimate/`, and so on) with its licence notice, and records the revision each module was read at in `modules.json`. Assembly reads the modules' current working-tree files, including local edits; it does not fetch/pull Git or change those repositories. Only the runtime profiles' selected ontology, shape and licence files are staged, and the bundle's manifest names the revisions they came from. Arbitrary new rules or files are not automatically executed. Configured Git/HTTPS acquisition and scheduled refresh are planned connector work.
 
 ```mermaid
 flowchart LR
-    Source[Configured semantic checkout] --> Stage[Copy and verify selected assets]
+    Source[Assembled Meta tree] --> Stage[Copy and verify selected assets]
     Stage --> Bundle[Bundle identified by content hash]
     Bundle --> Current[Atomically switch current pointer]
     Current --> Capture[New import captures exact profile files]
@@ -213,4 +213,4 @@ Run the existing fixture proof separately to check conversion, offline SHACL val
 JAVA_BIN=/path/to/java25/bin/java sh scripts/verify-converter.sh
 ```
 
-This script also accepts `CONVERTER_JAR` and `SEMANTIC_ASSETS`; the latter defaults to the workspace's `linked-archi-meta` directory. It cleans its temporary output. Its passing result does not establish NativeStore durability or HTTP interoperability.
+This script also accepts `CONVERTER_JAR` and `SEMANTIC_ASSETS`; the latter defaults to `.local/meta-assets`, which `make meta-assets` assembles. It cleans its temporary output. Its passing result does not establish NativeStore durability or HTTP interoperability.

@@ -5,7 +5,7 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 project_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 workspace_dir=$(CDPATH= cd -- "$script_dir/../../../.." && pwd)
 converter_jar=${CONVERTER_JAR:-"$workspace_dir/tools/converters/linked-archi-converters/converter-archimate/build/libs/archimate2linkedarchi.jar"}
-semantic_assets=${SEMANTIC_ASSETS:-"$workspace_dir/linked-archi-meta"}
+semantic_assets=${SEMANTIC_ASSETS:-"$project_dir/.local/meta-assets"}
 java_bin=${JAVA_BIN:-java}
 output_dir=$(mktemp -d "${TMPDIR:-/tmp}/linked-archi-proof.XXXXXX")
 

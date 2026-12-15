@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
+from meta_assets import missing_help, observation as meta_observation, semantic_assets
+
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / 'qualification/rules'
 LOCK = ROOT / 'config/rule-qualification.lock.json'
@@ -40,7 +42,10 @@ def main():
     parser.add_argument('--update-lock', action='store_true')
     parser.add_argument('--write-summary', action='store_true')
     args = parser.parse_args()
-    assets = Path(os.environ.get('SEMANTIC_ASSETS', ROOT.parents[2] / 'linked-archi-meta')).resolve()
+    assets = semantic_assets()
+    missing = [name for name in FILES if not (assets / name).is_file()]
+    if missing:
+        raise ValueError(f'Missing rule assets in {assets}: ' + ', '.join(missing) + '. ' + missing_help())
     hashes = {name: sha(assets / name) for name in FILES}
     runtime = dict(line.split('=', 1) for line in (ROOT / 'config/runtime.env').read_text().splitlines()
                    if line and not line.startswith('#'))
@@ -53,12 +58,10 @@ def main():
         raise ValueError('The qualification module must pin its RDF4J version')
     assert '@sha256:' in image, 'A digest-pinned JDK image is required'
     if args.update_lock:
-        revision = subprocess.run(['git', '-C', str(assets), 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
-        modified = subprocess.run(['git', '-C', str(assets), 'status', '--porcelain', '--', *FILES], capture_output=True, text=True, check=True).stdout
         LOCK.write_text(json.dumps({'schemaVersion': 'linked-archi.rule-qualification-lock/v1', 'rdf4jVersion': rdf4j,
             'buildJdkImage': image, 'buildFiles': build_hashes, 'semanticAssets': hashes,
-            'sourceObservation': {'revision': revision, 'selectedPathsModified': bool(modified)}}, indent=2) + '\n')
-        print('Recorded selected rule/shape asset hashes; no sibling files changed.')
+            'sourceObservation': meta_observation(assets, FILES)}, indent=2) + '\n')
+        print('Recorded selected rule/shape asset hashes; no Meta files changed.')
         return
     lock = json.loads(LOCK.read_text())
     if lock['semanticAssets'] != hashes or lock.get('buildJdkImage') != image or lock.get('buildFiles') != build_hashes or lock['rdf4jVersion'] != rdf4j:

@@ -18,9 +18,14 @@ object RuleSupport {
      * The built-ins RDF4J 6.1's algebra keeps as a [FunctionCall], all deterministic. The derivation rules name a
      * derivation `{ns}relationship/{digest}`, the first 20 hex characters of a SHA-256 (Linked.Archi DD-41), and
      * build its key with CONCAT, so they call `SHA256` and `SUBSTR` (`fn:substring`); `SHA1` is the earlier rules'.
+     * The ArchiMate 4.0 element shapes take the two bounds of a multiplicity apart with `STRBEFORE` and `STRAFTER`
+     * (`fn:substring-before`, `fn:substring-after`) and compare them with `xsd:integer`, SPARQL 1.1's cast: all
+     * three are SPARQL's own, not extensions.
      */
     private val ALLOWED_FUNCTIONS = setOf("SHA1", "SHA256",
-        "http://www.w3.org/2005/xpath-functions#concat", "http://www.w3.org/2005/xpath-functions#substring")
+        "http://www.w3.org/2005/xpath-functions#concat", "http://www.w3.org/2005/xpath-functions#substring",
+        "http://www.w3.org/2005/xpath-functions#substring-before", "http://www.w3.org/2005/xpath-functions#substring-after",
+        "http://www.w3.org/2001/XMLSchema#integer")
     class CapabilityError(@JvmField val code: String) : IllegalArgumentException(code)
     @JvmStatic fun require(value: Boolean, code: String) { if (!value) throw CapabilityError(code) }
     @JvmStatic fun one(model: Model, subject: Resource, predicate: IRI): Value {

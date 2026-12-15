@@ -14,23 +14,28 @@
     "qualification/rules/build.gradle.kts": "1ccfcc745dcc7a84a4e58148abd311a6354557fd659c423b31c182bc83098d78"
   },
   "semanticAssets": {
-    "core/core-onto.ttl": "37d3627e9adb041d73ba2d8954e84f3ed8c51ce969c3dcf4ebd4723520a106bb",
-    "modelingLanguages/archimate/3.2/archimate3.2-onto.ttl": "80d1e38e012b05a463bf362c762df32f5ff22974eb527fb339efda3eb8b60b25",
-    "modelingLanguages/archimate/3.2/archimate3.2-derivation-rules.ttl": "43a590d7e3d4511fd2da761026f3f70fb454124ba7b31e4fed1ea2b9de9f1149",
-    "modelingLanguages/archimate/3.2/archimate3.2-element-shapes.ttl": "c4f55d4a4706a661f88da908802a60526bced399034e4dca20cc13bed681a7ff",
-    "modelingLanguages/archimate/3.2/archimate3.2-relationship-shapes.ttl": "bf649e7adf8f6584e8663de9aea01fba2e73c3ed0299eccae9cbda8dd8c5d081",
-    "modelingLanguages/archimate/3.2/archimate3.2-relationship-tables.ttl": "4f64e0191c66739afd3af19ee27dc99a038138270f88a22cda4faa49e1e5e05d",
-    "modelingLanguages/archimate/4.0/archimate4-onto.ttl": "d9882726f1fb7bced69a9fe51f1b354902e47062ccf1bdcddd63d39b809c7d3e",
-    "modelingLanguages/archimate/4.0/archimate4-derivation-rules.ttl": "b44de30e67102b64293d00c79bb74bce2caab3da45435e054726bbfe76c4d259",
-    "modelingLanguages/archimate/4.0/archimate4-element-shapes.ttl": "f2a55cf24504fb71600f4dd19880d66f4674fd055f694e020ea308b77c1b3896",
-    "modelingLanguages/archimate/4.0/archimate4-relationship-shapes.ttl": "c1714633031831114f7027b15aa7d80f1ee5850ce9607066ea9cfc8af875a6d0",
-    "modelingLanguages/archimate/4.0/archimate4-relationship-tables.ttl": "882133f3c967d08c6b28cee28a95fe2c5d870471dfa2e37f1f59da158676b0f6",
-    "frameworks/TIME/time-onto.ttl": "14642ab9cdb19b3585d2979e32c38ba7e5368b2044f8a3462c6c17079b6d7c13",
-    "frameworks/TIME/time-shapes.ttl": "1c3742d9fe6f5aec6b79338bf0ac5d30825fa1efd3e83a2953bdc47b4d4e49d9",
-    "frameworks/TIME/time-derivation.ttl": "ba6872c5b3e1ff8d02342a7ee735a091fe42912e477ed85bd56b9ee7a8fdece9"
+    "core/core-onto.ttl": "b99dd7b40092b8bf34c4b941b3a92ab5d58e1af21903b6e5935473645d841d3a",
+    "modelingLanguages/archimate/3.2/archimate3.2-onto.ttl": "13d8657ce92310e306ceb6af2f4afd8433aa59b972e5a6a13328b88b02d0f2bf",
+    "modelingLanguages/archimate/3.2/archimate3.2-derivation-rules.ttl": "ce4bb146290fd87da73b205cc152a18b9ed72d5542f6c627e0a616955d1f81d5",
+    "modelingLanguages/archimate/3.2/archimate3.2-element-shapes.ttl": "4e22231a3ed11abec37e728ef37a57d69230759825f5926b21c541758389c044",
+    "modelingLanguages/archimate/3.2/archimate3.2-relationship-shapes.ttl": "2eac788ea3c33be05d60c0cdadf5fa16d3fb94ba154d52caccc41a5e6711c25c",
+    "modelingLanguages/archimate/3.2/archimate3.2-relationship-tables.ttl": "e79484c0966caf9a72e96a03915dc256afb391ac62f8f7e32667705a32bec29e",
+    "modelingLanguages/archimate/4.0/archimate4-onto.ttl": "43b91f9a87f2914e9b9e29d7d9173e3fd0aa2bdbc50e47a9df85daad871478e3",
+    "modelingLanguages/archimate/4.0/archimate4-derivation-rules.ttl": "1fd6138515b9124aead2160d4437d09942071614070d7dfe2b0b4812fd828754",
+    "modelingLanguages/archimate/4.0/archimate4-element-shapes.ttl": "89cb70fbd997219058c09e6b70ca51248602ec3bf388a9f961eb26e1a2d2a2e4",
+    "modelingLanguages/archimate/4.0/archimate4-relationship-shapes.ttl": "1efc09059c68072d2b9f9180c06c7756ac0c373a2ed1662197f92c09b5d9e7e5",
+    "modelingLanguages/archimate/4.0/archimate4-relationship-tables.ttl": "a52d7e892e132b0b3e3851281eb8757fe43148547e1891cac20ce34022102bc9",
+    "frameworks/TIME/time-onto.ttl": "cfa31882f6a2b9f55af2131ccf7039c527a4f0bd753a0826b034eda50a2cebab",
+    "frameworks/TIME/time-shapes.ttl": "78bca7ec1a43a0e1e9071d09fa0805db0466a769c89caf2a0380bdac2f11534a",
+    "frameworks/TIME/time-derivation.ttl": "f2270e0f6a9e65b5c83224891ffda25fcc7d8c41ced4c5656844c98718925a5f"
   },
   "sourceObservation": {
-    "revision": "0836518171f8d85312a5d8ad0c27015f2650c5fd",
+    "revision": "7a230d0d836a0baafc86e855cb75a19bb025aefe",
+    "modules": {
+      "meta-archimate": "6d8f03cc19aab966655d18bccab45736ddbcdc73",
+      "meta-core": "20448767a20db2a1560ab5ccdf6206f62223cf3e",
+      "meta-frameworks": "8ff95c9279b6a053b2ba0c2d779c5d54c90be6b6"
+    },
     "selectedPathsModified": false
   }
 }
