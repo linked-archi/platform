@@ -969,8 +969,8 @@ bundle's index and documents from the version's `asset-bundle` routes with the s
 the pin and opens the model only when it is the version's. An administrator publishes an
 organisation's generated set under **Administration → Metamodel sets**
 ([the requests](#publish-a-metamodel-set-for-a-workspace)), and
-[puts a model on a published set](#put-a-model-on-a-published-set) from the same section. The authoring
-screens are tracked under F05.
+[puts a model on a published set](#put-a-model-on-a-published-set) from the same section. Editing an
+extension there in the Metamodel Studio's own page is planned ([PD-21](decisions.md#pd-21)).
 
 To qualify the same bytes intended for deployment, pass the archive and its pin directly. The
 Workspace checkout supplies the browser test dependencies and the installed kernel assets.

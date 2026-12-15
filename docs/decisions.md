@@ -28,11 +28,12 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-13](#pd-13) | The EA workspace is a separate, embeddable app | Accepted, 2026-11-20 | — |
 | [PD-14](#pd-14) | The kernel is its own repository; la-gram migrates to it | Accepted, 2026-11-20 | — |
 | [PD-15](#pd-15) | Shared view renderers are published from this repository | Accepted, 2026-12-15 | — |
-| [PD-16](#pd-16) | One metamodel authoring engine, from the Metamodel Studio | Accepted, 2026-11-24 | — |
+| [PD-16](#pd-16) | One metamodel authoring engine, from the Metamodel Studio | Accepted, 2026-11-24; W08's screens on the engine superseded by PD-21 | — |
 | [PD-17](#pd-17) | Any Linked.Archi metamodel, ArchiMate 4.0 the bundled default; fixed screens; two-tool gates | Accepted, 2026-11-24; reworded the same day | E1/A, E2/B |
 | [PD-18](#pd-18) | Preserve model provenance separately from platform audit | Accepted, 2026-12-15 | — |
 | [PD-19](#pd-19) | la-gram's preview and editing packages are released with la-gram, under its version | Accepted, 2026-12-05 | — |
 | [PD-20](#pd-20) | Independent model branches and reviewed graph-aware merges | Accepted, 2026-12-15 | — |
+| [PD-21](#pd-21) | Administration edits extensions in the Metamodel Studio's own page | Accepted, 2026-12-15 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -439,7 +440,8 @@ workspace installs the ones it uses from npm by exact version. `view-adapters` s
 ## PD-16 One metamodel authoring engine, from the Metamodel Studio {#pd-16}
 
 **Status:** Accepted, 2026-11-24. Proposed 2026-11-22. With [PD-17](#pd-17), it is how an organisation tailors the
-metamodel both tools use.
+metamodel both tools use. W08 building screens of its own on the engine is superseded by [PD-21](#pd-21),
+2026-12-15: Administration frames the studio's own page. The rest of this decision stands.
 
 **Context.** Metamodels are read by one implementation, the kernel ([PD-14](#pd-14)). Two would write them:
 
@@ -675,3 +677,65 @@ stores built and qualified; Flexo and other backend candidates can be evaluated 
 - **Evidence**, on Git and RDF4J: `make qualify-editing-backends`, `make qualify-hosted-git` and
   `make qualify-hosted-two-tool`, and `make qualify-forge-two-tool` against private repositories on GitLab.com
   on 2026-12-10.
+
+## PD-21 Administration edits extensions in the Metamodel Studio's own page {#pd-21}
+
+**Status:** Accepted, 2026-12-15. It supersedes [PD-16](#pd-16)'s "W08 builds its screens on the engine". One
+engine, the kernel as its contract, a platform that stores rather than generates, and extensions only in
+Administration stand.
+
+**Context.** PD-16 made the Metamodel Studio's engine the one authoring engine, and had the workspace's
+Administration (its Req 14, ticket W08) build screens of its own on it. Since then:
+
+- **Administration → Metamodel sets** publishes the Turtle documents of a set an authoring tool generated, and
+  documents for an address that holds a set become its
+  [next revision](hosted-foundation.md#publish-a-revision-of-a-set). The platform reads them through the kernel and
+  checks the revision rules before it stores anything. The editor is what is missing: the author generates the
+  documents in the studio, downloads them and chooses them here.
+- The studio's pages cover a whole set: types and relationships, notation, taxonomy, viewpoints, forms, checks and
+  previews. Screens of the workspace's own would build all of it a second time, and two editors would drift, as
+  [PD-05](#pd-05) and PD-16 found for model rules and generators.
+- The workspace already frames la-gram's own page to edit diagrams, served from the
+  [Workspace build](hosted-foundation.md#serve-a-pinned-workspace-build) on the platform's origin and connected by
+  a message channel.
+
+**Decision.**
+
+- **The studio's page, framed.** **Administration → Metamodel sets** offers to start a new extension and, beside a
+  set's latest revision, to edit its next one. Either opens the Metamodel Studio's own page in a frame, on the
+  workspace's origin, connected by one message port, as la-gram's editing session is. Administration edits
+  extensions only, as PD-16 has it; a whole language is made in the studio on its own.
+- **The workspace gives documents; the studio gives back Turtle.** The workspace gives the studio the address of
+  its sets, the documents of the metamodel the extension extends and, for a revision, the latest revision's
+  documents. In this mode the studio keeps nothing in the browser and loads nothing over the network. What it
+  gives back takes the section's existing steps unchanged: the documents as the kernel reads them, their
+  addresses, the revision rules, then publication. Choosing files stays, for sets made elsewhere.
+- **A revision is edited only when nothing would be lost.** The studio opens a revision only when importing it and
+  generating it again states exactly what the stored documents do. Its import drops what its project cannot
+  hold, and the revision rules protect terms, not every statement, so they would not catch the loss.
+- **One package, pinned.** The workspace takes the page and its message contract from the npm package
+  `@linked.archi/metamodel-studio`, by exact version, which is released on npm by hand after the studio's own
+  release.
+
+**Consequences.**
+
+- W08 frames the studio instead of building screens on the engine. F05 stays as PD-16 left it: the platform
+  stores, versions and serves sets, and checks each with its own kernel when it is published. The studio's page
+  does not load the kernel.
+- The studio has a host mode, its requirement SReq 14 and decision SD-23, with the contract in the package's
+  `host.d.ts`. The studio says what the platform would refuse while the author edits; the platform still checks
+  the documents when it takes them.
+- The workspace adds the two actions, the frame and their texts. The platform serves the studio's page from the
+  Workspace build with a content security policy of its own, as it serves la-gram's, checks that the build
+  includes it, and qualifies a revision made in the studio and published.
+- The studio's page is in English and looks like the studio, not the workspace. The form controls of the studio's
+  A4, and the workspace's tag groups and subscription roles (its Req 14.3), are not in it yet.
+- [npm releases](npm-releases.md) adds `@linked.archi/metamodel-studio` after the engine with its first release.
+  The engine package, `@linked.archi/metamodel-engine`, stays for what runs without a page.
+
+**Alternatives.**
+
+- *Screens of the workspace's own on the engine, as PD-16 had it*: a second editor for every page the studio has,
+  kept in step by hand.
+- *A link out to the studio, with a download and an upload between*: nothing to build, but the author carries
+  files between two tools, and a revision that the studio's import cut short would be published with no one told.
