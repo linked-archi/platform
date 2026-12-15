@@ -89,4 +89,4 @@ Every row needs a conforming fixture, a malformed fixture, known identifiers/cou
 | New platform implementation | Tenants/workspaces/roles; connector management; durable jobs; dataset/publication registry; versioned editable catalogs; execution orchestration; platform MCP integration; operational UI/API; complete deployment/recovery |
 | Phase two integration | Semantic model editing, review/merge, modeller saves, conflict handling, collaboration and write-capable agent workflows |
 
-The complete V1 is not ready. The [implementation plan](plan.md) turns these gaps into ordered work with exit criteria.
+The complete V1 is not ready.

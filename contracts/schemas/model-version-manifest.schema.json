@@ -22,6 +22,10 @@
       "required": ["id", "sha256"],
       "additionalProperties": false
     },
+    "bundledAssetsSha256": {
+      "$ref": "#/$defs/digest",
+      "description": "For a version on a metamodel bundle of its own: the digest of the bundled assets of the kernel that validated it. A version on la-gram-bundled names that digest in assetBundle."
+    },
     "graphs": {
       "type": "array",
       "items": {"$ref": "#/$defs/graph"},

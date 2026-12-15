@@ -128,12 +128,16 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
             if (direct && body.text("mode") != "direct") invalid()
             val publication = editor.publish(reviewId, body.text("expectedHeadVersion"), body.digest("candidateSha256"),
                 mutation.operation, direct)
-            MutationResponse(publication.manifest, publication.branchId, repeated = !publication.created, adopted = publication.adopted)
+            MutationResponse(publication.manifest, publication.branchId, repeated = !publication.created,
+                assets = publication.assetDetails)
         }
 
-    /** [adopted] is the metamodel set a publication put the model on, for its audit entry. */
+    /**
+     * [assets] is what the audit entry of a publication says of the assets its version pins: the metamodel set it
+     * put the model on, and the bundled set where it is another one than that of the version before.
+     */
     private data class MutationResponse(val body: Map<String, Any>, val publishedBranch: String? = null, val repeated: Boolean = false,
-                                        val adopted: String? = null)
+                                        val assets: Map<String, String> = emptyMap())
 
     /** What a mutation is given beside its request: its audit operation and the workspace its model is bound to. */
     private class Mutation(val operation: UUID, val workspaceId: String)
@@ -197,9 +201,10 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
         }
         val resource = when (action) {
             ModelWriteAction.CREATE_BRANCH -> ModelWriteTarget(branchId = result["id"] as String, versionId = result["headVersion"] as String)
-            // The publication of an adoption names the set the version now pins.
+            // The publication of an adoption names the set the version now pins, and one made on a newer bundled
+            // set than the version before names both.
             ModelWriteAction.PUBLISH -> target.copy(branchId = response.publishedBranch, versionId = result["id"] as String,
-                details = target.details + response.adopted?.let { mapOf("assetBundle" to it) }.orEmpty())
+                details = target.details + response.assets)
             ModelWriteAction.DELIVER_GIT -> target.copy(versionId = result["versionId"] as String)
             else -> target.copy(branchId = result["branchId"] as String, reviewId = result["id"] as String,
                 versionId = result["targetVersion"] as String)

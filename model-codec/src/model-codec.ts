@@ -19,7 +19,7 @@ import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
 import { ValidationEngine } from '@linked.archi/kernel/rdf-engine/validation-engine.js';
 import { MAX_MERGE_CHOICE_GROUPS, mergeModel, type MergeChoice } from './merge.js';
 import {
-  BUNDLE_ID, DEFAULT_BUNDLE, InputError, SHA256, decodeUtf8, isRecord, openAssetBundle, requireInput,
+  BUNDLE_ID, DEFAULT_BUNDLE, InputError, SHA256, bundledSets, decodeUtf8, isRecord, openAssetBundle, requireInput,
   type SealedDocuments,
 } from './assets.js';
 
@@ -54,6 +54,11 @@ interface Inspection {
   bundleDirectory: string;
 }
 
+/** Which bundled set this installation has, and which earlier ones it reads a version of. */
+interface Description {
+  describe: true;
+}
+
 function readInputFile(path: string, limit: number, description: string): string {
   let bytes: Buffer;
   try {
@@ -68,7 +73,7 @@ function readInputFile(path: string, limit: number, description: string): string
   return decodeUtf8(bytes, description);
 }
 
-function readRequest(path: string): Request | Inspection {
+function readRequest(path: string): Request | Inspection | Description {
   let value: unknown;
   try {
     value = JSON.parse(readInputFile(path, 64 * 1024, 'The codec request'));
@@ -77,6 +82,10 @@ function readRequest(path: string): Request | Inspection {
     throw new InputError('The codec request is not valid JSON.');
   }
   requireInput(isRecord(value), 'The codec request must be a JSON object.');
+  if (value.describe !== undefined) {
+    requireInput(value.describe === true && Object.keys(value).length === 1, 'A description takes no other member.');
+    return { describe: true };
+  }
   if (value.inspect !== undefined) {
     const { inspect, bundleId: id, bundleDirectory: directory, ...other } = value;
     requireInput(inspect === true && typeof id === 'string' && BUNDLE_ID.test(id) && id !== DEFAULT_BUNDLE &&
@@ -300,7 +309,7 @@ function loadCore(core: Partial<Record<string, string[]>>): void {
  * and every document of the set is one of those a manifest names. Answers the pin a version would carry.
  */
 async function inspect(request: Inspection) {
-  const { source, pin, documents } = openAssetBundle(request.bundleId, request.bundleDirectory);
+  const { source, pin, bundled, documents } = openAssetBundle(request.bundleId, request.bundleDirectory);
   requireInput(documents, 'An inspection requires a sealed metamodel bundle.');
   const manifests = describedMetamodels(documents);
 
@@ -323,7 +332,7 @@ async function inspect(request: Inspection) {
     }
     const unnamed = [...documents].find(([key]) => !named.has(key));
     requireInput(!unnamed, `No metamodel of the set names the document ${unnamed?.[1].location}.`);
-    return { assetBundle: pin, metamodels };
+    return { assetBundle: pin, bundledAssetsSha256: bundled, metamodels };
   } finally {
     rdfStore.dispose();
   }
@@ -333,7 +342,7 @@ async function convert(request: Request) {
   const text = readInputFile(request.input, MAX_RDF_BYTES, 'The model');
   const input = parse(text, request.inputFormat);
   const modelIri = identify(input);
-  const { source, pin, documents } = openAssetBundle(request.bundleId, request.bundleDirectory, request.expectedBundleSha256);
+  const { source, pin, bundled, documents } = openAssetBundle(request.bundleId, request.bundleDirectory, request.expectedBundleSha256);
   const rdfStore = await OxigraphRdfStore.create();
   try {
     const store = new ObservableRdfStore(rdfStore);
@@ -405,7 +414,8 @@ async function convert(request: Request) {
       const shapes = [...shapeGraphs].flatMap(graph => store.getQuads(null, null, null, nn(graph)));
       const merged = mergeModel(base, input, source, store, shapes, request.merge.choices);
       if (merged.conflicts.length) {
-        return { modelIri, assetBundle: pin, graphs, conflicts: merged.conflicts, resolutionGroups: merged.resolutionGroups };
+        return { modelIri, assetBundle: pin, bundledAssetsSha256: bundled, graphs, conflicts: merged.conflicts,
+          resolutionGroups: merged.resolutionGroups };
       }
       const mergedTriples = parse(merged.text, 'ntriples');
       requireInput(identify(mergedTriples) === modelIri &&
@@ -422,7 +432,7 @@ async function convert(request: Request) {
     if (request.outputFormat === 'turtle') sameQuads(normalized, parse(output, 'turtle'), false, 'Turtle serialization would change RDF terms.');
     requireInput(Buffer.byteLength(output, 'utf8') <= MAX_RDF_BYTES, 'The canonical RDF exceeds the size limit.');
     writeFileSync(request.output, output, { encoding: 'utf8', flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW });
-    return { modelIri, assetBundle: pin, graphs, ...(validation && { validation }) };
+    return { modelIri, assetBundle: pin, bundledAssetsSha256: bundled, graphs, ...(validation && { validation }) };
   } finally {
     rdfStore.dispose();
   }
@@ -431,7 +441,8 @@ async function convert(request: Request) {
 async function main() {
   requireInput(process.argv.length === 3, 'Pass the path to one codec request JSON file.');
   const request = readRequest(process.argv[2]!);
-  const result = 'inspect' in request ? await inspect(request) : await convert(request);
+  const result = 'describe' in request ? bundledSets()
+    : 'inspect' in request ? await inspect(request) : await convert(request);
   process.stdout.write(JSON.stringify(result) + '\n');
 }
 

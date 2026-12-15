@@ -8,8 +8,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable
 import org.junit.jupiter.api.io.TempDir
 
+// Starts the git program, which the pinned build image does not have: make verify-api-contracts sets the variable.
+@DisabledIfEnvironmentVariable(named = "LINKED_ARCHI_TEST_WITHOUT_GIT", matches = "1")
 class GitOutboxTest {
     @TempDir
     lateinit var root: Path

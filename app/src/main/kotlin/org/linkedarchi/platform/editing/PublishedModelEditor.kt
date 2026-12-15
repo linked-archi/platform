@@ -2,9 +2,23 @@ package org.linkedarchi.platform.editing
 
 import java.util.UUID
 
-/** [adopted] is the identifier of the metamodel set the published change put the model on, when it adopted one. */
+/**
+ * [adopted] is the identifier of the metamodel set the published change put the model on, when it adopted one.
+ * [bundledAssets] is the bundled set the version records, by its SHA-256, when the change adopted a set or the
+ * bundled set is another one than that of the version it follows; [previousBundledAssets] is then that earlier one.
+ */
 data class PublishedModelPublication(val manifest: Map<String, Any>, val branchId: String, val created: Boolean,
-                                     val adopted: String? = null)
+                                     val adopted: String? = null, val bundledAssets: String? = null,
+                                     val previousBundledAssets: String? = null) {
+    /** What the audit record of the publication says of the assets the version pins. */
+    val assetDetails: Map<String, String> get() = publicationAssetDetails(adopted, bundledAssets, previousBundledAssets)
+}
+
+internal fun publicationAssetDetails(adopted: String?, bundled: String?, previous: String?): Map<String, String> = buildMap {
+    adopted?.let { put("assetBundle", it) }
+    bundled?.let { put("bundledAssetsSha256", it) }
+    previous?.let { put("previousBundledAssetsSha256", it) }
+}
 
 /** A metamodel set a change set adopts, by the identifier and the pin its publication answered. */
 data class AdoptedAssetBundle(val id: String, val sha256: String)

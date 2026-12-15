@@ -12,18 +12,33 @@ import java.nio.file.Path
 import org.linkedarchi.platform.Json
 import org.linkedarchi.platform.RdfStore
 
+/**
+ * What a codec run answered. The asset pin of [definition] is the one the run was made with, and [bundledAssets]
+ * the bundled set of the installed kernel: for a run on the bundled assets the same digest.
+ */
 internal data class CanonicalModel(
     val definition: ModelDefinition, val rdf: String, val validation: Validation? = null,
     val conflicts: List<Map<String, String>> = emptyList(),
     val resolutionGroups: List<MergeResolutionGroup> = emptyList(),
+    val bundledAssets: String? = null,
 )
 internal data class MergeInputs(val base: String, val source: String, val choices: Map<String, String>? = null)
 
 /** A metamodel the kernel loaded from a sealed set: its IRI, and the name and language version its manifest gives. */
 data class InspectedMetamodel(val iri: String, val name: String, val version: String)
 
-/** A sealed set the codec loaded through the kernel: the pin a model version would carry, and what the set describes. */
-data class InspectedAssetBundle(val id: String, val sha256: String, val metamodels: List<InspectedMetamodel>)
+/**
+ * A sealed set the codec loaded through the kernel: the pin a model version would carry, what the set describes,
+ * and the bundled set of the installed kernel it was loaded beside.
+ */
+data class InspectedAssetBundle(val id: String, val sha256: String, val metamodels: List<InspectedMetamodel>,
+                                val bundledAssets: String)
+
+/**
+ * The bundled set of the installed kernel by its SHA-256, and the bundled sets of earlier kernel releases. A
+ * version pinned to an earlier one is read with the installed set.
+ */
+data class BundledAssetSets(val installed: String, val earlier: List<String>)
 
 /**
  * Invokes a locally installed, version-pinned kernel codec with operator-managed assets. [prepare] is called
@@ -33,6 +48,24 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
     private val entry = entry.toRealPath().also { require(Files.isRegularFile(it)) { "Invalid model codec entry point." } }
     private val bundleDirectory = bundleDirectory?.toRealPath()?.also {
         require(Files.isDirectory(it)) { "Invalid model codec bundle directory." }
+    }
+
+    /** Which bundled set this installation reads models with, and which earlier pins it reads as that set. */
+    fun describe(): BundledAssetSets = scratch { work ->
+        val requestFile = work.resolve("request.json")
+        Files.writeString(requestFile, Json.encode(mapOf("describe" to true)))
+        val result = tool(work, listOf("node", entry.toString(), requestFile.fileName.toString()),
+            maxBytes = 64 * 1024, inheritEnvironment = false)
+        if (result.code != 0) throw IOException("The model codec exited ${result.code}.")
+        try {
+            val response = EditingRecords.parse(decodeUtf8(result.bytes))
+            val earlier = EditingRecords.strings(response.path("earlierBundledAssetsSha256"))
+            BundledAssetSets(response.text("bundledAssetsSha256"), earlier).also {
+                require((earlier + it.installed).all(sha256Pattern::matches) && it.installed !in earlier)
+            }
+        } catch (failure: Exception) {
+            throw IOException("The model codec returned an invalid description.", failure)
+        }
     }
 
     /**
@@ -56,14 +89,20 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
                 val bundle = EditingRecords.asset(response.path("assetBundle"))
                 val metamodels = response.path("metamodels").also { require(it.isArray && !it.isEmpty) }
                     .values().map { InspectedMetamodel(it.text("iri"), it.text("name"), it.text("version")) }
-                require(bundle.id == bundleId && metamodels.all { absolute(it.iri) })
-                InspectedAssetBundle(bundle.id, bundle.sha256, metamodels)
+                val bundled = response.text("bundledAssetsSha256")
+                require(bundle.id == bundleId && metamodels.all { absolute(it.iri) } && sha256Pattern.matches(bundled))
+                InspectedAssetBundle(bundle.id, bundle.sha256, metamodels, bundled)
             } catch (failure: IllegalArgumentException) {
                 throw IOException("The model codec returned an invalid inspection.", failure)
             }
         }
     }
 
+    /**
+     * [expectedBundleSha256] is the pin a stored version names. For the bundled assets the codec also reads a
+     * version pinned to an earlier bundled set, with the installed one: the answer then carries the installed
+     * pin, which is the one a version made from this run records.
+     */
     internal fun convert(input: String, inputFormat: String, outputFormat: String, bundleId: String,
                          expectedBundleSha256: String?, validate: Boolean,
                          reportValidation: Boolean = false, baseline: String? = null,
@@ -112,7 +151,11 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
             if (result.code == 2) throw EditingFailure(422, "invalid_rdf", response.text("error"))
 
             val bundle = EditingRecords.asset(response.path("assetBundle"))
-            if (bundle.id != bundleId || (expectedBundleSha256 != null && bundle.sha256 != expectedBundleSha256))
+            val bundled = response.optionalText("bundledAssetsSha256")
+            // A set of its own is read under the pin asked for and no other. The bundled set is the installed one.
+            if (bundle.id != bundleId || bundled == null || !sha256Pattern.matches(bundled) ||
+                (if (bundleId == DEFAULT_BUNDLE) bundle.sha256 != bundled
+                 else expectedBundleSha256 != null && bundle.sha256 != expectedBundleSha256))
                 throw IOException("The model codec returned a different asset bundle pin.")
             val modelIri = response.text("modelIri")
             val graphs = EditingRecords.stringMap(response.path("graphs"))
@@ -132,7 +175,7 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
                 val indexes = groups.flatMap { it.conflictIndexes }
                 if (groups.isNotEmpty() && (indexes.sorted() != details.indices.toList() || groups.map { it.id }.toSet().size != groups.size))
                     throw IOException("The model codec returned an incomplete resolution plan.")
-                return@scratch CanonicalModel(definition, "", conflicts = details, resolutionGroups = groups)
+                return@scratch CanonicalModel(definition, "", conflicts = details, resolutionGroups = groups, bundledAssets = bundled)
             }
             val output = readUtf8File(outputFile, RdfStore.MAX_RDF_BYTES.toInt())
             val validation = if (reportValidation) {
@@ -141,9 +184,9 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
                 val findings = report.path("findings")
                 if (!blocked.isBoolean || !findings.isArray || findings.size() > 41)
                     throw IOException("The model codec returned an invalid validation report.")
-                Validation(blocked.asBoolean(), findings.values().map(EditingRecords::stringMap), output)
+                Validation(blocked.asBoolean(), findings.values().map(EditingRecords::stringMap), output, bundled)
             } else null
-            CanonicalModel(definition, output, validation)
+            CanonicalModel(definition, output, validation, bundledAssets = bundled)
         }
     }
 

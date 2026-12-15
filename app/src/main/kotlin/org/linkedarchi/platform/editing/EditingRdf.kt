@@ -23,7 +23,9 @@ import org.linkedarchi.platform.RdfStore
 
 internal data class MergeResult(val trig: String?, val conflicts: List<Map<String, String>> = emptyList(),
                                 val resolutionGroups: List<MergeResolutionGroup> = emptyList())
-internal data class Validation(val blocked: Boolean, val findings: List<Map<String, String>>, val canonical: String? = null)
+/** [bundledAssets] is the bundled set of the installed kernel the validation ran with, where the codec ran it. */
+internal data class Validation(val blocked: Boolean, val findings: List<Map<String, String>>, val canonical: String? = null,
+                               val bundledAssets: String? = null)
 
 internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = null) {
     private val cli = cli?.toRealPath()
@@ -80,7 +82,8 @@ internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = 
             throw EditingFailure(422, "validation_failed",
                 failure.message?.takeIf { reveal } ?: "The edit could not be validated against the pinned model.")
         }
-        if (result.definition != definition)
+        // The codec reads a version pinned to an earlier bundled set with the installed one, and says so in its pin.
+        if (result.definition.copy(assetBundle = definition.assetBundle) != definition)
             throw EditingFailure(422, "validation_failed", "An edit must preserve the published model and its graph identities.")
         return result
     }

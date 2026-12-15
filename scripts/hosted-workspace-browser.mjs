@@ -92,6 +92,9 @@ export function hostedWorkspaceBrowser(config) {
       const status = await page.locator('#status').textContent();
       throw new Error(`The pinned Workspace did not open: ${status}; ${errors.join('\n')}`, { cause });
     });
+    // The page names the bundled sets of earlier kernel releases that it reads with its own, each by its SHA-256.
+    const earlier = await page.locator('#workspace-host').getAttribute('data-earlier-metamodels');
+    assert.match(earlier ?? 'absent', /^(?:[a-f0-9]{64}(?: [a-f0-9]{64})*)?$/, 'The page says which earlier bundled sets it reads');
     await inventory.click();
     await name(actor, 'Payments').waitFor();
     const session = await json(actor, '/api/v1/session');

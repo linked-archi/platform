@@ -85,7 +85,7 @@ build-model-codec:
 	npm --prefix model-codec run build
 
 .PHONY: qualify-canonical-models qualify-hosted-editing qualify-hosted-git qualify-workspace-oidc qualify-workspace-delivery qualify-hosted-two-tool qualify-source-refresh qualify-publication-recovery
-.PHONY: qualify-forge-git qualify-forge-two-tool
+.PHONY: qualify-forge-git qualify-forge-two-tool qualify-kernel-upgrade
 qualify-canonical-models: qualification-setup check-docker build-model-codec
 	@test -n "$(LA_GRAM_GIT_CLI)" && test -n "$(STUDIO_ENGINE)" || { \
 		echo "Set LA_GRAM_GIT_CLI and STUDIO_ENGINE to the installed release entry points."; exit 2; \
@@ -107,6 +107,13 @@ qualify-source-refresh: qualification-setup check-docker build-model-codec
 qualify-publication-recovery: qualification-setup check-docker build-model-codec
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --publication-recovery \
 		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
+
+qualify-kernel-upgrade: qualification-setup check-docker build-model-codec
+	@test -n "$(NEXT_KERNEL)" && test -n "$(STUDIO_ENGINE)" || { \
+		echo "Set NEXT_KERNEL to a later kernel release and STUDIO_ENGINE to the installed engine entry point."; exit 2; \
+	}
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --next-kernel "$(NEXT_KERNEL)" \
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" --studio-engine "$(STUDIO_ENGINE)"
 
 qualify-hosted-git qualify-forge-git: qualification-setup check-docker build-model-codec
 	@test -n "$(LA_GRAM_GIT_CLI)" || { echo "Set LA_GRAM_GIT_CLI to the installed la-gram-git entry point."; exit 2; }

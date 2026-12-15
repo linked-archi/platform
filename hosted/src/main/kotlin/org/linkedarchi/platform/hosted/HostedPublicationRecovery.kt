@@ -1,6 +1,7 @@
 package org.linkedarchi.platform.hosted
 
 import java.util.UUID
+import org.linkedarchi.platform.Json
 import org.slf4j.LoggerFactory
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.scheduling.annotation.Scheduled
@@ -71,17 +72,18 @@ internal class HostedPublicationReconciliation(private val jdbc: JdbcClient, pri
         val receipt = store.publicationReceipt(attempt.tenantId, attempt.modelId, attempt.reviewId, attempt.operationId,
             attempt.principal.editingActorId()) ?: return
 
-        // As the live outcome does, the recovered one names the metamodel set the publication put the model on.
+        // As the live outcome does, the recovered one names the metamodel set the publication put the model on, and
+        // the bundled set where it is another one than that of the version before.
         jdbc.sql("""
             INSERT INTO audit_events (operation_id, tenant_id, workspace_id, model_id, branch_id, review_id, version_id,
                                       actor_issuer, actor_subject, action, outcome, details)
             SELECT operation_id, tenant_id, workspace_id, model_id, :branch, review_id, :version,
                    actor_issuer, actor_subject, action, 'recovered',
-                   CASE WHEN CAST(:adopted AS text) IS NULL THEN details
-                        ELSE details || jsonb_build_object('assetBundle', CAST(:adopted AS text)) END
+                   CASE WHEN CAST(:assets AS text) IS NULL THEN details
+                        ELSE details || CAST(:assets AS jsonb) END
               FROM audit_events WHERE tenant_id = :tenant AND id = :auditId
             ON CONFLICT DO NOTHING
         """.trimIndent()).param("branch", receipt.branchId).param("version", receipt.versionId)
-            .param("adopted", receipt.adopted).param("tenant", attempt.tenantId).param("auditId", attempt.auditId).update()
+            .param("assets", receipt.assetDetails.takeIf { it.isNotEmpty() }?.let(Json::encode)).param("tenant", attempt.tenantId).param("auditId", attempt.auditId).update()
     }
 }

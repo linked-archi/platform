@@ -118,7 +118,7 @@ workspace membership check.
 | Suffix | Accept | Representation |
 | --- | --- | --- |
 | `/rdf` | `application/trig` | Exact stored UTF-8 bytes with the original logical graph IRIs |
-| `/turtle` | `text/turtle` | Canonical la-gram Turtle, serialized using the version's stored asset pin |
+| `/turtle` | `text/turtle` | Canonical la-gram Turtle, serialized using the version's stored asset pin, or the installed bundled assets for a version pinned to [those of an earlier kernel](#take-a-newer-kernel) |
 
 The codec setting enables Turtle export. The bundle directory is needed for sealed extensions. `/turtle`
 returns 503 when the codec or stored bundle pin is unavailable or two exports are already running on the
@@ -138,13 +138,15 @@ The service reads the bundle directory under the codec's rules: plain files insi
 the same size limits. It answers the index only when the codec would read it, and a document only while its
 bytes have the SHA-256 the index gives. Both routes answer 404 for a version on the default bundle, and the
 second for a digest the index does not list. A bundle that is missing, or that differs from its index,
-answers 503 `unavailable`. The version's pin covers the bundle's identifier, the bundled asset set, the index
-and each entry. A client recomputes it from the index with the formula given for `AssetBundleIndex` in the
-[Editing API](../contracts/openapi-editing.json) and refuses a bundle that is not the pin.
+answers 503 `unavailable`. The version's pin covers the bundle's identifier, the index and each entry. A
+client recomputes it from the index with the formula given for `AssetBundleIndex` in the
+[Editing API](../contracts/openapi-editing.json) and refuses a bundle that is not the pin. The pin does not
+cover the bundled assets the bundle is loaded beside: the version names those as `bundledAssetsSha256`.
 
 A workspace administrator can inspect `GET /api/v1/tenants/{tenantId}/models/{modelId}/versions/{versionId}/storage-manifest`.
 The [versioned storage manifest](../contracts/schemas/model-version-manifest.schema.json) identifies the model,
-version, RDF checksum and asset pin. It includes a SHA-256 of sorted logical N-Quads for each of the four graph
+version, RDF checksum and asset pin, with `bundledAssetsSha256` for a version on a bundle of its own. It
+includes a SHA-256 of sorted logical N-Quads for each of the four graph
 roles. RDF4J entries also carry the recorded version-specific physical contexts. Git reads the named graphs in
 its immutable TriG blob.
 
@@ -197,10 +199,50 @@ The default `la-gram-bundled` bundle resolves the released ArchiMate 4.0 and 3.2
 For a Studio-authored extension, set `bundleId` and `bundleDirectory` in the operator configuration. Place
 `<bundleId>.json` in that directory with a `documents` array. List each published extension document and
 each extension dependency using its published `iri`, relative `path`, and lowercase `sha256` of the file.
-The codec uses those files together with the bundled base and records a digest that identifies the full asset
-set. `expectedBundleSha256` can enforce a previously recorded pin at import. Give each new asset set a new
-bundle ID and retain the prior index and document bytes for stored versions that use them. Keep the codec
-installation that contains a version's bundled pin available when upgrading the kernel package.
+The codec uses those files together with the bundled base and records a digest that identifies the bundle:
+its identifier, its index and its documents. `expectedBundleSha256` can enforce a previously recorded pin at
+import. Give each new asset set a new bundle ID and retain the prior index and document bytes for stored
+versions that use them.
+
+### Take a newer kernel
+
+The bundled assets are those of the kernel the codec is installed with, identified by the SHA-256 of the list
+of their files. A kernel release that changes one of those files gives them another digest. The codec holds
+the digests of the kernel releases in order and refuses to run on assets that are none of them.
+
+- **A version pinned to earlier bundled assets is read with the installed ones.** That holds for an export,
+  a comparison, a merge and the validation of a change. No stored version is rewritten, and none is made
+  that nobody asked for: the version's manifest keeps the pin it has.
+- **The next version pins the installed assets.** A pin on `la-gram-bundled` records what validated the
+  version. A change validated after the upgrade is published with the installed digest, and a review that
+  was validated before it is published with the earlier one.
+- **A bundle of its own keeps its pin.** The pin covers the bundle alone, so a published set and a supplied
+  extension are the same bundle beside the newer kernel, and are loaded again through it when a version on
+  them is read. A version on a bundle carries the digest of the bundled assets that validated it as
+  `bundledAssetsSha256`.
+- **The audit says when the assets moved.** The record of a publication whose version is on other bundled
+  assets than the version before it names both, as `bundledAssetsSha256` and
+  `previousBundledAssetsSha256`.
+- **An installation does not read a version of a later one.** A version pinned to bundled assets of a
+  later kernel than the installed one is refused with the reason. After the first version is published on
+  the newer kernel, going back to the release before means restoring the registry and the stores from
+  the backup taken before the upgrade. The digest beside a bundle's pin is a record and is not checked
+  when the version is read.
+- **The Workspace page names the earlier digests.** Where the page's assets are those the codec has
+  installed, the page gives Workspace the earlier digests the codec reads with them, and Workspace opens
+  a version pinned to one of them on the page's assets.
+
+The codec and the Workspace archive of one release are built on the same kernel. Take the registry dump
+and the store backup before the upgrade, as for any release.
+
+Qualify the change from the installed kernel to a later release, on Git and RDF4J. The run stores models,
+a published set, a model on that set and an open review with the checkout's codec. It then serves the same
+registry and stores with a codec built from the same sources on the later kernel, and checks the stored
+history, changes, merges in both directions, the audit and the refusal by the earlier codec.
+
+```sh
+make qualify-kernel-upgrade NEXT_KERNEL=<later kernel version> STUDIO_ENGINE=/path/to/metamodel-engine/index.cjs
+```
 
 Run the hosted canonical qualification against Git and RDF4J with the released la-gram Git CLI and Studio engine.
 
@@ -296,8 +338,8 @@ the reason. The answer to a stored set is HTTP 201 with its record:
 - One set is checked at a time. A second request in that time is refused with HTTP 503 and can be sent
   again.
 
-Each publication is recorded as a `workspace.asset-bundle.publish` audit event with the bundle, its pin
-and its address, in the same transaction. To store a model on a published set, name the set's `id` as
+Each publication is recorded as a `workspace.asset-bundle.publish` audit event with the bundle, its pin,
+its address and the digest of the bundled assets the kernel loaded it beside, in the same transaction. To store a model on a published set, name the set's `id` as
 `bundleId` and its `sha256` as `expectedBundleSha256` in the [import](#import-a-canonical-model)
 configuration, with the hosted service's bundle directory as `bundleDirectory`. A model that is stored
 already takes a set [by a change](#put-a-model-on-a-published-set).
@@ -363,7 +405,8 @@ The review carries the set as `assetBundle`, and the workspace's review policy a
 change. The version published from it pins the set, and so does every later version of the branch: the
 set's shapes hold for the changes that follow. The submission, the publication and a publication the
 service [recovers](#recover-interrupted-review-publications) are recorded in the audit log with the set
-as `assetBundle` in their details.
+as `assetBundle` in their details. The record of the publication also names the bundled assets that
+validated the version, as `bundledAssetsSha256`.
 
 A branch that adopted a set merges a branch from before the adoption. A branch whose source is on a set
 it has not adopted is refused with HTTP 409 `merge_conflict`: the set is adopted on that branch first.
@@ -683,7 +726,7 @@ header and token from `GET /api/v1/session`.
 Ordinary change-set submissions, Git ingress and merge reviews targeting the bound source branch
 are refused. This also applies to publishing an ordinary edit review created before the binding
 was set. The hosted route accepts snapshots supplied by an authorized operator. Connector acquisition
-and scheduling are tracked in [P11](plan.md#first-implementation-backlog).
+and scheduling are not built yet.
 
 With Java 25, Node.js and Docker running, exercise source refresh and reviewed merge on both model
 stores with `make qualify-source-refresh`.
@@ -831,7 +874,8 @@ catalogue and its checksum manifest are under `/workspace/metamodel/<bundle-sha2
 checksummed static paths can be fetched without a session. The page and all model data use the
 authenticated session and current grants. Workspace still checks the metamodel manifest against
 each opened model version. An unavailable pin produces an opening error. The page serves one
-bundled kernel asset set. For a version that pins a sealed extension bundle, Workspace reads the
+bundled kernel asset set, and names the earlier ones a version may be pinned to and still open on it
+([a newer kernel](#take-a-newer-kernel)). For a version that pins a sealed extension bundle, Workspace reads the
 bundle's index and documents from the version's `asset-bundle` routes with the session, recomputes
 the pin and opens the model only when it is the version's. An administrator publishes an
 organisation's generated set under **Administration → Metamodel sets**

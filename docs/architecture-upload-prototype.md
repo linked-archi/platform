@@ -1,6 +1,6 @@
 # Proposed architecture
 
-> Historical upload-prototype scope, superseded on 2026-10-14 by [requirements](requirements.md), [architecture](architecture.md) and [implementation plan](plan.md). Completed checkboxes describe the earlier scope only.
+> Historical upload-prototype scope, superseded on 2026-10-14 by [requirements](requirements.md) and [architecture](architecture.md). Completed checkboxes describe the earlier scope only.
 
 ## Boundaries and runtime
 

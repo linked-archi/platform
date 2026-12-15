@@ -26,9 +26,9 @@ version: the kernel; la-gram's canvas and session, released with la-gram since 0
 diagram viewport. The Portal, static explorer and view adapters use the scope through local
 workspace links. The workspace lockfile integrities
 for all seven packages agree with the registry. Canvas and session both declare kernel `0.1.8` as
-an exact peer. [Release and consumer evidence](https://github.com/linked-archi/workspace/blob/main/.agents/tasks/phase-c-release/tasks.md#published-2026-12-06)
+an exact peer.
 
-The [source repository move](plan.md#github-migration) covers the platform's package source URLs
+The move of the source repositories to GitHub covers the platform's package source URLs
 and future publishing configuration. Keep each existing version's original source and digest in the release record.
 
 The package owners document the pack commands in the kernel's `RELEASING.md`, the platform's

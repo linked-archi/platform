@@ -1,7 +1,6 @@
 # Decision register
 
-Platform decisions with their status, the reason for each, and what it commits us to. The working baselines and
-environment inputs in the [plan](plan.md#decisions-and-inputs) point here for the reasoning; the superseded
+Platform decisions with their status, the reason for each, and what it commits us to. The superseded
 evaluations further down this section of the site are kept as history.
 
 | Status | Means |
@@ -137,7 +136,7 @@ writes, diff and merge models, validate, and run model questions.
 
 **Proposal.** Extract them into one package, `@linked-archi/kernel`, which la-gram and the workspace both consume.
 la-gram's diagram canvas follows later as a separately packaged web component for the Diagrams area (E10). The
-extraction is a la-gram task under `.agents/tasks/`, following la-gram's own workflow.
+extraction is a la-gram task, following la-gram's own workflow.
 
 **Consequences.** Both tools produce the same IRIs, the same relationship resources, the same Turtle and the same
 findings, because they run the same code. A shared conformance suite (M0) checks that the Kotlin validator agrees.
@@ -263,7 +262,7 @@ months of tenant, connector and catalog work before any editing.
 
 **Decision.** An editing track (E0–E4) runs beside the platform track (M0–M8). Its first two steps need no backend.
 Server editing needs a thin foundation: one tenant with workspaces, OIDC sign-in, and a model registry with
-versions (1a and 2a in the [plan](plan.md#editing-track)). V1 requirements and their acceptance are unchanged.
+versions (steps 1a and 2a of the platform track). V1 requirements and their acceptance are unchanged.
 Only the order of delivery changes.
 
 **Consequences.** 1a and 2a are the first slices of M1 and M2, built with their tests, not throwaway code. A
@@ -385,7 +384,7 @@ workspace and la-gram, and neither should own it. The context in PD-05 still hol
   list permitted relationships, apply a change, diff, serialize.
 - **Versioning.** Semantic versioning: a breaking change takes a major version.
 
-**Migrating la-gram is a separate task.** It is la-gram's own task, `.agents/tasks/kernel-migration/`, following
+**Migrating la-gram is a separate task.** It is la-gram's own task, following
 la-gram's workflow. la-gram imports the package and deletes its copies, with no change in behaviour.
 
 **Until the migration ends, the logic exists twice.** To keep the two from drifting:
@@ -462,7 +461,7 @@ gives.
 **Consequences.**
 
 - F05 becomes storing, versioning and serving asset sets; W08 builds its screens on the engine.
-- The studio's steps, tickets A1–A4 in the [plan](plan.md#editing-track-backlog), detailed in its
+- The studio's steps, tickets A1–A4, detailed in its
   `.agents/specs/studio/plan.md`:
   - A1 aligned it with core 0.6.0, core-vis and the kernel (done 2026-11-21);
   - A2 makes the engine the package;
@@ -516,7 +515,7 @@ Metamodel Studio ([PD-16](#pd-16)), and la-gram and the workspace both use the r
     layout does not change.
   - **Lifecycle, subscriptions, tags and status** are metamodel content like any other. When the chosen metamodel
     declares them, the facets, chips and reports that use them appear.
-- **The UI mocks** (workspace `.agents/specs/workspace/ui/`) are the reference for the look and feel. Their content is
+- **The workspace's UI mocks** are the reference for the look and feel. Their content is
   refilled from the default metamodel; their layout is kept.
 - **Two-tool acceptance gates:**
   - **E1/A** requires both tools on the same kernel and assets, with bidirectional browser tests. L01 is therefore an

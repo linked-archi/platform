@@ -68,7 +68,7 @@ From the platform root:
 
 ```sh
 ./gradlew :app:test :app:shadowJar :integration:shadowJar
-make verify-api-contracts       # Same app tests in the pinned JDK container + schema validation
+make verify-api-contracts       # The app tests that start no git program, in the pinned JDK container + schema validation
 make record-rule-qualification # Separate hash-checked, asset-dependent qualification
 make verify                    # Isolated HTTP, restart, kill and cold-restore proof
 make verify-upload             # Isolated three-format import proof
@@ -133,7 +133,7 @@ The earlier interface is in `app/src/main/resources/web/`. The new interface is 
 | Graph manifests, RDF4J loading and reads | `RdfStore.kt` |
 | Bounded semantic views and import-wide search | `ModelViews.kt` |
 | Current runtime documentation | This page and [local development](local-development.md) |
-| Future tenant/authentication/MCP architecture | [Target architecture](architecture.md) and [plan](plan.md) |
+| Future tenant/authentication/MCP architecture | [Target architecture](architecture.md) |
 
 ## Portable visualization modules
 

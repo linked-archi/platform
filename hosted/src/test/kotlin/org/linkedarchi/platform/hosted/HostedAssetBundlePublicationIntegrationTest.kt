@@ -72,8 +72,11 @@ class HostedAssetBundlePublicationIntegrationTest {
 
                         bundle = publish(admin, csrf, site, set, namespace, publication, bundles)
                         assertEquals(listOf(5, 1, 5), stored(postgres))
+                        // The record names the bundled set the kernel loaded the set beside.
+                        val bundledAssets = CanonicalModelCodec(codecEntry).describe().installed
                         assertEquals(listOf(Triple("admin", "succeeded", json.readTree("""
-                            {"bundle":"${bundle.text("id")}","sha256":"${bundle.text("sha256")}","namespace":"$namespace"}
+                            {"bundle":"${bundle.text("id")}","sha256":"${bundle.text("sha256")}","namespace":"$namespace",
+                             "bundledAssetsSha256":"$bundledAssets"}
                         """.trimIndent()))), audit(postgres, site))
                         verifyRepeatAndTakenAddress(admin, csrf, site, set, bundle)
                         assertEquals(listOf(5, 1, 5), stored(postgres))

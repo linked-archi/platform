@@ -93,4 +93,4 @@ The successful extended HTTP run verifies **151 converter statements plus 37 syn
 
 The registry and loader still need authenticated graph allocation, persisted bindings, profile selection, bounded upload parsing, package handling and explicit logical query datasets. JSON-LD remote contexts require a controlled acquisition policy. Empty graph inventories, external-live consistency and backend alternatives require their own proofs. This increment qualifies the storage/serialization subset; it does not complete tenant isolation, typed query results, MCP fidelity or direct RDF upload.
 
-Next: qualify SHACL/derivation execution and the public typed result contract, then finish tenant API contracts before the PostgreSQL/identity foundation in the [implementation plan](plan.md).
+Next: qualify SHACL/derivation execution and the public typed result contract, then finish tenant API contracts before the PostgreSQL/identity foundation.

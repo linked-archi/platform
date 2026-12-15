@@ -94,4 +94,4 @@ Dataset registry manifests contain deployment-local graph bindings. They are not
 
 The [synthetic package manifest](../contracts/examples/package/manifest.json) includes all four artifact kinds with real checksummed fixture payloads. The checker validates an already-extracted directory only. ZIP limits, dependency resolution/cycles, engine registration, native parameter/output schemas, authorization, draft publication and server-side import/export remain catalog-service work. Schema acceptance does not authorize or execute a package.
 
-Finish the compatibility gaps above and the tenant API contract before treating M0/P01–P04 as complete. Then implement PostgreSQL metadata, tenant/workspace access and the first authenticated import/RDF-to-dataset journey described in the [implementation plan](plan.md).
+Finish the compatibility gaps above and the tenant API contract before treating M0/P01–P04 as complete. Then implement PostgreSQL metadata, tenant/workspace access and the first authenticated import/RDF-to-dataset journey.

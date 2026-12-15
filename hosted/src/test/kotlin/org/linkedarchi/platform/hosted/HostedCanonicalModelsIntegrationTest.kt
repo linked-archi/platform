@@ -78,8 +78,7 @@ class HostedCanonicalModelsIntegrationTest {
                     val index = bundles.resolve("${studioFixture.bundleId}.json")
                     val sealed = SealedBundle(Files.readAllBytes(index), json.readTree(Files.readAllBytes(index)).required("documents")
                         .values().associate { it.text("sha256") to bundles.resolve(it.text("path")) })
-                    val bundledPin = expected.getValue(cases.first()).bundleSha
-                    assertEquals(studioPin, sealed.pin(studioFixture.bundleId, bundledPin))
+                    assertEquals(studioPin, sealed.pin(studioFixture.bundleId))
                     val shapesSha = sealed.documents.entries.single { it.value == shapes }.key
                     browser(app).use { anonymous ->
                         anonymous.expectResponse(401, records.first().turtlePath, headers = TURTLE)
@@ -131,7 +130,7 @@ class HostedCanonicalModelsIntegrationTest {
                         // An index rewritten after the version was pinned is sent as it is stored. The pin a tool
                         // computes from it is no longer the version's, which is how the tool finds out.
                         val rewritten = SealedBundle(sealed.index + '\n'.code.toByte(), sealed.documents)
-                        assertTrue(rewritten.pin(studioFixture.bundleId, bundledPin) != studioPin)
+                        assertTrue(rewritten.pin(studioFixture.bundleId) != studioPin)
                         withContent(index, rewritten.index) {
                             for (record in extensionRecords) qualifyBundle(viewer, record, rewritten)
                         }
@@ -378,11 +377,14 @@ class HostedCanonicalModelsIntegrationTest {
 
     /** A sealed bundle as its directory holds it: the index bytes and each listed document's file by SHA-256. */
     private class SealedBundle(val index: ByteArray, val documents: Map<String, Path>) {
-        /** The pin a tool computes from what the platform answers, as the codec computes it from the directory. */
-        fun pin(bundleId: String, bundledAssets: String): String {
+        /**
+         * The pin a tool computes from what the platform answers, as the codec computes it from the directory: over
+         * the bundle's identifier, index and entries, and not over the bundled set it is loaded beside.
+         */
+        fun pin(bundleId: String): String {
             val entries = json.readTree(index).required("documents").values()
                 .map { "${it.text("iri")}\t${it.text("path")}\t${it.text("sha256")}\n" }.sorted().joinToString("")
-            return digest(listOf("linked-archi.model-assets/v1", bundleId, bundledAssets, digest(index), entries)
+            return digest(listOf("linked-archi.model-assets/v2", bundleId, digest(index), entries)
                 .joinToString("\n").toByteArray())
         }
     }

@@ -86,7 +86,6 @@ This creates an isolated documentation environment under `.local/docs-venv` on f
 - [Converter qualification](docs/converter-qualification.md): `make qualify-converters`, supported Structurizr/Backstage/LeanIX subsets, retained mapping findings and integration gates.
 - [Requirements baseline](docs/requirements.md): full V1 scope, phase-two boundary and testable acceptance criteria.
 - [Capability inventory](docs/capability-inventory.md): what exists across the workspace, supported formats, reusable components and integration gaps.
-- [Implementation plan](docs/plan.md): dependency milestones, requirement coverage, first 20 work packages and deployment inputs.
 - [Architecture](docs/architecture.md): modules, tenants, URLs, data model, graph manifests, execution and MCP integration.
 - [Vue workspace and modules](docs/ui-modules.md): reference inspection, reusable package contracts, open-source boundaries and UI implementation sequence.
 - [Publishing npm packages](docs/npm-releases.md) lists package owners, release order and how to verify the published archives.
@@ -139,7 +138,7 @@ The script resolves the sibling repositories in this workspace. Override `CONVER
 
 The implementation can start with synthetic tenants and fixtures. The first work is to pin component revisions, qualify RDF/rule compatibility and commit the API/manifest/package contracts, then build the tenant and durable-publication foundation.
 
-Actual identity provider, pilot sources/graph IRIs, deployment accounts/regions/domains, workload, retention and recovery objectives are needed at the gates listed in the [decision register](docs/plan.md#decisions-and-inputs). Credentials belong in deployment secret storage. This planning baseline does not make the full platform implemented or deployed.
+Actual identity provider, pilot sources/graph IRIs, deployment accounts/regions/domains, workload, retention and recovery objectives are deployment inputs, needed before the environment they concern is qualified. Credentials belong in deployment secret storage. This planning baseline does not make the full platform implemented or deployed.
 
 ## JVM build (Gradle + Kotlin)
 

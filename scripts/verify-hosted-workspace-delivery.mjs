@@ -267,8 +267,8 @@ async function qualifyExtension(browser, backend, model, extension) {
     const index = await (await get(viewer.context.request, bundlePath)).body();
     const listed = JSON.parse(index.toString('utf8')).documents;
     const entries = listed.map(entry => `${entry.iri}\t${entry.path}\t${entry.sha256}\n`).sort().join('');
-    assert.equal(sha256(['linked-archi.model-assets/v1', extension.bundleId, config.models[backend].assetSha256,
-      sha256(index), entries].join('\n')), model.assetSha256);
+    assert.equal(sha256(['linked-archi.model-assets/v2', extension.bundleId, sha256(index), entries].join('\n')),
+      model.assetSha256);
     await get(viewer.context.request, `${bundlePath}/documents/${'0'.repeat(64)}`, 404);
     // Each browser read the index and the documents of the extension through its session, and nothing else of it.
     for (const actor of [editor, curator, viewer]) {
@@ -448,7 +448,7 @@ async function qualifyAdoption(browser, backend, model, set, publication) {
     const index = await (await get(admin.context.request, setPath)).body();
     const listed = JSON.parse(index.toString('utf8')).documents;
     const entries = listed.map(entry => `${entry.iri}\t${entry.path}\t${entry.sha256}\n`).sort().join('');
-    assert.equal(sha256(['linked-archi.model-assets/v1', set.id, model.assetSha256, sha256(index), entries].join('\n')), set.sha256);
+    assert.equal(sha256(['linked-archi.model-assets/v2', set.id, sha256(index), entries].join('\n')), set.sha256);
     assert.equal(sha256(await admin.responses.get(setPath).body()), sha256(index));
     const read = [...admin.responses.keys()].filter(path => path.startsWith(setPath + '/documents/'));
     assert.deepEqual(read.map(path => path.slice(setPath.length + '/documents/'.length)).sort(),

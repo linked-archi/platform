@@ -49,8 +49,17 @@ internal data class Version(
     val reviewerId: String? = null, val assetBundle: AssetBundle? = null,
     val sourceRefresh: SourceRefresh? = null,
     val publicationOperationId: UUID? = null,
+    /** For a version on a set of its own: the bundled set of the kernel that validated it, by its SHA-256. */
+    val bundledAssetsSha256: String? = null,
 ) {
     fun pinnedAssets(definition: ModelDefinition): AssetBundle = assetBundle ?: definition.assetBundle
+
+    /**
+     * The bundled set that validated this version: its pin when it is on the bundled assets alone, the set
+     * recorded beside its pin otherwise. A version stored before that was recorded has none.
+     */
+    fun bundledAssets(definition: ModelDefinition): String? =
+        pinnedAssets(definition).let { if (it.id == BUNDLED_ASSETS_ID) it.sha256 else bundledAssetsSha256 }
 }
 
 internal fun versionManifest(
@@ -63,11 +72,25 @@ internal fun versionManifest(
     put("modelIri", definition.modelIri)
     put("parents", version.parents)
     put("assetBundle", version.pinnedAssets(definition).json())
+    version.bundledAssetsSha256?.let { put("bundledAssetsSha256", it) }
     put("graphs", visible.map { (role, graph) -> mapOf("role" to role, "iri" to graph) })
     put("sha256", sha256(trig))
     put("complete", complete)
     version.gitCommit?.takeIf { complete }?.let { put("gitCommit", it) }
     version.sourceRefresh?.takeIf { complete }?.let { put("sourceRefresh", it.json()) }
+}
+
+/**
+ * What the record of a publication says of the bundled set: the set [published] records, where the publication
+ * adopted a set or the bundled set differs from that of [target], the version it follows; and then that earlier
+ * one too.
+ */
+internal fun bundledAssetsChange(definition: ModelDefinition, target: Version, published: Version,
+                                 adopted: Boolean): Pair<String?, String?> {
+    val now = published.bundledAssets(definition)
+    val before = target.bundledAssets(definition)
+    val changed = now != null && before != null && now != before
+    return now.takeIf { changed || adopted } to before.takeIf { changed }
 }
 
 internal data class MergeResolutionGroup(val id: String, val conflictIndexes: List<Int>, val target: List<String>, val source: List<String>) {
@@ -104,6 +127,12 @@ internal data class Review(
     val sourceRefresh: SourceRefresh? = null, val createdAt: Instant? = Instant.now(), val message: String? = null,
     /** The metamodel set this change puts the model on: the version published from it pins the set. */
     val assetBundle: AssetBundle? = null,
+    /**
+     * The bundled set of the kernel that validated the candidate, by its SHA-256. The version published from
+     * this review records it: as its pin when the model is on the bundled assets alone, beside the pin of its set
+     * otherwise. A review made before this was recorded has none, and its version keeps the pin of its target.
+     */
+    val bundledAssetsSha256: String? = null,
 ) {
     fun summary() = ReviewSummary(id, branchId, targetVersion, state, authorId, origin, createdAt, message)
 
@@ -154,11 +183,12 @@ internal object EditingRecords {
         put("assetBundle", version.assetBundle?.json())
         put("sourceRefresh", version.sourceRefresh?.json())
         version.publicationOperationId?.let { put("publicationOperationId", it.toString()) }
+        version.bundledAssetsSha256?.let { put("bundledAssetsSha256", it) }
     })
     fun decodeVersion(text: String, trig: String): Version = parse(text).let {
         Version(it.text("id"), strings(it.path("parents")), trig, it.optionalText("gitCommit"), it.optionalText("reviewerId"),
             if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, sourceRefresh(it),
-            it.optionalText("publicationOperationId")?.let(UUID::fromString))
+            it.optionalText("publicationOperationId")?.let(UUID::fromString), bundled(it))
     }
     fun encodeBranch(branch: Branch): String = Json.encode(mapOf(
         "id" to branch.id, "name" to branch.name, "headVersion" to branch.headVersion,
@@ -176,7 +206,7 @@ internal object EditingRecords {
         "baseVersion" to review.baseVersion, "sourceVersion" to review.sourceVersion, "candidate" to review.candidate,
         "gitCommit" to review.gitCommit, "conflicts" to review.conflicts, "findings" to review.findings,
         "resolution" to review.resolution?.json(), "resolvedFrom" to review.resolvedFrom, "sourceRefresh" to review.sourceRefresh?.json(),
-        "assetBundle" to review.assetBundle?.json(),
+        "assetBundle" to review.assetBundle?.json(), "bundledAssetsSha256" to review.bundledAssetsSha256,
     ))
     fun decodeReview(text: String): Review = parse(text).let {
         Review(it.text("id"), it.text("branchId"), it.text("baseVersion"), it.text("targetVersion"),
@@ -185,8 +215,10 @@ internal object EditingRecords {
             it.path("conflicts").values().map(::stringMap), it.path("findings").values().map(::stringMap),
             if (it.hasNonNull("resolution")) reviewResolution(it.path("resolution")) else null, it.optionalText("resolvedFrom"),
             sourceRefresh(it), it.optionalText("createdAt")?.let(Instant::parse), it.optionalText("message"),
-            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null)
+            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, bundled(it))
     }
+    private fun bundled(node: JsonNode): String? =
+        node.optionalText("bundledAssetsSha256")?.also { require(sha256Pattern.matches(it)) }
     private fun sourceRefresh(node: JsonNode): SourceRefresh? =
         if (node.hasNonNull("sourceRefresh")) node.path("sourceRefresh").let { SourceRefresh(it.text("revision"), it.text("sha256")) }
         else null

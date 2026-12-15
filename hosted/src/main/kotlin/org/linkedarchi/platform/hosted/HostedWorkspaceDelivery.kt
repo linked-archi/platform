@@ -2,6 +2,7 @@ package org.linkedarchi.platform.hosted
 
 import java.nio.file.Path
 import java.time.Duration
+import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -33,13 +34,28 @@ internal data class WorkspaceDeliverySettings(
 @RequestMapping("/workspace")
 @ConditionalOnProperty(prefix = "linked-archi.workspace-delivery", name = ["archive"])
 @EnableConfigurationProperties(WorkspaceDeliverySettings::class)
-internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySettings, private val registry: HostedModelRegistry) {
+internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySettings, private val registry: HostedModelRegistry,
+                                       backends: HostedModelBackends) {
     init {
         require(validId(settings.tenantId) && validId(settings.modelId)) { "Invalid Workspace landing model." }
     }
 
     private val artifacts = WorkspaceDeliveryArtifacts(settings.archive, settings.sha256, settings.metamodelAssets, settings.metamodelSha256)
     private val launch = checkNotNull(javaClass.getResourceAsStream("/workspace-delivery/launch.js")).use { it.readAllBytes() }
+
+    /**
+     * The earlier bundled sets a version may be pinned to and still be opened with the set this page serves: those
+     * the model codec reads with its installed set, where that set is the page's. The Workspace is told them, since
+     * it opens a version only on the assets of its pin.
+     */
+    private val earlierAssets: List<String> by lazy {
+        try {
+            backends.codec?.describe()?.takeIf { it.installed == artifacts.assetSha256 }?.earlier.orEmpty()
+        } catch (failure: Exception) {
+            log.warn("The model codec did not say which earlier bundled sets it reads.", failure)
+            emptyList()
+        }
+    }
 
     @GetMapping("", "/")
     fun workspace(@RequestParam(name = "tenant", required = false) tenant: String?,
@@ -64,7 +80,8 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
                 <body>
                   <main id="workspace-host" data-tenant="$tenantId" data-model="$modelId"
                     data-build="/workspace/build/${artifacts.buildSha256}/"
-                    data-metamodel="/workspace/metamodel/${artifacts.assetSha256}/">
+                    data-metamodel="/workspace/metamodel/${artifacts.assetSha256}/"
+                    data-earlier-metamodels="${earlierAssets.joinToString(" ")}">
                     <p id="status" role="status">Opening Workspace…</p>
                   </main>
                 </body>
@@ -110,6 +127,7 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
         .cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_PLAIN).body(failure.reason.orEmpty())
 
     private companion object {
+        val log = LoggerFactory.getLogger(HostedWorkspaceDelivery::class.java)
         val id = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
         val immutable = CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable()
         val html = MediaType.parseMediaType("text/html; charset=UTF-8")

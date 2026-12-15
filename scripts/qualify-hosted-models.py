@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import runpy
 import shlex
+import shutil
 import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
@@ -122,6 +123,20 @@ def configured_forge_environment(config: Path) -> dict[str, str]:
     }
 
 
+def next_model_codec(directory: Path, kernel: str) -> Path:
+    """Build the model codec from this checkout's sources on another kernel release, as an installation that took it."""
+    directory.mkdir()
+    source = ROOT / "model-codec"
+    shutil.copytree(source / "src", directory / "src")
+    shutil.copy(source / "build.mjs", directory)
+    package = json.loads((source / "package.json").read_text(encoding="utf-8"))
+    package["dependencies"]["@linked.archi/kernel"] = kernel
+    (directory / "package.json").write_text(json.dumps(package), encoding="utf-8")
+    for command in (["npm", "install", "--no-audit", "--no-fund"], ["npm", "run", "build"]):
+        subprocess.run(command, cwd=directory, check=True, timeout=300)
+    return (directory / "dist/model-codec.cjs").resolve(strict=True)
+
+
 @contextmanager
 def ssh_git_fixture(root: Path):
     """Run real Git receive/upload-pack with distinct editor and publisher SSH identities."""
@@ -203,6 +218,8 @@ def main():
     parser.add_argument("--workspace-package", type=Path, help="Workspace npm archive to serve through Platform")
     parser.add_argument("--workspace-sha256", help="Expected lowercase SHA-256 of the Workspace npm archive")
     parser.add_argument("--hosted-jar", type=Path, help="Built hosted boot JAR for the pinned Workspace delivery test")
+    parser.add_argument("--next-kernel", help="Kernel version of a later release: run the kernel upgrade qualification "
+                        "from models stored by --model-codec to a codec built from the same sources on that kernel")
     args = parser.parse_args()
     if args.forge_config and not args.hosted_git:
         parser.error("--forge-config requires --hosted-git")
@@ -223,7 +240,13 @@ def main():
         args.la_gram_web = args.la_gram_web.resolve(strict=True)
         if not (args.la_gram_web / "index.html").is_file():
             parser.error("--la-gram-web must point to an unpacked web release")
-    if args.source_refresh or args.publication_recovery:
+    if args.next_kernel:
+        if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", args.next_kernel) or not args.model_codec or
+                not args.studio_engine or any((args.hosted_git, args.workspace, args.editing, args.la_gram_cli,
+                                               args.source_refresh, args.publication_recovery))):
+            parser.error("--next-kernel takes a kernel version, requires --model-codec and --studio-engine, "
+                         "and runs without other qualification modes")
+    elif args.source_refresh or args.publication_recovery:
         mode = "--source-refresh" if args.source_refresh else "--publication-recovery"
         if (not args.model_codec or (args.source_refresh and args.publication_recovery) or
                 any((args.hosted_git, args.workspace, args.editing, args.studio_engine, args.la_gram_cli))):
@@ -264,7 +287,11 @@ def main():
             env["LA_GRAM_GIT_CLI"] = str(args.la_gram_cli.resolve(strict=True))
         if args.model_codec:
             env["LINKED_ARCHI_TEST_MODEL_CODEC"] = str(args.model_codec.resolve(strict=True))
-        if args.workspace:
+        env.pop("LINKED_ARCHI_TEST_NEXT_MODEL_CODEC", None)
+        if args.next_kernel:
+            env["LINKED_ARCHI_TEST_NEXT_MODEL_CODEC"] = str(next_model_codec(Path(directory) / "next-codec", args.next_kernel))
+            tasks = [":hosted:testKernelUpgrade"]
+        elif args.workspace:
             env["LINKED_ARCHI_TEST_WORKSPACE"] = str(args.workspace.resolve(strict=True))
             tasks = [":hosted:testWorkspaceOidc"]
         elif args.source_refresh:
@@ -286,7 +313,7 @@ def main():
                            cwd=ROOT, check=True, timeout=45)
             env["LINKED_ARCHI_TEST_STUDIO_FIXTURE"] = directory
             # The Workspace delivery run opens the fixture's model itself. The other modes store and export it.
-            if not args.workspace:
+            if not args.workspace and not args.next_kernel:
                 tasks.append(":hosted:testCanonicalModels")
         if args.editing:
             tasks.append(":hosted:testEditing")

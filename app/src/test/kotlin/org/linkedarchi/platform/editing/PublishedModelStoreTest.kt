@@ -7,8 +7,11 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable
 import org.junit.jupiter.api.io.TempDir
 
+// Starts the git program, which the pinned build image does not have: make verify-api-contracts sets the variable.
+@DisabledIfEnvironmentVariable(named = "LINKED_ARCHI_TEST_WITHOUT_GIT", matches = "1")
 class PublishedModelStoreTest {
     @Test
     fun `version manifests keep explicit asset pins and support legacy records`(@TempDir root: Path) {
@@ -36,6 +39,60 @@ class PublishedModelStoreTest {
             assertEquals(versionAssets.json(), store.storageManifest(key.tenantId, key.modelId, next.id)?.get("assetBundle"))
             assertNull(store.version(key.tenantId, key.modelId, "bad/version"))
             assertNull(store.storageManifest(key.tenantId, key.modelId, "bad/version"))
+        }
+    }
+
+    @Test
+    fun `a version records the bundled set that validated it, and a publication says when it is another one`(@TempDir root: Path) {
+        val key = ModelKey("tenant", "model")
+        val namespace = "https://example.test/architecture/"
+        val earlier = AssetBundle(BUNDLED_ASSETS_ID, "1".repeat(64))
+        val installed = "2".repeat(64)
+        val set = AssetBundle("a".repeat(64), "3".repeat(64))
+        val definition = ModelDefinition("${namespace}model", earlier, graphRoles.associateWith { "${namespace}graph/$it" })
+        val trig = "<${definition.graphs.getValue("model")}> { <${definition.modelIri}> <urn:kind> <urn:Model> . }\n"
+        val seed = Version("seed", emptyList(), trig, assetBundle = earlier)
+        val main = Branch("main-branch", "main", seed.id)
+        // In turn: validated before the kernel changed, a review stored before reviews recorded the bundled set,
+        // validated after the change, an adoption, and a change to the model that is on the set.
+        val steps = listOf(
+            Triple(Review("r1", main.id, seed.id, seed.id, null, "ready", "author", "workspace", trig, bundledAssetsSha256 = earlier.sha256),
+                earlier to null, null to null),
+            Triple(Review("r2", main.id, "version-r1", "version-r1", null, "ready", "author", "workspace", trig),
+                earlier to null, null to null),
+            Triple(Review("r3", main.id, "version-r2", "version-r2", null, "ready", "author", "workspace", trig, bundledAssetsSha256 = installed),
+                AssetBundle(BUNDLED_ASSETS_ID, installed) to null, installed to earlier.sha256),
+            Triple(Review("r4", main.id, "version-r3", "version-r3", null, "ready", "author", "workspace", trig, assetBundle = set,
+                bundledAssetsSha256 = installed), set to installed, installed to null),
+            Triple(Review("r5", main.id, "version-r4", "version-r4", null, "ready", "author", "workspace", trig, bundledAssetsSha256 = "4".repeat(64)),
+                set to "4".repeat(64), "4".repeat(64) to installed),
+        )
+        val reviewer = Editor("reviewer", key.tenantId, setOf("publish"), graphRoles.toSet(), graphRoles.toSet())
+        GitEditingStore(root).use { store ->
+            assertTrue(store.provision(key, definition, main, seed))
+            val service = EditingService(store, EditingRdf(null))
+            for ((review, pinned, audited) in steps) {
+                store.saveReview(key, review)
+                assertEquals(review, store.review(key, review.id))
+                val operation = UUID.randomUUID()
+                val publication = service.publishVersion(key, reviewer, review.id, review.targetVersion, sha256(trig), operation)
+                val version = checkNotNull(store.version(key, "version-${review.id}"))
+                assertEquals(pinned, version.pinnedAssets(definition) to version.bundledAssetsSha256, review.id)
+                assertEquals(pinned.first.json(), publication.manifest["assetBundle"], review.id)
+                assertEquals(pinned.second, publication.manifest["bundledAssetsSha256"], review.id)
+                assertEquals(audited, publication.bundledAssets to publication.previousBundledAssets, review.id)
+                assertEquals(buildMap {
+                    review.assetBundle?.let { put("assetBundle", it.id) }
+                    audited.first?.let { put("bundledAssetsSha256", it) }
+                    audited.second?.let { put("previousBundledAssetsSha256", it) }
+                }, publication.assetDetails, review.id)
+                // A publication found again after an interruption says the same as the live one.
+                PublishedModelStore.git(root).use { published ->
+                    val receipt = checkNotNull(published.publicationReceipt(key.tenantId, key.modelId, review.id, operation, reviewer.id))
+                    assertEquals(publication.assetDetails, receipt.assetDetails, review.id)
+                    assertEquals(pinned.second, published.storageManifest(key.tenantId, key.modelId, version.id)?.get("bundledAssetsSha256"))
+                }
+            }
         }
     }
 

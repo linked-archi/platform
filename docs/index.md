@@ -20,7 +20,7 @@ The Vue workspace proxies `/api` to port 18082. The older page and Vue therefore
 - [Repository and runtime](repository.md): directories, entry points, ports, module boundaries and data flow, with Mermaid diagrams.
 - [Vue workspace guide](../ui/README.md): import formats, source views, live search, fullscreen, exports and standalone viewer.
 - [Backend and API](../app/README.md): HTTP routes, workers and storage limits.
-- [Requirements](requirements.md), [target architecture](architecture.md) and [implementation plan](plan.md): the proposed full platform.
+- [Requirements](requirements.md) and [target architecture](architecture.md): the proposed full platform.
 
 ## Implemented versus planned
 
@@ -31,6 +31,6 @@ The Vue workspace proxies `/api` to port 18082. The older page and Vue therefore
 | Persistent RDF4J imports and matching graph snapshots | Tenant/workspace authorization, OIDC and durable distributed jobs |
 | Vue graph explorer, capability maps and inventory reports | Shared query/visualization catalogs and hosted MCP integration |
 | Browser-local capability-view definitions and exports | Cloud deployment and coordinated production recovery |
-| Portable projector, graph core and standalone viewer | Semantic model editing and modeller integration: the [editing track](plan.md#editing-track), now planned beside V1 |
+| Portable projector, graph core and standalone viewer | Semantic model editing and modeller integration: the editing track, now planned beside V1 |
 
 Snapshot source positions reproduce available coordinates, not full ArchiMate symbols, styles or connection routing. BPMN DI and UML-specific source-diagram layouts still require adapters. All current platform services are local prototypes; the planned architecture diagrams are not claims of deployed services.

@@ -306,8 +306,14 @@ internal class EditingService(
         // A set decides how every graph is read and checked: whoever publishes its adoption writes all of them.
         if (review.assetBundle != null) checkWrite(editor, definition, definition.graphs.values)
         val versionId = "version-${review.id}"
+        val pin = review.assetBundle ?: target.pinnedAssets(definition)
+        val onBundled = pin.id == BUNDLED_ASSETS_ID
+        // The pin of the bundled assets records what validated the version: the set of the kernel that validated
+        // this candidate, which is a later one than the target's after the installation took a newer kernel.
+        val pinned = review.bundledAssetsSha256?.takeIf { onBundled }?.let { AssetBundle(BUNDLED_ASSETS_ID, it) } ?: pin
         val candidate = Version(versionId, listOfNotNull(expected, review.sourceVersion), review.candidate,
-            review.gitCommit, editor.id, review.assetBundle ?: target.pinnedAssets(definition), review.sourceRefresh, operationId)
+            review.gitCommit, editor.id, pinned, review.sourceRefresh, operationId,
+            if (onBundled) null else review.bundledAssetsSha256 ?: target.bundledAssets(definition))
         val created = if (store.version(key, versionId) == null) {
             requireHead(branch(key, editor, review.branchId), expected)
             if (review.resolvedFrom != null) {
@@ -318,7 +324,9 @@ internal class EditingService(
                 if (!published && store.version(key, versionId) == null) headChanged()
             }
         } else false
-        return PublishedModelPublication(snapshot(key, editor, versionId).first, review.branchId, created, review.assetBundle?.id)
+        val (bundled, previous) = bundledAssetsChange(definition, target, candidate, review.assetBundle != null)
+        return PublishedModelPublication(snapshot(key, editor, versionId).first, review.branchId, created,
+            review.assetBundle?.id, bundled, previous)
     }
 
     fun publishGit(key: ModelKey, editor: Editor, branchId: String, expected: String): GitPublication {
@@ -383,7 +391,7 @@ internal class EditingService(
             if (validation.blocked) "blocked" else "ready", editor.id, origin,
             if (validation.blocked) null else portable, commit, findings = validation.findings,
             resolution = resolution, resolvedFrom = resolvedFrom, sourceRefresh = sourceRefresh, message = message,
-            assetBundle = adopt).also { store.saveReview(key, it) }
+            assetBundle = adopt, bundledAssetsSha256 = validation.bundledAssets).also { store.saveReview(key, it) }
     }
 
     private fun requireEditableTarget(editor: Editor, branchId: String) {
@@ -448,8 +456,9 @@ internal fun verifyModel(trig: String, definition: ModelDefinition) {
 }
 
 internal fun provisionModelSeed(store: EditingStore, key: ModelKey, definition: ModelDefinition, trig: String,
-                                gitSeed: String? = null): Branch {
-    val seed = Version(newId("version"), emptyList(), trig, gitSeed, assetBundle = definition.assetBundle)
+                                gitSeed: String? = null, bundledAssets: String? = null): Branch {
+    val seed = Version(newId("version"), emptyList(), trig, gitSeed, assetBundle = definition.assetBundle,
+        bundledAssetsSha256 = bundledAssets.takeIf { definition.assetBundle.id != BUNDLED_ASSETS_ID })
     val main = Branch(newId("branch"), "main", seed.id)
     if (!store.provision(key, definition, main, seed))
         throw EditingFailure(409, "branch_exists", "This model identifier is already in use.")

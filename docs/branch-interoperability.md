@@ -310,5 +310,5 @@ The loopback HTTP and browser suites pass on Git and RDF4J with la-gram `0.6.0` 
 The HTTP suite verifies exact reviewed TriG, protected-ref delivery, retry after restart, return edits and
 merge conflicts. The browser suite verifies that la-gram pulls the merged RDF and the workspace refreshes to
 the same model and diagram. Phase B still needs the two-tool journey on a hosted identity and Git provider
-and the remaining [E2 exit checks](plan.md#e2-server-editing-contract). The hosted scenario can also evaluate
+and the remaining E2 exit checks. The hosted scenario can also evaluate
 Flexo and other backend candidates against the same contract.

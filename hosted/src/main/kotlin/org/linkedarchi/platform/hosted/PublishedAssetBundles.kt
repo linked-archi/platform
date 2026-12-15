@@ -302,7 +302,9 @@ internal class PublishedAssetBundles(
             VALUES (:tenantId, :workspaceId, :issuer, :subject, 'workspace.asset-bundle.publish', 'succeeded', CAST(:details AS jsonb))
         """.trimIndent()).param("tenantId", tenantId).param("workspaceId", workspaceId)
             .param("issuer", principal.issuer).param("subject", principal.subject)
-            .param("details", Json.encode(linkedMapOf("bundle" to set.id, "sha256" to inspected.sha256, "namespace" to set.namespace)))
+            // The record names the bundled set the kernel loaded the set beside: a set's own pin does not cover it.
+            .param("details", Json.encode(linkedMapOf("bundle" to set.id, "sha256" to inspected.sha256, "namespace" to set.namespace,
+                "bundledAssetsSha256" to inspected.bundledAssets)))
             .update()
         return checkNotNull(read(set.id))
     }

@@ -1,6 +1,6 @@
 # Platform deployment proposal
 
-V1 targets **internal Compose, DigitalOcean and AWS** using the same application images and data contracts. This is a deployment design, not a deployed platform. Existing local Compose runs the narrower prototype; complete profiles are implementation work under [milestone 8](plan.md#8-deployment-qualification-and-v1-pilot).
+V1 targets **internal Compose, DigitalOcean and AWS** using the same application images and data contracts. This is a deployment design, not a deployed platform. Existing local Compose runs the narrower prototype; complete profiles are implementation work.
 
 ## Deployment profiles
 
@@ -136,4 +136,4 @@ API/worker rollback uses previous image digests and compatible migrations. RDF4J
 
 ## Release evidence
 
-Deployment qualification requires the profile checks above and the [full V1 acceptance journey](plan.md#v1-acceptance-journey): authenticated acquisition/RDF loading, catalogs and executions, UI/MCP agreement, isolation, restart and coordinated restore/rollback. Retain the actual target URLs and image/configuration digests in the environment's deployment record. The local storage experiment is separate evidence; it does not establish these hosted platform journeys.
+Deployment qualification requires the profile checks above and the full V1 acceptance journey: authenticated acquisition/RDF loading, catalogs and executions, UI/MCP agreement, isolation, restart and coordinated restore/rollback. Retain the actual target URLs and image/configuration digests in the environment's deployment record. The local storage experiment is separate evidence; it does not establish these hosted platform journeys.

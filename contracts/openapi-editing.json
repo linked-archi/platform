@@ -1313,7 +1313,7 @@
         "description": "A metamodel set a workspace published, stored as a sealed bundle. A model version pins it by id and sha256.",
         "properties": {
           "id": {"$ref": "#/components/schemas/Sha256", "description": "The bundle identifier: the SHA-256 of the set's entries."},
-          "sha256": {"$ref": "#/components/schemas/Sha256", "description": "The pin a model version carries for this bundle, as the model codec computes it from the stored index and the bundled assets."},
+          "sha256": {"$ref": "#/components/schemas/Sha256", "description": "The pin a model version carries for this bundle, as the model codec computes it from the stored index. It stays the same when the installation takes a kernel with other bundled assets."},
           "namespace": {"type": "string", "format": "uri", "description": "The address every document of the set is under."},
           "documents": {
             "type": "array", "minItems": 1, "maxItems": 64,
@@ -1367,7 +1367,7 @@
       },
       "AssetBundleIndex": {
         "type": "object",
-        "description": "The index of a sealed metamodel bundle. A bundle's pin is the SHA-256 of five lines joined by a line feed: linked-archi.model-assets/v1, the bundle identifier, the digest of the bundled assets, the SHA-256 of the index bytes, and the entries, each as IRI, path and SHA-256 separated by tabs and ended by a line feed, sorted and concatenated.",
+        "description": "The index of a sealed metamodel bundle. A bundle's pin is the SHA-256 of four parts joined by a line feed: linked-archi.model-assets/v2, the bundle identifier, the SHA-256 of the index bytes, and the entries, each as IRI, path and SHA-256 separated by tabs and ended by a line feed, sorted and concatenated. The pin does not cover the bundled assets the bundle is loaded beside: a version on a bundle names those as bundledAssetsSha256.",
         "properties": {
           "documents": {
             "type": "array",
@@ -1410,7 +1410,7 @@
           },
           "sha256": {
             "$ref": "#/components/schemas/Sha256",
-            "description": "Digest of the pinned metamodel asset bundle."
+            "description": "Digest of the pinned metamodel asset bundle. For la-gram-bundled it is the digest of the bundled assets of the kernel that validated the version. An installation on a later kernel reads such a version with its own bundled assets, and the next version of the branch carries their digest."
           }
         },
         "required": [
@@ -1501,6 +1501,10 @@
           },
           "assetBundle": {
             "$ref": "#/components/schemas/AssetBundle"
+          },
+          "bundledAssetsSha256": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "For a version on a metamodel bundle of its own: the digest of the bundled assets of the kernel that validated it, which the bundle's pin does not cover. A version on la-gram-bundled names that digest as its pin and has no such member."
           },
           "graphs": {
             "type": "array",
