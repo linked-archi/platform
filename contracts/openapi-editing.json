@@ -256,6 +256,25 @@
         }
       }
     },
+    "/workspaces/{workspaceId}/asset-bundles/{bundleId}/check": {
+      "parameters": [
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "bundleId", "required": true, "description": "The identifier the workspace's list gives the set.", "schema": {"$ref": "#/components/schemas/Sha256"}}
+      ],
+      "post": {
+        "operationId": "checkHostedWorkspaceAssetBundle",
+        "summary": "Check that the installed kernel loads a stored metamodel set, as an administrator",
+        "description": "Workspace administrators only, on an installation that has the model codec; the list says so as check. The platform loads the set as the database keeps it through the installed kernel, beside its bundled assets, as it does when a version pinned to the set is read. The set loads when the kernel loads every metamodel it describes and computes the pin the set was stored with. After an installation takes a newer kernel, a version on a set that no longer loads fails when it is read: this says so first. The request has no body. Nothing is stored or changed, and the set is checked one request at a time, beside publications.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "responses": {
+          "200": {"description": "What the installed kernel made of the set.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AssetBundleCheck"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token (forbidden)."},
+          "404": {"description": "The workspace is not visible, or it has published no such set (not_found)."},
+          "503": {"description": "The installation has no model codec, another set is being published or checked, or the set could not be checked (unavailable)."}
+        }
+      }
+    },
     "/models/{modelId}/editing-access": {
       "parameters": [{"$ref": "#/components/parameters/modelId"}],
       "get": {
@@ -1373,10 +1392,23 @@
         "type": "object",
         "properties": {
           "publish": {"type": "boolean", "description": "The member can publish a set for this workspace."},
+          "check": {"type": "boolean", "description": "The member can check the workspace's sets with the installed kernel."},
           "namespace": {"type": "string", "format": "uri", "description": "The address the sets of this workspace are under. Absent on an installation that has no public address."},
           "bundles": {"type": "array", "items": {"$ref": "#/components/schemas/PublishedAssetBundle"}}
         },
-        "required": ["publish", "bundles"],
+        "required": ["publish", "check", "bundles"],
+        "additionalProperties": false
+      },
+      "AssetBundleCheck": {
+        "type": "object",
+        "description": "Whether the installed kernel loads a stored set.",
+        "properties": {
+          "id": {"$ref": "#/components/schemas/Sha256", "description": "The identifier of the set."},
+          "loads": {"type": "boolean", "description": "The kernel loads every metamodel the set describes and computes the pin the set was stored with."},
+          "reason": {"type": "string", "description": "Why the set does not load: the kernel's reason, or that it computes another pin. Absent when it loads."},
+          "bundledAssetsSha256": {"$ref": "#/components/schemas/Sha256", "description": "The bundled assets of the installed kernel, which the set was loaded beside."}
+        },
+        "required": ["id", "loads", "bundledAssetsSha256"],
         "additionalProperties": false
       },
       "NewAssetBundle": {

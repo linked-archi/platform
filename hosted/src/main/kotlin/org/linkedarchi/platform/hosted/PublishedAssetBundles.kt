@@ -48,6 +48,12 @@ data class PublishedAssetBundle(val id: String, val sha256: String, val namespac
 internal class ServedAssetDocument(val sha256: String, val content: ByteArray)
 
 /**
+ * What the installed kernel made of a stored set: whether it [loads], the kernel's or the platform's [reason] when it
+ * does not, and the bundled set of that kernel it was loaded beside.
+ */
+internal class SetCheck(val id: String, val loads: Boolean, val reason: String?, val bundledAssets: String)
+
+/**
  * The files of published sets in the directory the model codec reads. The database is their record: a bundle
  * the directory lacks is written from it before the codec, or a route, reads it. The codec checks every file
  * against the index each time, so a copy is never trusted for more than being there.
@@ -60,6 +66,12 @@ internal class PublishedAssetFiles(private val jdbc: JdbcClient, private val dir
         val paths = jdbc.sql("SELECT path FROM hosted_asset_bundle_documents WHERE bundle_id = :id").param("id", bundleId)
             .query(String::class.java).list().filterNotNull()
         if (paths.isEmpty() || (listOf("$bundleId.json") + paths).all { Files.isRegularFile(root.resolve(it), NOFOLLOW_LINKS) }) return
+        val stored = stored(bundleId)
+        write(root, bundleId, stored.index, stored.documents)
+    }
+
+    /** The index and the documents of the stored bundle [bundleId], as the database keeps them. */
+    fun stored(bundleId: String): StoredBundle {
         val index = jdbc.sql("SELECT index_bytes FROM hosted_asset_bundles WHERE bundle_id = :id").param("id", bundleId)
             .query(ByteArray::class.java).single()
         val documents = jdbc.sql("""
@@ -67,8 +79,10 @@ internal class PublishedAssetFiles(private val jdbc: JdbcClient, private val dir
               JOIN hosted_asset_documents d ON d.sha256 = e.sha256 WHERE e.bundle_id = :id
         """.trimIndent()).param("id", bundleId)
             .query { row, _ -> StoredDocument(row.getString(1), row.getString(2), row.getBytes(3)) }.list()
-        write(root, bundleId, index, documents)
+        return StoredBundle(index, documents)
     }
+
+    class StoredBundle(val index: ByteArray, val documents: List<StoredDocument>)
 
     class StoredDocument(val path: String, val sha256: String, val content: ByteArray)
 
@@ -127,7 +141,7 @@ internal class PublishedAssetBundles(
     private val origin = origin.trim().takeIf { it.isNotEmpty() }?.also {
         require(publicOrigin.matches(it)) { "The public origin is a scheme and host, such as https://platform.example.org." }
     }
-    // A publication holds its documents in memory and runs the codec once.
+    // A publication, and the check of a stored set, holds the set's documents in memory and runs the codec: one at a time.
     private val publications = Semaphore(1)
 
     /** Whether this installation publishes sets: it knows its address, and has the codec and the directory it reads. */
@@ -140,6 +154,9 @@ internal class PublishedAssetBundles(
     /** Whether a member with [role] publishes sets for this workspace on this installation. */
     fun publishes(tenantId: String, workspaceId: String, role: String): Boolean =
         offered && role == "administrator" && namespace(tenantId, workspaceId) != null
+
+    /** Whether a member with [role] checks the workspace's stored sets on this installation: it runs the codec. */
+    fun checks(role: String): Boolean = role == "administrator" && backends.codec != null
 
     /** Refuses an account that is not an administrator of the workspace: asked before a set is read from a request. */
     fun requirePublisher(tenantId: String, workspaceId: String, principal: HostedPrincipal) = authorize(tenantId, workspaceId, principal)
@@ -167,7 +184,11 @@ internal class PublishedAssetBundles(
      * model of the workspace may then adopt it. A set of another workspace, or none, is null.
      */
     fun pin(tenantId: String, workspaceId: String, bundleId: String): String? =
-        if (!offered || !publishedBundleId.matches(bundleId)) null else jdbc.sql("""
+        if (!offered) null else storedPin(tenantId, workspaceId, bundleId)
+
+    /** The pin the set [bundleId] was stored with, when this workspace published it. */
+    private fun storedPin(tenantId: String, workspaceId: String, bundleId: String): String? =
+        if (!publishedBundleId.matches(bundleId)) null else jdbc.sql("""
             SELECT sha256 FROM hosted_asset_bundles
              WHERE bundle_id = :id AND tenant_id = :tenantId AND workspace_id = :workspaceId
         """.trimIndent()).param("id", bundleId).param("tenantId", tenantId).param("workspaceId", workspaceId)
@@ -211,7 +232,7 @@ internal class PublishedAssetBundles(
         if (!offered || codec == null || root == null)
             throw AssetBundleFailure(503, "unavailable", "This installation does not publish metamodel sets for this workspace.")
         val set = describe(root, submitted)
-        if (!publications.tryAcquire()) throw AssetBundleFailure(503, "unavailable", "Another set is being published. Retry shortly.")
+        if (!publications.tryAcquire()) busy()
         try {
             // The same set is the same bundle: its identifier covers every IRI, and so the address.
             read(set.id)?.let { return it to false }
@@ -241,6 +262,39 @@ internal class PublishedAssetBundles(
         } finally { publications.release() }
     }
 
+    /**
+     * Loads a stored set of this workspace through the installed kernel, as a version pinned to it is read, for an
+     * administrator. A kernel the installation takes later may no longer load a set stored before it, and a version
+     * on that set then fails when it is read: the check says so first. The set loads when the kernel loads every
+     * metamodel it describes and computes the pin the set was stored with. Nothing is stored or changed.
+     */
+    internal fun check(tenantId: String, workspaceId: String, principal: HostedPrincipal, bundleId: String): SetCheck {
+        authorize(tenantId, workspaceId, principal, action = "Checking a metamodel set")
+        val codec = backends.codec
+            ?: throw AssetBundleFailure(503, "unavailable", "This installation does not check metamodel sets.")
+        val pin = storedPin(tenantId, workspaceId, bundleId) ?: missing()
+        if (!publications.tryAcquire()) busy()
+        try {
+            // From the database, which is the record, away from the directory in use: a copy there is not what is checked.
+            val stored = backends.published.stored(bundleId)
+            return staged { stage ->
+                PublishedAssetFiles.write(stage, bundleId, stored.index, stored.documents)
+                val inspected = try { codec.inspect(bundleId, stage) }
+                catch (failure: EditingFailure) {
+                    // The kernel's own sentence. Its refusal names no bundled set: the codec says which one it has.
+                    return@staged SetCheck(bundleId, false, failure.message ?: "The set could not be loaded.", codec.describe().installed)
+                }
+                if (inspected.sha256 == pin) SetCheck(bundleId, true, null, inspected.bundledAssets)
+                // A version on the set names the stored pin, and is read only on a set that has it.
+                else SetCheck(bundleId, false, "The installed kernel computes another pin for this set than the one it was " +
+                    "stored with, so no version pinned to it can be read.", inspected.bundledAssets)
+            }
+        } catch (failure: IOException) {
+            logger.warn("Metamodel set check failed ({})", failure.javaClass.simpleName)
+            throw AssetBundleFailure(503, "unavailable", "The metamodel set could not be checked. Retry later.")
+        } finally { publications.release() }
+    }
+
     /** The document published at [url], for anyone who asks: as the latest revision of its address has it. */
     internal fun served(url: String): ServedAssetDocument? = jdbc.sql("""
         SELECT e.sha256, d.content FROM hosted_asset_bundle_documents e
@@ -261,7 +315,8 @@ internal class PublishedAssetBundles(
     /** The address a request for [path] on this installation stands for, or null without a public origin. */
     internal fun address(path: String): String? = origin?.let { it + path }
 
-    private fun authorize(tenantId: String, workspaceId: String, principal: HostedPrincipal, lock: Boolean = false) {
+    private fun authorize(tenantId: String, workspaceId: String, principal: HostedPrincipal, lock: Boolean = false,
+                          action: String = "Publishing a metamodel set") {
         val role = jdbc.sql("""
             SELECT m.role FROM workspaces w
               JOIN workspace_memberships m ON m.tenant_id = w.tenant_id AND m.workspace_id = w.id
@@ -270,8 +325,7 @@ internal class PublishedAssetBundles(
             .param("tenantId", tenantId).param("workspaceId", workspaceId)
             .param("issuer", principal.issuer).param("subject", principal.subject)
             .query(String::class.java).optional().orElse(null) ?: missing()
-        if (role != "administrator")
-            throw AssetBundleFailure(403, "forbidden", "Publishing a metamodel set requires an administrator of the workspace.")
+        if (role != "administrator") throw AssetBundleFailure(403, "forbidden", "$action requires an administrator of the workspace.")
     }
 
     /** Checks the submitted documents and their addresses, and names the bundle by its entries. */
@@ -461,6 +515,7 @@ internal class PublishedAssetBundles(
             "(?:#[^\\s\\p{Cntrl}#<>\"{}|\\\\^`]*)?")
 
         fun missing(): Nothing = throw AssetBundleFailure(404, "not_found", "The requested resource was not found.")
+        fun busy(): Nothing = throw AssetBundleFailure(503, "unavailable", "Another set is being published or checked. Retry shortly.")
         fun invalid(message: String): Nothing = throw AssetBundleFailure(422, "invalid_asset_bundle", message)
         fun outside(root: String): Nothing =
             invalid("Every document of a set is under one address of the form ${root}<extension>/<version>/<document>.")

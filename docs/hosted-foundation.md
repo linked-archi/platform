@@ -231,6 +231,11 @@ the digests of the kernel releases in order and refuses to run on assets that ar
 - **The Workspace page names the earlier digests.** Where the page's assets are those the codec has
   installed, the page gives Workspace the earlier digests the codec reads with them, and Workspace opens
   a version pinned to one of them on the page's assets.
+- **An administrator checks the published sets.** A newer kernel may not load a set an earlier one
+  loaded, and a version pinned to such a set fails when it is read. The
+  [check](#check-a-set-with-the-installed-kernel) says which sets load before anyone reads one. Run it
+  right after the upgrade: until a change is published on the newer kernel, the release before can be
+  installed again as it was.
 
 The codec and the Workspace archive of one release are built on the same kernel. Take the registry dump
 and the store backup before the upgrade, as for any release.
@@ -238,7 +243,7 @@ and the store backup before the upgrade, as for any release.
 Qualify the change from the installed kernel to a later release, on Git and RDF4J. The run stores models,
 a published set, a model on that set and an open review with the checkout's codec. It then serves the same
 registry and stores with a codec built from the same sources on the later kernel, and checks the stored
-history, changes, merges in both directions, the audit and the refusal by the earlier codec.
+set, the stored history, changes, merges in both directions, the audit and the refusal by the earlier codec.
 
 ```sh
 make qualify-kernel-upgrade NEXT_KERNEL=<later kernel version> STUDIO_ENGINE=/path/to/metamodel-engine/index.cjs
@@ -337,8 +342,8 @@ the reason. The answer to a stored set is HTTP 201 with its record:
 - The same set is the same bundle: sending it again answers HTTP 200 with the stored record.
 - A published set is not changed and not removed. Another set under its address is its
   [next revision](#publish-a-revision-of-a-set).
-- One set is checked at a time. A second request in that time is refused with HTTP 503 and can be sent
-  again.
+- One set is published or [checked](#check-a-set-with-the-installed-kernel) at a time. Another request
+  in that time is refused with HTTP 503 and can be sent again.
 
 Each publication is recorded as a `workspace.asset-bundle.publish` audit event with the bundle, its pin,
 its address, its revision and the digest of the bundled assets the kernel loaded it beside, in the same
@@ -368,6 +373,36 @@ another set is stored under its address is refused with HTTP 503, and can be sen
 
 Publishing a revision changes no model: a version keeps the revision it pins until a change
 [moves it](#move-a-model-to-another-revision).
+
+### Check a set with the installed kernel
+
+A set is loaded through the kernel when it is published, and again each time a version pinned to it is
+read. After the installation [takes a newer kernel](#take-a-newer-kernel), an administrator checks that
+the kernel still loads each set. In Workspace, **Check with this platform's kernel** under
+**Administration → Metamodel sets** checks the listed sets one after the other and shows which load.
+The requests below are the ones it makes.
+
+```http
+POST /api/v1/tenants/example/workspaces/architecture/asset-bundles/{id}/check
+```
+
+The request has no body and carries the session CSRF header. The platform loads the set as the database
+keeps it through the installed kernel, beside the kernel's bundled assets, as it does to read a version
+pinned to the set, and answers HTTP 200:
+
+| Field | Holds |
+| --- | --- |
+| `id` | The set's identifier |
+| `loads` | `true` when the kernel loads every metamodel the set describes and computes the pin the set was stored with |
+| `reason` | Why the set does not load: the kernel's reason, or that it computes another pin, which no version on the set can be read with. Absent when the set loads |
+| `bundledAssetsSha256` | The digest of the bundled assets of the installed kernel, which the set was loaded beside |
+
+- An administrator of the workspace checks its sets on an installation that has the codec: the list
+  says so as `check`. Another member gets HTTP 403, and a set of another workspace HTTP 404.
+- The check stores nothing and changes nothing, and writes no audit record. A set that does not load
+  stays as it was stored, and so does every version pinned to it.
+- One set is checked at a time, and not while a set is being published: a request in that time is
+  refused with HTTP 503 and can be sent again.
 
 ### Read a published document
 

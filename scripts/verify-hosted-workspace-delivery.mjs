@@ -348,7 +348,7 @@ async function qualifyMetamodelSets(browser, model, publication, directory) {
     // The administrator publishes sets and writes the whole model. Whether a model can take a set is not said
     // here: the open one is on a bundle of its own, and Workspace offers it none.
     assert.deepEqual(access.assetBundles, { publish: true, adopt: true });
-    assert.deepEqual(await json(admin, setsPath), { publish: true, namespace: workspaceNamespace, bundles: [] });
+    assert.deepEqual(await json(admin, setsPath), { publish: true, check: true, namespace: workspaceNamespace, bundles: [] });
     await get(anonymous.request, new URL(shapes.address).pathname, 404, 'text/turtle');
     await checks.checkNoMetamodelSets(admin.workspace, workspaceNamespace);
 
@@ -565,8 +565,8 @@ function versionUrl(text) {
  * An administrator publishes, in Administration, the next revision of the set at its address (hosted W08 step
  * 2d): the documents' next version, which names the support tier otherwise and adds an optional field for the
  * support hours. The section says which revision the files become before anything is sent, and lists both
- * revisions once the platform holds the second. Anyone then reads the latest revision at a document's address,
- * and each revision at the version IRIs of its documents.
+ * revisions once the platform holds the second; checked with the kernel the platform runs, each loads. Anyone then
+ * reads the latest revision at a document's address, and each revision at the version IRIs of its documents.
  */
 async function qualifyRevision(browser, model, publication, directory, first) {
   const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'metamodel-set-checks.mjs')).href);
@@ -598,7 +598,24 @@ async function qualifyRevision(browser, model, publication, directory, first) {
     assert.deepEqual(created.documents.map(document => [document.iri, document.sha256]).sort(),
       documents.map(document => [document.iri, document.sha256]).sort());
     await checks.checkMetamodelSetPublished(admin.workspace, shown, { revision: 2 });
-    assert.deepEqual((await json(admin, setsPath)).bundles.map(bundle => [bundle.id, bundle.revision]), [[first.id, 1], [created.id, 2]]);
+    const listed = await json(admin, setsPath);
+    assert.deepEqual(listed.bundles.map(bundle => [bundle.id, bundle.revision]), [[first.id, 1], [created.id, 2]]);
+    assert.equal(listed.check, true);
+
+    // The administrator checks both revisions with the kernel the platform runs: one set at a time, each loads, and
+    // the check stores nothing.
+    await checks.checkMetamodelSetsLoad(admin.workspace, publication.namespace, [1, 2]);
+    const answers = await Promise.all([first.id, created.id].map(id => {
+      const answer = admin.responses.get(`${setsPath}/${id}/check`);
+      assert(answer, `The Workspace checked ${id}`);
+      return answer.json();
+    }));
+    assert.deepEqual(answers.map(({ id, loads }) => [id, loads]), [[first.id, true], [created.id, true]]);
+    for (const answer of answers) {
+      assert.deepEqual(Object.keys(answer).sort(), ['bundledAssetsSha256', 'id', 'loads']);
+      assert.match(answer.bundledAssetsSha256, /^[a-f0-9]{64}$/);
+    }
+    assert.deepEqual((await json(admin, setsPath)).bundles, listed.bundles);
 
     // Anyone reads the latest revision at a document's address, and each revision at its documents' version IRIs.
     for (const [index, document] of documents.entries()) {
@@ -611,7 +628,8 @@ async function qualifyRevision(browser, model, publication, directory, first) {
     }
     assert.deepEqual(admin.errors, []);
     console.log(`PASS Workspace ${config.package.version} publishes revision 2 of ${created.namespace} as ${created.id}: ` +
-      'the revision told before sending, both revisions listed, the latest at each address and each at its version IRIs');
+      'the revision told before sending, both revisions listed and each loading with the platform\'s kernel, the latest ' +
+      'at each address and each at its version IRIs');
     return { id: created.id, sha256: created.sha256, revision: created.revision };
   } finally {
     await anonymous.close();

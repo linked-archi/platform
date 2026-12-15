@@ -3,7 +3,10 @@ package org.linkedarchi.platform.hosted
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.time.Duration
 import java.util.HexFormat
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -97,11 +100,19 @@ class HostedAssetBundlePublicationIntegrationTest {
                         revised = verifyRevisions(admin, csrf, site, set, revisions, bundle, publication, bundles)
                         assertEquals(listOf(10, 2, 10, 8), stored(postgres))
                         assertEquals(listOf(record(bundle), record(revised)), audit(postgres, site))
+
+                        // The installed kernel loads each revision as the database keeps it, and the check changes nothing.
+                        assertTrue(admin.expect(200, site.sets).required("check").asBoolean())
+                        for (published in listOf(bundle, revised))
+                            assertEquals(checked(published, bundledAssets), admin.expect(200, site.check(published), "POST", null, csrf))
+                        assertEquals(listOf(10, 2, 10, 8), stored(postgres))
+                        assertEquals(listOf(record(bundle), record(revised)), audit(postgres, site))
                     }
                     browser(app).use { viewer ->
                         viewer.login(issuer, "viewer")
                         val listed = viewer.expect(200, site.sets)
                         assertFalse(listed.required("publish").asBoolean())
+                        assertFalse(listed.required("check").asBoolean())
                         assertEquals(listOf(bundle, revised), listed.required("bundles").values().toList())
                     }
                     verifyOpenDocuments(app, site, later, versions, namespace)
@@ -141,14 +152,19 @@ class HostedAssetBundlePublicationIntegrationTest {
                         val csrf = admin.login(issuer, "admin")
                         val listed = admin.expect(200, site.sets)
                         assertFalse(listed.required("publish").asBoolean())
+                        // Without the codec no set is checked either.
+                        assertFalse(listed.required("check").asBoolean())
                         assertFalse(listed.has("namespace"))
                         assertEquals(0, listed.required("bundles").size())
                         val document = Document("${site.root}operations/1.0.0/onto#", "onto.ttl", "# Nothing is read here.\n")
                         assertEquals("unavailable", admin.expect(503, site.sets, "POST", body(listOf(document)), csrf).text("code"))
+                        val check = "${site.sets}/${"a".repeat(64)}/check"
+                        assertEquals("unavailable", admin.expect(503, check, "POST", null, csrf).text("code"))
                         // The role is asked first: what an installation offers is not told to an account that may not use it.
                         browser(app).use { viewer ->
                             val viewerCsrf = viewer.login(issuer, "viewer")
                             assertEquals("forbidden", viewer.expect(403, site.sets, "POST", body(listOf(document)), viewerCsrf).text("code"))
+                            assertEquals("forbidden", viewer.expect(403, check, "POST", null, viewerCsrf).text("code"))
                         }
                     }
                     browser(app).use { anonymous ->
@@ -156,6 +172,85 @@ class HostedAssetBundlePublicationIntegrationTest {
                         anonymous.expectResponse(404, "/meta/${site.tenant}/${site.workspace}/operations/1.0.0/onto/1.0.0", headers = TURTLE)
                     }
                     assertEquals(listOf(0, 0, 0, 0), stored(postgres))
+                }
+            }
+        }
+    }
+
+    /**
+     * An administrator asks whether the installed kernel loads each stored set: the set as the database keeps it is
+     * loaded as a version on it would be, one set at a time, and nothing changes. A stand-in codec answers as the
+     * test says.
+     */
+    @Test
+    fun `an administrator checks each stored set with the installed kernel`() {
+        val site = Site("acme", "architecture", "https://platform.qualification.example.org")
+        val codec = StandInCodec(Files.createDirectory(temporary.resolve("codec")))
+        val bundles = Files.createDirectory(temporary.resolve("bundles"))
+        val namespace = "${site.root}operations/1.0.0/"
+        val set = listOf("metamodel#Operations", "onto#").map { iri ->
+            Document("$namespace$iri", "operations-${iri.substringBefore('#')}.ttl", "<$namespace$iri> a <http://www.w3.org/2002/07/owl#Ontology> .\n")
+        }
+        postgres().use { postgres ->
+            postgres.start()
+            SyntheticOidcIssuer().use { issuer ->
+                start(postgres, issuer, "--linked-archi.models.codec=${codec.entry}", "--linked-archi.models.bundle-directory=$bundles",
+                    "--linked-archi.web.public-origin=${site.origin}").use { app ->
+                    seed(postgres, issuer.issuerUri, site)
+                    val bundledAssets = CanonicalModelCodec(codec.entry).describe().installed
+                    browser(app).use { admin ->
+                        val csrf = admin.login(issuer, "admin")
+                        val bundle = admin.expect(201, site.sets, "POST", body(set), csrf)
+                        val check = site.check(bundle)
+                        assertTrue(admin.expect(200, site.sets).required("check").asBoolean())
+                        val before = Triple(stored(postgres), events(postgres), files(bundles))
+                        assertEquals(checked(bundle, bundledAssets), admin.expect(200, check, "POST", null, csrf))
+
+                        // The kernel's reason, as text, and the bundled set of the kernel that gave it.
+                        codec.answer("refuses")
+                        assertEquals(checked(bundle, bundledAssets, "The set could not load its metamodel ${namespace}metamodel#Operations."),
+                            admin.expect(200, check, "POST", null, csrf))
+                        // A kernel that computes another pin reads no version pinned to the set.
+                        codec.answer("repins")
+                        assertEquals(checked(bundle, bundledAssets, "The installed kernel computes another pin for this set than the one " +
+                            "it was stored with, so no version pinned to it can be read."), admin.expect(200, check, "POST", null, csrf))
+
+                        // The database is what is checked: the directory the codec reads versions from is neither read nor written.
+                        codec.answer("loads")
+                        Files.walk(bundles).use { paths -> paths.filter(Files::isRegularFile).forEach(Files::delete) }
+                        assertEquals(checked(bundle, bundledAssets), admin.expect(200, check, "POST", null, csrf))
+
+                        // One set at a time: while a check runs, another check and a publication are told to retry.
+                        codec.answer("waits")
+                        val running = CompletableFuture.supplyAsync { admin.expect(200, check, "POST", null, csrf) }
+                        codec.awaitHeld()
+                        for ((path, sent) in listOf(check to null, site.sets to body(set))) {
+                            val refused = admin.expect(503, path, "POST", sent, csrf)
+                            assertEquals(listOf("unavailable", "Another set is being published or checked. Retry shortly."),
+                                listOf(refused.text("code"), refused.text("message")))
+                        }
+                        codec.release()
+                        assertEquals(checked(bundle, bundledAssets), running.get(15, TimeUnit.SECONDS))
+                        assertEquals(Triple(before.first, before.second, emptyList<Path>()), Triple(stored(postgres), events(postgres), files(bundles)))
+
+                        // Only a set of this workspace, named by its identifier, and only with the session's CSRF token.
+                        admin.expect(403, check, "POST")
+                        for (missing in listOf("b".repeat(64), "B".repeat(64), "operations"))
+                            assertEquals("not_found", admin.expect(404, "${site.sets}/$missing/check", "POST", null, csrf).text("code"))
+                        assertEquals("forbidden", admin.expect(403, check.replace("/${site.workspace}/", "/other/"), "POST", null, csrf).text("code"))
+                        browser(app).use { neighbour ->
+                            val neighbourCsrf = neighbour.login(issuer, NEIGHBOUR)
+                            assertEquals("not_found", neighbour.expect(404, check.replace("/${site.workspace}/", "/other/"), "POST", null, neighbourCsrf).text("code"))
+                            assertEquals("not_found", neighbour.expect(404, check, "POST", null, neighbourCsrf).text("code"))
+                        }
+                    }
+                    browser(app).use { viewer ->
+                        val csrf = viewer.login(issuer, "viewer")
+                        val bundle = viewer.expect(200, site.sets).required("bundles").values().single()
+                        assertFalse(viewer.expect(200, site.sets).required("check").asBoolean())
+                        assertEquals("forbidden", viewer.expect(403, site.check(bundle), "POST", null, csrf).text("code"))
+                    }
+                    browser(app).use { anonymous -> assertTrue(anonymous.status("${site.sets}/${"a".repeat(64)}/check", "POST") in setOf(401, 403)) }
                 }
             }
         }
@@ -169,24 +264,31 @@ class HostedAssetBundlePublicationIntegrationTest {
             val missing = anonymous.expectResponse(404, path(set.first().iri, site), headers = TURTLE)
             assertEquals("*", missing.headers().firstValue("Access-Control-Allow-Origin").orElseThrow())
         }
+        val check = "${site.sets}/${"a".repeat(64)}/check"
         browser(app).use { outsider ->
             val csrf = outsider.login(issuer, "outsider")
             outsider.expect(404, site.sets)
             assertEquals("not_found", outsider.expect(404, site.sets, "POST", body(set), csrf).text("code"))
+            assertEquals("not_found", outsider.expect(404, check, "POST", null, csrf).text("code"))
         }
         for (subject in listOf("viewer", "curator")) browser(app).use { member ->
             val csrf = member.login(issuer, subject)
             val listed = member.expect(200, site.sets)
             assertFalse(listed.required("publish").asBoolean())
+            assertFalse(listed.required("check").asBoolean())
             assertEquals(site.root, listed.text("namespace"))
             assertEquals(0, listed.required("bundles").size())
             assertEquals("forbidden", member.expect(403, site.sets, "POST", body(set), csrf).text("code"))
+            assertEquals("Checking a metamodel set requires an administrator of the workspace.",
+                member.expect(403, check, "POST", null, csrf).text("message"))
             // Without the session's CSRF token no request changes anything.
             member.expect(403, site.sets, "POST", body(set))
         }
         browser(app).use { admin ->
             val csrf = admin.login(issuer, "admin")
             assertTrue(admin.expect(200, site.sets).required("publish").asBoolean())
+            assertTrue(admin.expect(200, site.sets).required("check").asBoolean())
+            assertEquals("not_found", admin.expect(404, check, "POST", null, csrf).text("code"))
             // The role is the one held in the workspace asked for: this administrator is a viewer of the other workspace.
             assertFalse(admin.expect(200, site.otherSets).required("publish").asBoolean())
             assertEquals("forbidden", admin.expect(403, site.otherSets, "POST", body(set), csrf).text("code"))
@@ -524,6 +626,84 @@ class HostedAssetBundlePublicationIntegrationTest {
         val root = "$origin/meta/$tenant/$workspace/"
         val sets = "/api/v1/tenants/$tenant/workspaces/$workspace/asset-bundles"
         val otherSets = "/api/v1/tenants/$tenant/workspaces/other/asset-bundles"
+        fun check(bundle: JsonNode) = "$sets/${bundle.text("id")}/check"
+    }
+
+    /** All audit records: a check of a set writes none. */
+    private fun events(postgres: PostgreSQLContainer): Int = db(postgres).use { db ->
+        db.prepareStatement("SELECT count(*) FROM audit_events").use { it.executeQuery().use { rows -> rows.next(); rows.getInt(1) } }
+    }
+
+    /**
+     * A model codec that reads a sealed bundle as the codec does, every document against the SHA-256 its index gives
+     * it, and then answers as the test says: the set `loads`, the kernel `refuses` it, or it `repins` it, computing
+     * another pin than the one it computed when the set was published. In the mode `waits`, the first set it reads
+     * is held until the test releases it, and then loads; any other loads at once.
+     */
+    private class StandInCodec(folder: Path) {
+        val entry: Path = folder.resolve("model-codec.cjs").also { Files.writeString(it, SCRIPT) }
+        private val answer = folder.resolve("answer")
+        private val held = folder.resolve("held")
+        private val released = folder.resolve("released")
+
+        init { answer("loads") }
+
+        fun answer(mode: String) {
+            Files.deleteIfExists(held)
+            Files.deleteIfExists(released)
+            Files.writeString(answer, mode)
+        }
+
+        /** Returns once a set is held in the mode `waits`. */
+        fun awaitHeld() {
+            val until = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+            while (!Files.exists(held)) {
+                check(System.nanoTime() < until) { "The stand-in codec holds no set." }
+                Thread.sleep(20)
+            }
+        }
+
+        fun release() { Files.writeString(released, "") }
+
+        private companion object {
+            val SCRIPT = """
+                'use strict';
+                const fs = require('node:fs');
+                const path = require('node:path');
+                const crypto = require('node:crypto');
+                const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+                const BUNDLED = sha256('stand-in bundled assets');
+
+                function run() {
+                  const request = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+                  if (request.describe) return [{ bundledAssetsSha256: BUNDLED, earlierBundledAssetsSha256: [] }, 0];
+                  const mode = fs.readFileSync(path.join(__dirname, 'answer'), 'utf8').trim();
+                  const index = fs.readFileSync(path.join(request.bundleDirectory, request.bundleId + '.json'));
+                  const documents = JSON.parse(index.toString('utf8')).documents;
+                  for (const document of documents) {
+                    if (sha256(fs.readFileSync(path.join(request.bundleDirectory, document.path))) !== document.sha256)
+                      return [{ error: 'A sealed metamodel document failed its SHA-256 or size check.' }, 2];
+                  }
+                  const held = path.join(__dirname, 'held');
+                  if (mode === 'waits' && !fs.existsSync(held)) {
+                    fs.writeFileSync(held, '');
+                    const pause = new Int32Array(new SharedArrayBuffer(4));
+                    for (let waited = 0; !fs.existsSync(path.join(__dirname, 'released')); waited += 20) {
+                      if (waited > 20000) return [{ error: 'The test released no set.' }, 1];
+                      Atomics.wait(pause, 0, 0, 20);
+                    }
+                  }
+                  if (mode === 'refuses') return [{ error: 'The set could not load its metamodel ' + documents[0].iri + '.' }, 2];
+                  const pin = sha256((mode === 'repins' ? 'another formula' : 'stand-in') + '\n' + request.bundleId + '\n' + sha256(index));
+                  return [{ assetBundle: { id: request.bundleId, sha256: pin }, bundledAssetsSha256: BUNDLED,
+                    metamodels: [{ iri: documents[0].iri, name: 'Operations', version: '1.0' }] }, 0];
+                }
+
+                const [answer, code] = run();
+                process.stdout.write(JSON.stringify(answer));
+                process.exitCode = code;
+            """.trimIndent() + "\n"
+        }
     }
 
     private companion object {
@@ -539,6 +719,14 @@ class HostedAssetBundlePublicationIntegrationTest {
         fun digest(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
         fun body(documents: List<Document>): String = json.writeValueAsString(mapOf("public" to true, "documents" to documents.map(Document::entry)))
+
+        /** The answer of a check of [bundle] beside the bundled set [bundledAssets]: it loads, or it does not for [reason]. */
+        fun checked(bundle: JsonNode, bundledAssets: String, reason: String? = null): JsonNode = json.valueToTree(buildMap<String, Any> {
+            put("id", bundle.text("id"))
+            put("loads", reason == null)
+            reason?.let { put("reason", it) }
+            put("bundledAssetsSha256", bundledAssets)
+        })
 
         /** Where a document is asked for: its IRI on this installation, without the fragment. */
         fun path(iri: String, site: Site): String = iri.removePrefix(site.origin).substringBefore('#')

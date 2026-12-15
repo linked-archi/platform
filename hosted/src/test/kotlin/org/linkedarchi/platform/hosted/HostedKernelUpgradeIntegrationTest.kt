@@ -73,6 +73,8 @@ class HostedKernelUpgradeIntegrationTest {
                     seed(postgres, issuer.issuerUri, site, models)
                     Actors(app, issuer).use { actors ->
                         val bundle = actors["admin"].post(201, site.sets, mapOf("public" to true, "documents" to documents))
+                        // The kernel that stored the set loads it, beside its own bundled set.
+                        assertEquals(checked(bundle, sets.earlier), actors["admin"].post(200, site.check(bundle)))
                         Stored(bundle, models.associateWith { model ->
                             if (model.adopts) storeAdopted(actors, model, terms, bundle, sets) else storePlain(actors, model, sets)
                         })
@@ -85,8 +87,14 @@ class HostedKernelUpgradeIntegrationTest {
                 start(postgres, issuer, *properties(after)).use { app ->
                     Actors(app, issuer).use { actors ->
                         // A set is identified by what it holds: the kernel beside it leaves it its identifier.
-                        val listed = actors["admin"].browser.expect(200, site.sets).required("bundles").values().single()
+                        val list = actors["admin"].browser.expect(200, site.sets)
+                        val listed = list.required("bundles").values().single()
                         assertEquals(pinOf(stored.bundle), pinOf(listed))
+                        // An administrator checks the stored set with the newer kernel before any version on it is read.
+                        assertTrue(list.required("check").asBoolean())
+                        assertEquals(checked(stored.bundle, sets.installed), actors["admin"].post(200, site.check(stored.bundle)))
+                        assertFalse(actors["viewer"].browser.expect(200, site.sets).required("check").asBoolean())
+                        assertEquals("forbidden", actors["viewer"].post(403, site.check(stored.bundle)).text("code"))
                         val again = actors["admin"].post(200, site.sets, mapOf("public" to true, "documents" to documents))
                         assertEquals(pinOf(stored.bundle), pinOf(again))
 
@@ -318,6 +326,7 @@ class HostedKernelUpgradeIntegrationTest {
 
     private class Site(val tenant: String, val workspace: String, val origin: String) {
         val sets = "/api/v1/tenants/$tenant/workspaces/$workspace/asset-bundles"
+        fun check(bundle: JsonNode) = "$sets/${bundle.text("id")}/check"
     }
 
     private class Model(val tenant: String, val id: String, val backend: String, val adopts: Boolean, val main: String, val seed: String) {
@@ -341,8 +350,8 @@ class HostedKernelUpgradeIntegrationTest {
     }
 
     private class Actor(val browser: HostedTestBrowser, private val csrf: HostedCsrf) {
-        fun post(status: Int, path: String, body: Map<String, Any>): JsonNode =
-            browser.expect(status, path, "POST", json.writeValueAsString(body), csrf)
+        fun post(status: Int, path: String, body: Map<String, Any>? = null): JsonNode =
+            browser.expect(status, path, "POST", body?.let(json::writeValueAsString), csrf)
     }
 
     private companion object {
@@ -364,6 +373,10 @@ class HostedKernelUpgradeIntegrationTest {
         fun pinOf(node: JsonNode): Map<String, String> = mapOf("id" to node.text("id"), "sha256" to node.text("sha256"))
 
         fun bundled(sha256: String): Map<String, String> = mapOf("id" to "la-gram-bundled", "sha256" to sha256)
+
+        /** The answer of a check of [bundle] that loaded beside the bundled set [sha256]. */
+        fun checked(bundle: JsonNode, sha256: String): JsonNode =
+            json.valueToTree(linkedMapOf<String, Any>("id" to bundle.text("id"), "loads" to true, "bundledAssetsSha256" to sha256))
 
         fun statement(role: String, entity: String, predicate: String, obj: String) =
             "<${SHOP}graph/$role> { <$SHOP$entity> <$predicate> $obj . }\n"

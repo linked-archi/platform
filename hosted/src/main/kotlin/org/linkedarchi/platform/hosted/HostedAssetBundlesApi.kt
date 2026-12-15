@@ -24,8 +24,8 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 
 /**
- * The metamodel sets of a workspace: listed for its members, published by its administrators, and each
- * document answered at its IRI to anyone (PD-16).
+ * The metamodel sets of a workspace: listed for its members, published and checked against the installed kernel
+ * by its administrators, and each document answered at its IRI to anyone (PD-16).
  */
 @RestController
 internal class HostedAssetBundlesApi(private val bundles: PublishedAssetBundles) {
@@ -35,6 +35,7 @@ internal class HostedAssetBundlesApi(private val bundles: PublishedAssetBundles)
         val namespace = bundles.namespace(tenantId, workspaceId)
         return buildMap {
             put("publish", bundles.publishes(tenantId, workspaceId, membership.role))
+            put("check", bundles.checks(membership.role))
             // Where a set of this workspace is: an author gives the base address of a set before generating it.
             if (namespace != null) put("namespace", namespace)
             put("bundles", published.map(::record))
@@ -60,6 +61,21 @@ internal class HostedAssetBundlesApi(private val bundles: PublishedAssetBundles)
               @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> =
         ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
             .body(bundles.index(tenantId, workspaceId, user.hostedPrincipal(), bundleId))
+
+    /**
+     * Whether this installation's kernel loads a stored set of the workspace, for its administrators: the reason when
+     * it does not. After the installation takes a newer kernel, a version on a set that no longer loads fails when it
+     * is read; the check says so first, and changes nothing.
+     */
+    @PostMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}/asset-bundles/{bundleId}/check")
+    fun check(@PathVariable tenantId: String, @PathVariable workspaceId: String, @PathVariable bundleId: String,
+              @AuthenticationPrincipal user: OidcUser): Map<String, Any?> {
+        val checked = bundles.check(tenantId, workspaceId, user.hostedPrincipal(), bundleId)
+        return linkedMapOf<String, Any?>("id" to checked.id, "loads" to checked.loads).apply {
+            checked.reason?.let { put("reason", it) }
+            put("bundledAssetsSha256", checked.bundledAssets)
+        }
+    }
 
     /** One document of that set, named by the SHA-256 its index gives it. */
     @GetMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}/asset-bundles/{bundleId}/documents/{sha256}")

@@ -364,6 +364,7 @@ class HostedWorkspaceOidcIntegrationTest {
     private fun checkMetamodelSet(browser: HostedTestBrowser, baseUrl: URI, evidence: List<JsonNode>, publication: JsonNode, studio: Path) {
         val listed = browser.expect(200, "/api/v1/tenants/$TENANT/workspaces/$WORKSPACE/asset-bundles")
         assertFalse(listed.required("publish").asBoolean())
+        assertFalse(listed.required("check").asBoolean())
         val bundles = listed.required("bundles").values().toList()
         val folders = listOf(studio.resolve("published"), studio.resolve(publication.required("revisions").text("later")))
         assertEquals(evidence.size, bundles.size)
