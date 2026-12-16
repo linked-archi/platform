@@ -34,6 +34,7 @@ class WorkspaceDeliveryArtifactsTest {
         assertEquals(expected, delivery.assetSha256)
         assertEquals(mapOf("files" to manifest), delivery.assetsManifest)
         assertArrayEquals("export {}".toByteArray(), delivery.buildFile("la-workspace.js"))
+        assertArrayEquals("<!doctype html><title>Studio</title>".toByteArray(), delivery.buildFile("metamodel-studio/index.html"))
         assertNull(delivery.buildFile("package.json"))
         assertNull(delivery.buildFile("README.md"))
         assertNull(delivery.assetFile("la-workspace.js"))
@@ -78,6 +79,17 @@ class WorkspaceDeliveryArtifactsTest {
     }
 
     @Test
+    fun `refuse a build without a page the Workspace frames`() {
+        for (page in listOf("la-gram-session/index.html", "metamodel-studio/index.html")) {
+            val archive = archive(without = "package/dist/$page")
+            val failure = assertThrows(IllegalArgumentException::class.java) {
+                WorkspaceDeliveryArtifacts(archive, digest(Files.readAllBytes(archive)), root, "0".repeat(64))
+            }
+            assertTrue(failure.message.orEmpty().contains("lacks the Workspace module, staged editor or Metamodel Studio page"), page)
+        }
+    }
+
+    @Test
     fun `expect the Workspace package identity and exact version`() {
         for ((name, version) in listOf("@linked.archi/another" to "0.1.0", "@linked.archi/workspace" to "0.1.0-alpha.01")) {
             val archive = archive(name, version)
@@ -87,14 +99,18 @@ class WorkspaceDeliveryArtifactsTest {
         }
     }
 
-    private fun archive(name: String = "@linked.archi/workspace", version: String = "0.0.0",
+    private fun archive(name: String = "@linked.archi/workspace", version: String = "0.0.0", without: String? = null,
                         extra: (TarArchiveOutputStream) -> Unit = {}): Path {
         val archive = root.resolve("workspace.tgz")
+        val entries = mapOf(
+            "package/package.json" to """{"name":"$name","version":"$version"}""",
+            "package/README.md" to "workspace",
+            "package/dist/la-workspace.js" to "export {}",
+            "package/dist/la-gram-session/index.html" to "<!doctype html>",
+            "package/dist/metamodel-studio/index.html" to "<!doctype html><title>Studio</title>",
+        )
         TarArchiveOutputStream(GZIPOutputStream(Files.newOutputStream(archive))).use { tar ->
-            write(tar, "package/package.json", """{"name":"$name","version":"$version"}""")
-            write(tar, "package/README.md", "workspace")
-            write(tar, "package/dist/la-workspace.js", "export {}")
-            write(tar, "package/dist/la-gram-session/index.html", "<!doctype html>")
+            for ((entry, text) in entries) if (entry != without) write(tar, entry, text)
             extra(tar)
         }
         return archive

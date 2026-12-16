@@ -957,8 +957,12 @@ An authenticated link such as `/workspace/?tenant=example&model=another-model` o
 when the account has access and its model version uses the installed bundle, or a sealed extension
 bundle of it that the service can read.
 
-The service checks both pins at startup. It serves the verified client modules, workers, WebAssembly
-and staged la-gram editor under `/workspace/build/<archive-sha256>/`. The model's bundled public
+The service checks both pins at startup, and refuses a build without the two pages Workspace frames:
+la-gram's editing session (`la-gram-session/index.html`) and the Metamodel Studio's page
+(`metamodel-studio/index.html`). It serves the verified client modules, workers, WebAssembly and both
+pages under `/workspace/build/<archive-sha256>/`. Each page has a content security policy of its own
+and may be framed by the same origin only. The studio's licence and notices are served beside it as
+text, since its bundled N3 library carries none of its own. The model's bundled public
 catalogue and its checksum manifest are under `/workspace/metamodel/<bundle-sha256>/`. These
 checksummed static paths can be fetched without a session. The page and all model data use the
 authenticated session and current grants. Workspace still checks the metamodel manifest against
@@ -969,8 +973,10 @@ bundle's index and documents from the version's `asset-bundle` routes with the s
 the pin and opens the model only when it is the version's. An administrator publishes an
 organisation's generated set under **Administration → Metamodel sets**
 ([the requests](#publish-a-metamodel-set-for-a-workspace)), and
-[puts a model on a published set](#put-a-model-on-a-published-set) from the same section. Editing an
-extension there in the Metamodel Studio's own page is planned ([PD-21](decisions.md#pd-21)).
+[puts a model on a published set](#put-a-model-on-a-published-set) from the same section. There, a
+Workspace build that has the Metamodel Studio's page opens it to make a new extension, or the next
+revision of a set from the documents the workspace keeps. The documents the studio hands over are
+published as chosen files are ([PD-21](decisions.md#pd-21)).
 
 To qualify the same bytes intended for deployment, pass the archive and its pin directly. The
 Workspace checkout supplies the browser test dependencies and the installed kernel assets.
@@ -1018,6 +1024,16 @@ the set and declares its metamodel, the version before it keeps the bundled asse
 same pin, has the element. The submission and the publication of the adoption are each recorded once
 with the set, and those of the change after it without one.
 
+Last, the administrator makes sets in the Metamodel Studio's own page, which the service serves from the
+Workspace build ([PD-21](decisions.md#pd-21)). **Edit next revision** opens the set's latest revision there,
+read from the workspace's routes. Unchanged, the studio hands nothing over. With the documents' next version
+it does, and the section says which revision they become before the administrator confirms and publishes
+them. A new extension of ArchiMate 4.0 with one type is made in the studio and published at an address of
+its own. Each set loads with the installed kernel, and anyone reads the studio's documents at their
+addresses and version IRIs. An extension that is discarded sends nothing. The run checks the page's own
+policy and its bytes. After a restart, the sets made in the studio are listed with their documents, and
+each publication has one audit record.
+
 ### Qualify the packaged hosted server
 
 Build the hosted JAR with `./gradlew :hosted:bootJar` from the selected Platform commit. For a staging
@@ -1033,7 +1049,7 @@ Workspace browser qualification against the executable JAR and the codec from th
 ```sh
 make qualify-workspace-delivery \
   WORKSPACE_CHECKOUT=../linked-archi-workspace \
-  WORKSPACE_PACKAGE="$preview_dir/workspace/linked.archi-workspace-0.1.0.tgz" \
+  WORKSPACE_PACKAGE="$preview_dir/workspace/linked.archi-workspace-<version>.tgz" \
   WORKSPACE_SHA256="$workspace_sha256" \
   HOSTED_JAR="$preview_dir/linked-archi-hosted.jar" \
   MODEL_CODEC="$preview_dir/model-codec/dist/model-codec.cjs"

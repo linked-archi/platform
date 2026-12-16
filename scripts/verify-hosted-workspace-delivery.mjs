@@ -712,6 +712,146 @@ async function qualifyMove(browser, backend, model, revision, publication, adopt
   }
 }
 
+const studioFile = 'metamodel-studio/index.html';
+// The Metamodel Studio's page loads only its own files and is framed by this origin alone (PD-21).
+const studioPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
+  "object-src 'none'; base-uri 'none'; frame-ancestors 'self'";
+
+/**
+ * The Metamodel Studio's page as the platform serves it from the Workspace build (PD-21): HTML under its own policy,
+ * framed by this origin alone, with the bytes of the pinned package. Its scripts come from the same build, and the
+ * licence and notices that go with it are answered as text, to anyone.
+ */
+async function checkStudioPage(actor, anonymous) {
+  const page = actor.responses.get(buildPath + studioFile);
+  assert(page, 'The browser framed the Metamodel Studio\'s page from the pinned Workspace build');
+  const headers = page.headers();
+  assert.match(headers['content-type'], /^text\/html;\s*charset=utf-8$/i);
+  assert.equal(headers['content-security-policy'], studioPolicy);
+  assert.equal(headers['x-frame-options'], 'SAMEORIGIN');
+  assert.equal(headers['x-content-type-options'], 'nosniff');
+  assert.equal(headers['x-workspace-version'], config.package.version);
+  assert.match(headers['cache-control'] ?? '', /\bimmutable\b/);
+  assert.equal(sha256(await page.body()), config.package.files[studioFile]);
+  const script = actor.responses.get(`${buildPath}metamodel-studio/js/app.js`);
+  assert(script, 'The Metamodel Studio\'s page loaded its scripts from the same build');
+  assert.match(script.headers()['content-type'], /(?:java|ecma)script/);
+  assert.equal(sha256(await script.body()), config.package.files['metamodel-studio/js/app.js']);
+  for (const file of ['LICENSE', 'NOTICE', 'vendor/N3-LICENSE.md'].map(name => `metamodel-studio/${name}`)) {
+    const notice = await get(anonymous.request, buildPath + file);
+    assert.match(notice.headers()['content-type'], /^text\/plain;\s*charset=utf-8$/i, file);
+    assert.equal(sha256(await notice.body()), config.package.files[file], file);
+  }
+}
+
+/**
+ * An administrator makes sets in the Metamodel Studio's own page, which the platform serves from the Workspace build
+ * (hosted W08, PD-21). Edit next revision reads the set's latest revision where the workspace keeps it, and the studio
+ * opens it as it is: unchanged, it hands nothing over; with the documents' next version it does. The section tells the
+ * revision they become and publishes them once the public reading is confirmed, and what was made stays in the same
+ * page while the dialog is closed. A new extension of the language the model declares is made there and published at
+ * an address of its own. Each set loads with the kernel the platform runs, and anyone reads what the studio made at
+ * its documents' addresses and version IRIs. What is made and discarded sends nothing.
+ */
+async function qualifyStudio(browser, model, publication, latest) {
+  const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'metamodel-set-checks.mjs')).href);
+  const setsPath = `/api/v1/tenants/${config.tenantId}/workspaces/${publication.workspace}/asset-bundles`;
+  const workspaceNamespace = `${publication.origin}/meta/${config.tenantId}/${publication.workspace}/`;
+  const shown = { metamodel: 'Service operations Metamodel', version: '1.0', manifestIri: publication.manifestIri,
+    namespace: publication.namespace, documents: publication.documents.map(({ iri, name }) => ({ name, address: iri.split('#')[0] })) };
+  const languages = ['ArchiMate 4.0 Metamodel, version 4.0'];
+  const heading = `Next revision of ${publication.namespace}`;
+  const admin = await openWorkspace(browser, model, 'admin', false);
+  const anonymous = await browser.newContext();
+  try {
+    const before = await json(admin, setsPath);
+    assert.deepEqual(before.bundles.map(bundle => [bundle.namespace, bundle.revision]), [[publication.namespace, 1], [publication.namespace, 2]]);
+    const stored = before.bundles.find(bundle => bundle.id === latest.id);
+
+    // The studio opens revision 2 as the platform keeps it, read through the administrator's session, and finds it
+    // writes its documents again as they are: nothing has changed until their version does.
+    await checks.editNextRevision(admin.workspace, publication.namespace, 2);
+    assert(admin.responses.has(`${setsPath}/${latest.id}`), 'Workspace read the index of the latest revision');
+    for (const document of stored.documents)
+      assert(admin.responses.has(`${setsPath}/${latest.id}/documents/${document.sha256}`), `Workspace read ${document.path}`);
+    // Read while the page is in its frame: a frame that has gone may take its responses with it.
+    await checkStudioPage(admin, anonymous);
+    await checks.checkStudioBlocked(admin.workspace, heading, ['Nothing has changed since revision 2.']);
+    await checks.setStudioDocumentVersion(admin.workspace, heading, '1.1.1');
+    const sendRevision = await checks.useStudioDocuments(admin.workspace, heading, { ...shown, latestRevision: 2 });
+    await checks.continueInStudio(admin.workspace, heading, '1.1.1');
+    const revision = await clickApi(admin, sendRevision, setsPath, 'POST', 201);
+    assert.deepEqual([revision.namespace, revision.revision], [publication.namespace, 3]);
+    assert.deepEqual(revision.metamodels, stored.metamodels);
+    assert.deepEqual(revision.documents.map(document => document.path.slice(revision.id.length)).sort(),
+      stored.documents.map(document => document.path.slice(stored.id.length)).sort());
+    assert.deepEqual(revision.documents.map(document => document.iri).sort(), stored.documents.map(document => document.iri).sort());
+    await checks.checkMetamodelSetPublished(admin.workspace, shown, { revision: 3 });
+    await checks.checkStudioEnded(admin.workspace);
+
+    // A new extension of the language the open model declares, with one type under one of the language's.
+    await checks.startNewExtension(admin.workspace, languages);
+    const made = await checks.makeExtensionInStudio(admin.workspace, workspaceNamespace, { title: 'Support levels', slug: 'support',
+      element: { id: 'SupportedService', label: 'Supported service', parent: 'am4:ApplicationService' } });
+    const extension = await clickApi(admin, await checks.useStudioDocuments(admin.workspace, 'New extension', made), setsPath, 'POST', 201);
+    assert.deepEqual([extension.namespace, extension.revision], [made.namespace, 1]);
+    assert.deepEqual(extension.metamodels, [{ iri: made.manifestIri, name: made.metamodel, version: made.version }]);
+    assert.deepEqual(extension.documents.map(document => [document.iri, document.path.slice(extension.id.length + 1)]).sort(),
+      made.documents.map(document => [document.address + '#', document.name]).sort());
+    await checks.checkMetamodelSetPublished(admin.workspace, made);
+    await checks.checkStudioEnded(admin.workspace);
+    await checks.checkNextRevisionOffered(admin.workspace, [[publication.namespace, 3], [made.namespace, 1]]);
+
+    // Each set loads with the kernel the platform runs, those the studio made too; the check stores nothing.
+    const listed = await json(admin, setsPath);
+    assert.deepEqual(listed.bundles.map(bundle => bundle.id), [...before.bundles.map(bundle => bundle.id), revision.id, extension.id]);
+    await checks.checkMetamodelSetsLoad(admin.workspace, publication.namespace, [1, 2, 3]);
+    for (const id of [revision.id, extension.id]) {
+      const answer = admin.responses.get(`${setsPath}/${id}/check`);
+      assert(answer, `The Workspace checked ${id}`);
+      assert.equal((await answer.json()).loads, true);
+    }
+    assert.deepEqual((await json(admin, setsPath)).bundles, listed.bundles);
+
+    // Anyone reads what the studio made at each document's address, and at its version IRI where it declares one. The
+    // revision's documents carry the version given in the studio; the extension's ontology, its type under ArchiMate's.
+    const versions = [];
+    for (const document of [...revision.documents, ...extension.documents]) {
+      const address = document.iri.split('#')[0];
+      const body = await (await get(anonymous.request, new URL(address).pathname, 200, 'text/turtle')).body();
+      assert.equal(sha256(body), document.sha256, address);
+      const version = versionUrl(body.toString('utf8'));
+      if (version) assert.equal(sha256(await (await get(anonymous.request, new URL(version).pathname, 200, 'text/turtle')).body()),
+        document.sha256, version);
+      if (address.startsWith(publication.namespace)) versions.push(version && version.slice(address.length));
+      if (address === `${made.namespace}onto`) {
+        assert.match(body.toString('utf8'), /SupportedService/);
+        assert.match(body.toString('utf8'), /ApplicationService/);
+      }
+    }
+    assert.deepEqual(versions.filter(Boolean), Array(4).fill('/1.1.1'));
+
+    // What is made and not wanted is discarded: its documents leave the section, and nothing is sent.
+    await checks.startNewExtension(admin.workspace, languages);
+    const discarded = await checks.makeExtensionInStudio(admin.workspace, workspaceNamespace, { title: 'Retired services', slug: 'retired',
+      element: { id: 'RetiredService', label: 'Retired service', parent: 'am4:ApplicationService' } });
+    await checks.useStudioDocuments(admin.workspace, 'New extension', discarded);
+    await checks.discardStudioSession(admin.workspace);
+    assert.deepEqual((await json(admin, setsPath)).bundles, listed.bundles);
+    assert.deepEqual(admin.errors, []);
+    console.log(`PASS Workspace ${config.package.version} makes sets in the Metamodel Studio's page the platform serves: revision 3 ` +
+      `of ${publication.namespace} as ${revision.id}, from revision 2 with the documents' next version and kept in the page while ` +
+      `closed; a new extension at ${made.namespace} as ${extension.id}; each loading with the platform's kernel and read at its ` +
+      'addresses by anyone; one discarded with nothing sent');
+    const evidence = set => ({ id: set.id, sha256: set.sha256, namespace: set.namespace, revision: set.revision,
+      metamodels: set.metamodels, documents: set.documents });
+    return { revision: evidence(revision), extension: evidence(extension) };
+  } finally {
+    await anonymous.close();
+    await admin.context.close();
+  }
+}
+
 async function qualify(browser, backend, model) {
   const defaultModel = backend === 'git';
   const editor = await openWorkspace(browser, model, 'editor', defaultModel);
@@ -860,6 +1000,9 @@ try {
       evidence[backend].move = await qualifyMove(browser, backend, config.extension.adopting[backend],
         evidence.metamodelRevision, config.extension.publication, evidence[backend].adoption);
     }
+    // Last, sets made in the Metamodel Studio's own page: the next revision of the set, and a new extension.
+    evidence.metamodelStudio = await qualifyStudio(browser, config.extension.models.git, config.extension.publication,
+      evidence.metamodelRevision);
   }
   await writeFile(config.evidencePath, JSON.stringify(evidence) + '\n');
 } finally {

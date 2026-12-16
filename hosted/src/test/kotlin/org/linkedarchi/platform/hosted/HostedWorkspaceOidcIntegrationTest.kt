@@ -85,15 +85,17 @@ class HostedWorkspaceOidcIntegrationTest {
                     runWorkspace(workspace, baseUrl, issuer.enableBrowserControl(), models, delivery, extensions, authored,
                         studio?.resolve("published"), adopting)
                 }
-                assertEquals(models.keys + if (publication == null) emptySet() else setOf("metamodelSet", "metamodelRevision"),
-                    evidence.propertyNames().toSet())
+                assertEquals(models.keys + if (publication == null) emptySet()
+                    else setOf("metamodelSet", "metamodelRevision", "metamodelStudio"), evidence.propertyNames().toSet())
                 withHost(hostedJar, postgres, issuer, *properties) { baseUrl ->
                     HostedTestBrowser(baseUrl).use { viewer ->
                         viewer.login(issuer, "viewer")
                         if (publication != null) {
                             val revisions = listOf("metamodelSet", "metamodelRevision").map(evidence::required)
-                            checkMetamodelSet(viewer, baseUrl, revisions, publication, studio)
-                            db(postgres).use { checkMetamodelSetAudit(it, revisions, publication) }
+                            // Made in the Metamodel Studio's page: the set's third revision, and a new extension (PD-21).
+                            val made = evidence.required("metamodelStudio").let { listOf(it.required("revision"), it.required("extension")) }
+                            checkMetamodelSet(viewer, baseUrl, revisions, made, publication, studio)
+                            db(postgres).use { checkMetamodelSetAudit(it, revisions, made, publication) }
                         }
                         for ((backend, model) in models) {
                             val published = evidence.required(backend)
@@ -358,16 +360,18 @@ class HostedWorkspaceOidcIntegrationTest {
     /**
      * The set an administrator published in Administration, and its next revision, are the workspace's after the
      * restart: listed for a member who only reads, each with the fixture's files under the IRIs Workspace named
-     * them by. Anyone reads the latest revision at a document's address, and each revision at the version IRIs
-     * of its documents (E3, hosted W08 steps 2a and 2d).
+     * them by. So are the sets made in the Metamodel Studio's page, `made`, as the run published them. Anyone reads
+     * the latest revision at a document's address, and each revision at the version IRIs of its documents (E3,
+     * hosted W08 steps 2a and 2d, PD-21).
      */
-    private fun checkMetamodelSet(browser: HostedTestBrowser, baseUrl: URI, evidence: List<JsonNode>, publication: JsonNode, studio: Path) {
+    private fun checkMetamodelSet(browser: HostedTestBrowser, baseUrl: URI, evidence: List<JsonNode>, made: List<JsonNode>,
+                                  publication: JsonNode, studio: Path) {
         val listed = browser.expect(200, "/api/v1/tenants/$TENANT/workspaces/$WORKSPACE/asset-bundles")
         assertFalse(listed.required("publish").asBoolean())
         assertFalse(listed.required("check").asBoolean())
         val bundles = listed.required("bundles").values().toList()
         val folders = listOf(studio.resolve("published"), studio.resolve(publication.required("revisions").text("later")))
-        assertEquals(evidence.size, bundles.size)
+        assertEquals(evidence.size + made.size, bundles.size)
         val revisions = evidence.zip(bundles).zip(folders).mapIndexed { index, (pair, files) ->
             val (published, bundle) = pair
             val id = published.text("id")
@@ -385,19 +389,38 @@ class HostedWorkspaceOidcIntegrationTest {
                 bundle.required("metamodels").values().map { listOf(it.text("iri"), it.text("name"), it.text("version")) })
             sent
         }
+        val documents = { set: JsonNode -> set.required("documents").values().map { listOf(it.text("iri"), it.text("path"), it.text("sha256")) } }
+        for (set in made) {
+            val bundle = bundles.single { it.text("id") == set.text("id") }
+            val fields = listOf("id", "sha256", "namespace", "revision")
+            assertEquals(fields.associateWith { set.path(it).asString() }, fields.associateWith { bundle.path(it).asString() })
+            assertEquals(documents(set).toSet(), documents(bundle).toSet())
+            assertEquals(set.required("metamodels"), bundle.required("metamodels"))
+            // The identifier covers each document's IRI, file name and SHA-256, as for files chosen in Administration.
+            assertEquals(digest(documents(set).map { (iri, path, sha256) -> "$iri\t${path.substringAfter('/')}\t$sha256\n" }
+                .sorted().joinToString("").toByteArray()), set.text("id"))
+        }
+        // The studio's revision of the set has the documents of the revision before it.
+        assertEquals(revisions.last().map { (iri, _, _) -> iri }.toSet(), documents(made.first()).map { it[0] }.toSet())
         HostedTestBrowser(baseUrl).use { anonymous ->
             val turtle = mapOf("Accept" to "text/turtle")
-            for ((iri, _, bytes) in revisions.last()) {
+            // The latest revision at each address is what the studio made.
+            val latest = made.flatMap(documents).map { (iri, _, sha256) ->
                 val response = anonymous.expectResponse(200, URI(iri).path, headers = turtle)
-                assertArrayEquals(bytes, response.body(), iri)
+                assertEquals(sha256, digest(response.body()), iri)
                 assertEquals("*", response.headers().firstValue("Access-Control-Allow-Origin").orElse(null))
+                response.body()
             }
             // A document that declares a version is answered at its version IRI too, in the revision that has it.
-            val versioned = revisions.flatten().mapNotNull { (_, _, bytes) ->
+            val version = { bytes: ByteArray ->
                 VERSION_IRI.find(bytes.decodeToString())?.groupValues?.get(1)?.removeSuffix("#")?.let { it to bytes }
             }
+            val versioned = revisions.flatten().mapNotNull { (_, _, bytes) -> version(bytes) }
             assertEquals(8, versioned.size)
-            for ((url, bytes) in versioned) assertArrayEquals(bytes, anonymous.expectResponse(200, URI(url).path, headers = turtle).body(), url)
+            val versionedInStudio = latest.mapNotNull(version)
+            assertEquals(4, versionedInStudio.count { (url, _) -> url.endsWith("/1.1.1") })
+            for ((url, bytes) in versioned + versionedInStudio)
+                assertArrayEquals(bytes, anonymous.expectResponse(200, URI(url).path, headers = turtle).body(), url)
             anonymous.expect(401, "/api/v1/tenants/$TENANT/workspaces/$WORKSPACE/asset-bundles")
         }
     }
@@ -481,8 +504,8 @@ class HostedWorkspaceOidcIntegrationTest {
     }
 
     /** One record of the publication, by the administrator: the refused and the repeated requests left none. */
-    /** Each revision's publication, recorded once with its address and number. */
-    private fun checkMetamodelSetAudit(db: Connection, evidence: List<JsonNode>, publication: JsonNode) {
+    /** Each revision's publication, recorded once with its address and number, those made in the studio as well. */
+    private fun checkMetamodelSetAudit(db: Connection, evidence: List<JsonNode>, made: List<JsonNode>, publication: JsonNode) {
         db.prepareStatement("""
             SELECT actor_subject, outcome, details->>'bundle', details->>'sha256', details->>'namespace', details->>'revision'
               FROM audit_events WHERE tenant_id = ? AND workspace_id = ? AND action = 'workspace.asset-bundle.publish' ORDER BY id
@@ -492,7 +515,8 @@ class HostedWorkspaceOidcIntegrationTest {
             statement.executeQuery().use { rows ->
                 val events = buildList { while (rows.next()) add((1..6).map(rows::getString)) }
                 assertEquals(evidence.mapIndexed { index, set -> listOf("admin", "succeeded", set.text("id"), set.text("sha256"),
-                    publication.text("namespace"), "${index + 1}") }, events)
+                    publication.text("namespace"), "${index + 1}") } + made.map { set -> listOf("admin", "succeeded", set.text("id"),
+                    set.text("sha256"), set.text("namespace"), set.path("revision").asString()) }, events)
             }
         }
     }

@@ -97,12 +97,13 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
     fun buildFile(@PathVariable sha256: String, @PathVariable entry: String): ResponseEntity<ByteArray> {
         if (sha256 != artifacts.buildSha256) missing()
         val path = entry.removePrefix("/")
-        val editor = path == "la-gram-session/index.html"
-        val mediaType = if (editor) html else mediaTypes[path.substringAfterLast('.', "")] ?: missing()
+        // A page the Workspace frames is HTML under a policy of its own, which lets only this origin frame it.
+        val framed = framedPages[path]
+        val mediaType = if (framed != null) html else buildMediaTypes[path.substringAfterLast('.', "")] ?: missing()
         val bytes = artifacts.buildFile(path) ?: missing()
         val response = ResponseEntity.ok().cacheControl(immutable).contentType(mediaType)
             .header("X-Workspace-Version", artifacts.version)
-        if (editor) response.header("Content-Security-Policy", editorCsp).header("X-Frame-Options", "SAMEORIGIN")
+        if (framed != null) response.header("Content-Security-Policy", framed).header("X-Frame-Options", "SAMEORIGIN")
         else response.header("Content-Security-Policy", pageCsp)
         return response.body(bytes)
     }
@@ -140,6 +141,9 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
             "png" to MediaType.IMAGE_PNG, "webp" to MediaType.valueOf("image/webp"),
             "woff2" to MediaType.valueOf("font/woff2"), "txt" to MediaType.TEXT_PLAIN,
         )
+        // The build also holds the licence and notices of the Metamodel Studio's page: its N3 bundle carries none of
+        // its own, so they are answered beside it, as text (PD-21).
+        val buildMediaTypes = mediaTypes + MediaType.parseMediaType("text/plain; charset=UTF-8").let { mapOf("" to it, "md" to it) }
         val pageCsp = listOf(
             "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self'",
             "img-src 'self' data: https:", "connect-src 'self'", "object-src 'none'", "base-uri 'none'",
@@ -147,6 +151,13 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
         ).joinToString("; ")
         val editorCsp = pageCsp.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
             .replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
+        // The Metamodel Studio's page needs no inline script or style and no WebAssembly, and loads only its own files
+        // (PD-21): the policy the Workspace's host guide gives for it.
+        val studioCsp = listOf(
+            "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:", "connect-src 'self'",
+            "object-src 'none'", "base-uri 'none'", "frame-ancestors 'self'",
+        ).joinToString("; ")
+        val framedPages = mapOf("la-gram-session/index.html" to editorCsp, "metamodel-studio/index.html" to studioCsp)
 
         fun validId(value: String) = value.matches(id)
         fun missing(): Nothing = throw ResponseStatusException(HttpStatus.NOT_FOUND)

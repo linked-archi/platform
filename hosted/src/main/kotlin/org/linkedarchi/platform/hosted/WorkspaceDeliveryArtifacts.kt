@@ -48,6 +48,7 @@ internal class WorkspaceDeliveryArtifacts(archive: Path, expectedSha256: String,
         const val ASSETS_LIMIT = 64 * 1024 * 1024
         const val FILE_LIMIT = 16 * 1024 * 1024
         const val ENTRY_LIMIT = 8192
+        val requiredFiles = listOf("la-workspace.js", "la-gram-session/index.html", "metamodel-studio/index.html")
         val shaPattern = Regex("[a-f0-9]{64}")
         val safeSegment = Regex("[A-Za-z0-9._-]+")
         val versionPattern = Regex(
@@ -109,8 +110,10 @@ internal class WorkspaceDeliveryArtifacts(archive: Path, expectedSha256: String,
                 }
             }
             val packageVersion = requireNotNull(version) { "The npm archive lacks the Workspace package metadata." }
-            require(files["la-workspace.js"]?.isNotEmpty() == true && files["la-gram-session/index.html"]?.isNotEmpty() == true) {
-                "The npm archive lacks the Workspace module or staged editor."
+            // The module, and the two pages the hosted service serves for the Workspace to frame: la-gram's editing
+            // session and the Metamodel Studio's (PD-21). A build without one would offer an action that cannot start.
+            require(requiredFiles.all { files[it]?.isNotEmpty() == true }) {
+                "The npm archive lacks the Workspace module, staged editor or Metamodel Studio page."
             }
             return WorkspacePackage(packageVersion, files)
         }
