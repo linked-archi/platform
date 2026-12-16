@@ -714,8 +714,9 @@ Administration (its Req 14, ticket W08) build screens of its own on it. Since th
   generating it again states exactly what the stored documents do. Its import drops what its project cannot
   hold, and the revision rules protect terms, not every statement, so they would not catch the loss.
 - **One package, pinned.** The workspace takes the page and its message contract from the npm package
-  `@linked.archi/metamodel-studio`, by exact version, which is released on npm by hand after the studio's own
-  release.
+  `@linked.archi/metamodel-studio`, by exact version. `0.3.0` was staged on npm by hand after the studio's own
+  release; from `0.3.1` the studio's release workflow stages each version there
+  ([npm releases](npm-releases.md#metamodel-studios-package)).
 
 **Consequences.**
 
