@@ -250,6 +250,15 @@ the digests of the kernel releases in order and refuses to run on assets that ar
 The codec and the Workspace archive of one release are built on the same kernel. Take the registry dump
 and the store backup before the upgrade, as for any release.
 
+A restore does not reach the forge, which keeps what was delivered since the backup. With a
+[Git binding](#connect-a-hosted-git-repository), record its refs with the backup:
+`git ls-remote <publication-url> 'refs/heads/published/*'`, and `git ls-remote <work-url> 'refs/heads/work/*'`
+where the binding sets `start-working-refs`. After a restore, move each ref that a later delivery moved
+back to its recorded commit, which needs the forge's protection of publication refs against
+non-fast-forward updates lifted for that change. Until its publication ref is moved back, a branch's next
+delivery is refused with 409 `git_reference_changed`: the ref diverges from the published version history
+the restored registry holds.
+
 Qualify the change from the installed kernel to a later release, on Git and RDF4J. The run stores models,
 a published set, a model on that set and an open review with the checkout's codec. It then serves the same
 registry and stores with a codec built from the same sources on the later kernel, and checks the stored
