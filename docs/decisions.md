@@ -31,9 +31,10 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-16](#pd-16) | One metamodel authoring engine, from the Metamodel Studio | Accepted, 2026-11-24; W08's screens on the engine superseded by PD-21 | — |
 | [PD-17](#pd-17) | Any Linked.Archi metamodel, ArchiMate 4.0 the bundled default; fixed screens; two-tool gates | Accepted, 2026-11-24; reworded the same day | E1/A, E2/B |
 | [PD-18](#pd-18) | Preserve model provenance separately from platform audit | Accepted, 2026-12-15 | — |
-| [PD-19](#pd-19) | la-gram's preview and editing packages are released with la-gram, under its version | Accepted, 2026-12-05 | — |
+| [PD-19](#pd-19) | la-gram's preview and editing packages are released with la-gram, under its version | Accepted, 2026-12-05; the workspace's kernel superseded by PD-22 | — |
 | [PD-20](#pd-20) | Independent model branches and reviewed graph-aware merges | Accepted, 2026-12-15 | — |
 | [PD-21](#pd-21) | Administration edits extensions in the Metamodel Studio's own page | Accepted, 2026-12-15 | — |
+| [PD-22](#pd-22) | The workspace may take a newer kernel before la-gram's packages are released on it | Accepted, 2026-12-17 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -598,7 +599,8 @@ replaces the relevant PD-06/PD-08 restrictions only when the detailed versioned 
 
 ## PD-19 la-gram's preview and editing packages are released with la-gram, under its version {#pd-19}
 
-**Status:** Accepted, 2026-12-05.
+**Status:** Accepted, 2026-12-05. The kernel the workspace installs with them is superseded by [PD-22](#pd-22),
+2026-12-17: it may be a later one, which an npm override gives them until la-gram releases them on it.
 
 **Context.** The workspace draws saved diagrams with `@linked.archi/la-gram-canvas` and stages edits in
 `@linked.archi/la-gram-session` (L02, W06); it is their only consumer. Both are la-gram's own builds: the canvas is
@@ -740,3 +742,57 @@ Administration (its Req 14, ticket W08) build screens of its own on it. Since th
   kept in step by hand.
 - *A link out to the studio, with a download and an upload between*: nothing to build, but the author carries
   files between two tools, and a revision that the studio's import cut short would be published with no one told.
+
+## PD-22 The workspace may take a newer kernel before la-gram's packages are released on it {#pd-22}
+
+**Status:** Accepted, 2026-12-17. It supersedes [PD-19](#pd-19)'s "the workspace installs them with that kernel
+version", and its consequence that a new kernel reaches the workspace with la-gram's next release. That la-gram
+releases the canvas and the session under its version, each naming the kernel of its release as an exact peer,
+stands.
+
+**Context.** Under PD-19 a new kernel reaches the workspace only with la-gram's canvas and session released on it,
+or a pre-release of them under npm's `next`. Since then:
+
+- Kernel `0.1.12` was released on 2026-12-16, and la-gram's `main` is on it, but the canvas and the session on npm
+  are `0.6.0`, on kernel `0.1.8`, with no pre-release on a later kernel.
+- The model codec and the workspace take the same kernel: a version the codec pins to a later bundled set is one
+  the workspace does not open. The kernel move waits with them, and so do staging and turning metamodel sets on
+  there.
+- npm refuses to install a kernel beside two packages that name another as their peer. An `overrides` entry gives
+  them the workspace's kernel instead, and one kernel is installed. With it the workspace's checks, its two-tool
+  run with la-gram's own web build on that kernel, and the platform's qualification runs pass.
+
+**Decision.**
+
+- **The workspace may take a later kernel than la-gram's packages name.** It takes the kernel by exact version,
+  and an `overrides` entry in its `package.json` gives the canvas and the session that kernel
+  (`"$@linked.archi/kernel"`) in place of the one they name. The entry names these two packages and the kernel
+  only.
+- **Until la-gram's release.** When la-gram releases the canvas and the session on the workspace's kernel, the
+  workspace takes them by exact version and the entry goes. It never gives them a kernel earlier than theirs.
+- **Checked against la-gram on that kernel.** The workspace's two-tool run, and the platform's runs with
+  `la-gram-git`, use la-gram's own builds on the workspace's kernel: its release, or until then a build of its
+  `main` from the repository. The workspace installs la-gram's packages from la-gram's releases only, as PD-19
+  has it.
+- **No npm release of the workspace meanwhile.** A project that installs the workspace's archive gets none of its
+  overrides, so the canvas and the session would ask there for the kernel they name. The workspace's release
+  script refuses to pack while `package.json` has `overrides`. The platform reads the Workspace archive it serves
+  as a file and installs nothing from it, so a build with the entry serves there as any other.
+
+**Consequences.**
+
+- The workspace's package test passes when the canvas and the session name its kernel and nothing overrides it,
+  or when they name an earlier one and the entry gives them the workspace's; one kernel is installed either way.
+- la-gram's release is no longer on the path of a kernel move in the workspace and the platform. It stays on the
+  path of the workspace's next npm release and of the two-tool runs with released builds.
+- A kernel change that the canvas or the session cannot run on shows in the workspace's tests and its two-tool
+  run, not in an npm install.
+- [npm releases](npm-releases.md) names the kernel the workspace takes and the entry while it stands.
+
+**Alternatives.**
+
+- *Wait for la-gram's release, or a pre-release under `next`, as PD-19 had it*: the kernel move, staging and
+  metamodel sets wait for la-gram's own schedule.
+- *Pack the canvas and the session from la-gram's `main` for the workspace*: a build of la-gram that no la-gram
+  release names, which PD-19 excludes.
+- *npm's `legacy-peer-deps`*: it turns off peer resolution for every package, not for these two only.

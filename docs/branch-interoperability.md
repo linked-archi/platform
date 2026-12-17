@@ -129,13 +129,15 @@ provider-specific branch protection are part of the hosted E2/B qualification.
 ### Run the browser round trip
 
 Build the workspace checkout with its locked dependencies and browser installed. Point the browser
-qualification at that checkout, the unpacked la-gram `0.6.0` web release and the installed
-`@linked.archi/la-gram-git@0.1.2` entry point.
+qualification at that checkout, the unpacked la-gram web release and the installed `@linked.archi/la-gram-git`
+entry point, on the kernel the workspace takes, as the two-tool gates need ([PD-17](decisions.md#pd-17)).
+Until la-gram releases them on kernel `0.1.12`, both are built from la-gram's `main`
+([PD-22](decisions.md#pd-22)).
 
 ```sh
 make qualify-git-browser \
   WORKSPACE_CHECKOUT=/path/to/built/linked-archi-workspace \
-  LA_GRAM_DIST=/path/to/la-gram-0.6.0-web \
+  LA_GRAM_DIST=/path/to/la-gram-web \
   LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
 ```
 
@@ -148,14 +150,15 @@ and serves the publication ref read-only.
 
 Use the exact Workspace npm archive and SHA-256 from the release handoff, the Workspace checkout
 with its locked packages installed, the unpacked la-gram web release, and the released la-gram-git
-entry point. A package candidate can be tested using the same inputs.
+entry point, the two on the workspace's kernel as above. A package candidate can be tested using the same
+inputs.
 
 ```sh
 make qualify-hosted-two-tool \
   WORKSPACE_CHECKOUT=/path/to/linked-archi-workspace \
   WORKSPACE_PACKAGE=/path/to/linked.archi-workspace-<version>.tgz \
   WORKSPACE_SHA256=<workspace-archive-sha256> \
-  LA_GRAM_DIST=/path/to/la-gram-0.6.0-web \
+  LA_GRAM_DIST=/path/to/la-gram-web \
   LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
 ```
 
@@ -192,11 +195,11 @@ published from it is la-gram's file on the same pin. A viewer's Workspace, and l
 publication, then show la-gram's value. After the restart, the three versions made on the set are over
 the merged one, in the platform and in Git, each with the set as its pin.
 
-The released `la-gram-git` has the bundled metamodels and loads no other. It validates the delivered file
+The run gives `la-gram-git` no metamodels besides its bundled ones. It validates the delivered file
 without the set and says so. It writes names in the set's namespaces in full, where a tool that has the
 set writes them with the prefixes the set declares, so `la-gram-git check` reports the file as not
-written by la-gram. The run checks that this is the one finding, and that the file `la-gram-git fix`
-writes differs in those prefixes alone.
+written by la-gram, with the set it lacks as the likely reason. The run checks that this is the one
+finding, and that the file `la-gram-git fix` writes differs in those prefixes alone.
 
 ### Run the two-tool scenario against forge test repositories
 
@@ -239,7 +242,7 @@ make qualify-forge-two-tool \
   WORKSPACE_CHECKOUT=/path/to/linked-archi-workspace \
   WORKSPACE_PACKAGE=/path/to/linked.archi-workspace-<version>.tgz \
   WORKSPACE_SHA256=<workspace-archive-sha256> \
-  LA_GRAM_DIST=/path/to/la-gram-0.6.0-web \
+  LA_GRAM_DIST=/path/to/la-gram-web \
   LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
 ```
 
