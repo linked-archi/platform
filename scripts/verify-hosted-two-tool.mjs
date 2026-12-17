@@ -10,12 +10,10 @@ import { button, hostedWorkspaceBrowser, name, readHostedBrowserConfig, sha256 }
 const config = await readHostedBrowserConfig('Pass the hosted two-tool qualification configuration file');
 const require = createRequire(join(config.workspaceRoot, 'package.json'));
 const { Parser, Writer } = require('n3');
-const { legacyReviewForm, hostPath, launch, get, json, clickApi, inspectReview, openWorkspace, checkPackagedRuntime } =
+const { hostPath, launch, get, json, clickApi, inspectReview, openWorkspace, checkPackagedRuntime } =
   hostedWorkspaceBrowser(config);
-// Workspace creates a diagram beside its rename, and la-gram has to draw it (E3: hosted W06). The first released
-// archive has no view creation: with it the run keeps to the rename.
-const viewChecks = legacyReviewForm ? undefined
-  : await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'view-creation-checks.mjs')).href);
+// Workspace creates a diagram beside its rename, and la-gram has to draw it (E3: hosted W06).
+const viewChecks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'view-creation-checks.mjs')).href);
 // With a Studio fixture the run ends on a metamodel set (E3: hosted W08 step 2). An administrator publishes the
 // fixture's set for the workspace and puts each model on it; the curator delivers that version to Git; and
 // la-gram, opening the delivered file, reads the set's documents at their addresses. Both tools then work on a
@@ -52,15 +50,6 @@ const branchPath = (actor, branch) => actor.modelPath + '/branches/' + branch;
 const reviewPath = (actor, review) => actor.modelPath + '/reviews/' + review.id;
 const versionPath = (actor, version) => actor.modelPath + '/versions/' + version;
 
-async function post(actor, path, body) {
-  const { csrfHeader, csrfToken } = actor.session;
-  const response = await actor.context.request.post(config.baseUrl + path, {
-    headers: { [csrfHeader]: csrfToken }, data: body, maxRedirects: 0,
-  });
-  assert.equal(response.status(), 201, `POST ${path}: ${await response.text()}`);
-  return response.json();
-}
-
 async function bytes(actor, path) {
   return (await get(actor.context.request, path, 200, trig)).body();
 }
@@ -72,15 +61,6 @@ async function head(actor, branch) {
 async function onReview(actor) {
   await actor.review.click();
   await actor.workspace.getByRole('heading', { name: 'Review changes', exact: true }).waitFor();
-}
-
-/** Workspace's own Git controls. An archive released before them is driven through the routes they call. */
-async function hasGitControls(actor) {
-  await onReview(actor);
-  const access = await json(actor, actor.modelPath + '/editing-access');
-  assert.equal(access.git?.deliver, true, 'The platform offers Git delivery to the curator');
-  const panel = actor.workspace.getByRole('heading', { name: 'Git', exact: true });
-  return panel.waitFor({ timeout: 5_000 }).then(() => true, () => false);
 }
 
 /** Opens a branch in an actor's Workspace. A branch made by another account appears after a refresh. */
@@ -97,9 +77,8 @@ async function openBranch(actor, branch, version) {
   ]);
 }
 
-async function createBranch(actor, model, controls) {
+async function createBranch(actor) {
   const path = actor.modelPath + '/branches';
-  if (!controls) return post(actor, path, { name: branchName, fromVersion: model.version });
   await button(actor, 'New branch').click();
   await actor.workspace.getByRole('textbox', { name: 'Branch name', exact: true }).fill(branchName);
   const created = await clickApi(actor, button(actor, 'Create branch'), path, 'POST', 201);
@@ -109,16 +88,13 @@ async function createBranch(actor, model, controls) {
   return created;
 }
 
-async function deliver(curator, branch, version, branchLabel, model, controls) {
+async function deliver(curator, branch, version, branchLabel, model) {
   const path = branchPath(curator, branch) + '/git-publication';
-  let receipt;
-  if (controls) {
-    await openBranch(curator, branch, version);
-    await onReview(curator);
-    receipt = await clickApi(curator, button(curator, 'Publish to Git'), path, 'POST', 201);
-    await curator.workspace.getByText(`Holds this version, commit ${receipt.gitCommit.slice(0, 12)}.`).waitFor();
-    await curator.workspace.getByText(`published/${branchLabel} in `).waitFor();
-  } else receipt = await post(curator, path, { expectedHeadVersion: version });
+  await openBranch(curator, branch, version);
+  await onReview(curator);
+  const receipt = await clickApi(curator, button(curator, 'Publish to Git'), path, 'POST', 201);
+  await curator.workspace.getByText(`Holds this version, commit ${receipt.gitCommit.slice(0, 12)}.`).waitFor();
+  await curator.workspace.getByText(`published/${branchLabel} in `).waitFor();
   assert.equal(receipt.versionId, version);
   assert.equal(receipt.gitRepository, model.publicationUrl);
   assert.equal(receipt.gitRef, 'refs/heads/published/' + branchLabel);
@@ -133,7 +109,7 @@ async function editWorkspace(editor, model) {
   await field.getByRole('textbox', { name: 'Name', exact: true }).fill(renamed);
   await field.getByRole('button', { name: 'Apply', exact: true }).click();
   await name(editor, renamed).waitFor();
-  const created = await viewChecks?.createShopDiagram(editor.workspace);
+  const created = await viewChecks.createShopDiagram(editor.workspace);
   await editor.review.click();
   const proposal = await clickApi(editor, button(editor, 'Submit for review'),
     branchPath(editor, model.branch) + '/change-sets', 'POST', 201);
@@ -314,7 +290,7 @@ async function readsSet(page, origin, documents) {
  * reads each document of the set at its address, where the platform answers anyone: it has the metamodel
  * loaded, with the type the set adds under the set's name for it.
  */
-async function adoptSet(browser, backend, model, modeller, { admin, curator }, base, controls, { set, documents }) {
+async function adoptSet(browser, backend, model, modeller, { admin, curator }, base, { set, documents }) {
   await setChecks.adoptMetamodelSet(admin.workspace, authored.namespace);
   await setChecks.checkAdoptionDraft(admin.workspace, authored.namespace);
   await admin.workspace.getByRole('textbox', { name: 'Review title', exact: true }).fill('Adopt service operations');
@@ -334,7 +310,7 @@ async function adoptSet(browser, backend, model, modeller, { admin, curator }, b
     .map(quad => quad.object.value);
   assert.equal(declared(parse(adopted.reviewed)).includes(authored.manifestIri), true, 'The version declares the metamodel of the set');
 
-  const delivery = await deliver(curator, model.branch, adopted.version.id, 'main', model, controls);
+  const delivery = await deliver(curator, model.branch, adopted.version.id, 'main', model);
   const held = await modeller.readPublication(delivery);
   assert.deepEqual(held.trig, adopted.reviewed);
   assert.deepEqual(held.manifest, adopted.version);
@@ -368,8 +344,7 @@ async function adoptSet(browser, backend, model, modeller, { admin, curator }, b
  * the curator's review names the field as the set does, and the version published from it is la-gram's file on
  * the same pin. A viewer's Workspace, and la-gram reading the publication, then show la-gram's value.
  */
-async function shareField(browser, backend, model, modeller, { admin, gitEditor, curator, viewer }, adopted, controls, { set, documents }) {
-  assert.equal(controls, true, 'A Workspace that publishes sets has the Git controls');
+async function shareField(browser, backend, model, modeller, { admin, gitEditor, curator, viewer }, adopted, { set, documents }) {
   const { adoption, reader } = adopted;
   const element = { name: 'Ledger', value: 'Extended', revised: 'Premium' };
   // The names the set gives the field, in its two languages: la-gram and Workspace each choose one.
@@ -405,7 +380,7 @@ async function shareField(browser, backend, model, modeller, { admin, gitEditor,
     .find(quad => quad.predicate.value === prefLabel && quad.object.value === element.name)?.subject.value;
   assert(iri, `The published version has ${element.name}`);
   assert.deepEqual(fieldOf(parse(added.reviewed), iri), [element.value]);
-  const delivery = await deliver(curator, model.branch, added.version.id, 'main', model, controls);
+  const delivery = await deliver(curator, model.branch, added.version.id, 'main', model);
   const held = await modeller.readPublication(delivery);
   assert.deepEqual(held.trig, added.reviewed);
   assert.deepEqual(held.manifest, added.version);
@@ -462,7 +437,7 @@ async function shareField(browser, backend, model, modeller, { admin, gitEditor,
     await terms.checkExtensionField(viewer.workspace, authored.fieldIri, element.revised, element.name);
 
     // Git is delivered la-gram's file with the platform's manifest, and la-gram reads it back on the publication.
-    const publication = await deliver(curator, model.branch, revised.version.id, 'main', model, controls);
+    const publication = await deliver(curator, model.branch, revised.version.id, 'main', model);
     const final = await modeller.readPublication(publication);
     assert.deepEqual(final.trig, working.trig);
     assert.deepEqual(final.manifest, revised.version);
@@ -509,12 +484,17 @@ async function run(browser, backend, model, published) {
     assert.equal(seed.modelIri, modelIri);
     await checkPackagedRuntime(editor, `${hostPath}metamodel/${model.assetSha256}/`);
 
-    const controls = await hasGitControls(curator);
-    const source = await createBranch(gitEditor, model, controls);
+    // Workspace's own Git panel delivers and submits below. Every build the platform serves has it, since it
+    // refuses one without Metamodel Studio's page (PD-21), which came later.
+    await onReview(curator);
+    const access = await json(curator, curator.modelPath + '/editing-access');
+    assert.equal(access.git?.deliver, true, 'The platform offers Git delivery to the curator');
+    await curator.workspace.getByRole('heading', { name: 'Git', exact: true }).waitFor();
+    const source = await createBranch(gitEditor);
     assert.notEqual(source.id, model.branch);
     assert.equal(source.headVersion, model.version);
-    const mainSeed = await deliver(curator, model.branch, model.version, 'main', model, controls);
-    const gitSeed = await deliver(curator, source.id, model.version, branchName, model, controls);
+    const mainSeed = await deliver(curator, model.branch, model.version, 'main', model);
+    const gitSeed = await deliver(curator, source.id, model.version, branchName, model);
     assert.equal(mainSeed.gitCommit, gitSeed.gitCommit, 'Both Git refs start from the same materialized version');
     await modeller.initializeWorking(gitSeed);
     const editorPage = await modeller.openWorking(browser);
@@ -529,11 +509,9 @@ async function run(browser, backend, model, published) {
     assert.deepEqual(workspace.version.graphs, seed.graphs);
     assert.deepEqual(workspace.version.assetBundle, seed.assetBundle);
     assert.equal(value(parse(workspace.reviewed), storefront, prefLabel), renamed);
-    const createdView = created && { iri: created.iri, name: viewChecks.createdDiagram.name };
-    if (createdView) {
-      assert.equal(value(seedQuads, createdView.iri, prefLabel), undefined, 'The seed has no such view');
-      assert.equal(value(parse(workspace.reviewed), createdView.iri, prefLabel), createdView.name);
-    }
+    const createdView = { iri: created.iri, name: viewChecks.createdDiagram.name };
+    assert.equal(value(seedQuads, createdView.iri, prefLabel), undefined, 'The seed has no such view');
+    assert.equal(value(parse(workspace.reviewed), createdView.iri, prefLabel), createdView.name);
     assert.equal(await head(viewer, source.id), model.version, 'Workspace only advances the target branch');
 
     const initialX = value(seedQuads, placement, boundsX);
@@ -546,17 +524,12 @@ async function run(browser, backend, model, published) {
     const gitQuads = parse(working.trig);
     assert.equal(value(gitQuads, placement, boundsX), moved);
     assert.equal(value(gitQuads, storefront, prefLabel), value(seedQuads, storefront, prefLabel));
-    let gitProposal;
-    if (controls) {
-      // The editor's Workspace is on the new branch: the panel finds the saved commit and submits it.
-      await onReview(gitEditor);
-      await button(gitEditor, 'Refresh Git status').click();
-      await gitEditor.workspace.getByText(`Holds commit ${gitCommit.slice(0, 12)}, which is not reviewed yet.`).waitFor();
-      gitProposal = await clickApi(gitEditor, button(gitEditor, 'Submit Git changes for review'),
-        branchPath(gitEditor, source.id) + '/git', 'POST', 201);
-    } else gitProposal = await post(gitEditor, branchPath(gitEditor, source.id) + '/git', {
-      expectedHeadVersion: model.version, gitCommit,
-    });
+    // The editor's Workspace is on the new branch: the panel finds the saved commit and submits it.
+    await onReview(gitEditor);
+    await button(gitEditor, 'Refresh Git status').click();
+    await gitEditor.workspace.getByText(`Holds commit ${gitCommit.slice(0, 12)}, which is not reviewed yet.`).waitFor();
+    const gitProposal = await clickApi(gitEditor, button(gitEditor, 'Submit Git changes for review'),
+      branchPath(gitEditor, source.id) + '/git', 'POST', 201);
     assert.equal(gitProposal.authorId, author(gitEditor));
     assert.equal(gitProposal.origin, 'la-gram');
     assert.equal(gitProposal.state, 'ready');
@@ -590,8 +563,8 @@ async function run(browser, backend, model, published) {
     assert.deepEqual(version.assetBundle, seed.assetBundle);
     const merged = parse(reviewed);
     assertMergedQuads(seedQuads, parse(workspace.reviewed), gitQuads, merged, seed.graphs, moved);
-    if (createdView) assert.equal(value(merged, createdView.iri, prefLabel), createdView.name);
-    const publication = await deliver(curator, model.branch, version.id, 'main', model, controls);
+    assert.equal(value(merged, createdView.iri, prefLabel), createdView.name);
+    const publication = await deliver(curator, model.branch, version.id, 'main', model);
     const delivered = await modeller.readPublication(publication);
     assert.deepEqual(delivered.trig, reviewed);
     assert.deepEqual(delivered.manifest, version);
@@ -621,32 +594,29 @@ async function run(browser, backend, model, published) {
     const refreshed = viewer.workspace.locator(`la-gram-diagram-preview .djs-shape[data-element-id="${shop}payments"]`);
     await refreshed.waitFor();
     assert.equal(await refreshed.getAttribute('transform'), await pulled.getAttribute('transform'));
-    if (created) {
-      // The diagram made in Workspace went through the merge and Git: both tools draw it where its author saw it.
-      await viewChecks.checkShopDiagram(viewer.workspace, created);
-      assert.deepEqual(await modeller.drawnView(readerPage, created.iri, viewChecks.createdDiagram.elements), created.placements,
-        'la-gram draws the Workspace diagram as Workspace does');
-    }
+    // The diagram made in Workspace went through the merge and Git: both tools draw it where its author saw it.
+    await viewChecks.checkShopDiagram(viewer.workspace, created);
+    assert.deepEqual(await modeller.drawnView(readerPage, created.iri, viewChecks.createdDiagram.elements), created.placements,
+      'la-gram draws the Workspace diagram as Workspace does');
     for (const actor of actors) assert.deepEqual(actor.errors, []);
     await modeller.assertHealthy();
 
     console.log(`PASS ${backend} hosted Workspace and released la-gram shared review, SSH Git delivery, pull and refresh ` +
-      `(${publication.gitCommit}; ${controls ? 'Workspace branch and Git controls' : 'branch and Git routes'}` +
-      `${created ? '; Workspace diagram drawn by la-gram' : ''})`);
+      `(${publication.gitCommit}; Workspace branch and Git controls; Workspace diagram drawn by la-gram)`);
     let adoption;
     let field;
     if (published) {
       const admin = await open('admin');
-      const adopted = await adoptSet(browser, backend, model, modeller, { admin, curator }, version, controls, published);
+      const adopted = await adoptSet(browser, backend, model, modeller, { admin, curator }, version, published);
       adoption = adopted.adoption;
-      field = await shareField(browser, backend, model, modeller, { admin, gitEditor, curator, viewer }, adopted, controls, published);
+      field = await shareField(browser, backend, model, modeller, { admin, gitEditor, curator, viewer }, adopted, published);
       for (const actor of actors) assert.deepEqual(actor.errors, []);
       await modeller.assertHealthy();
     }
     return {
       versionId: version.id, sha256: version.sha256, workspaceReviewId: workspaceProposal.id, workspaceVersion: workspace.version.id,
-      gitControls: controls, gitReviewId: gitProposal.id, sourceBranch: source.id, sourceVersion: ingested.version.id, gitCommit, reviewId: proposal.id, publication,
-      ...(createdView ? { createdView } : {}), ...(adoption ? { adoption, field } : {}),
+      gitReviewId: gitProposal.id, sourceBranch: source.id, sourceVersion: ingested.version.id, gitCommit, reviewId: proposal.id, publication,
+      createdView, ...(adoption ? { adoption, field } : {}),
     };
   } finally {
     await modeller.close();

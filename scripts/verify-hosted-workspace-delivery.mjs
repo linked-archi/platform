@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { button, hostedWorkspaceBrowser, name, readHostedBrowserConfig, sha256 } from './hosted-workspace-browser.mjs';
 
 const config = await readHostedBrowserConfig('Pass the pinned Workspace delivery configuration file');
-const { legacyReviewForm, hostPath, stagedFile, stagedPath, launch, get, json, clickApi, inspectReview, openWorkspace, checkBundledMetamodel, checkPackagedRuntime } =
+const { hostPath, stagedFile, stagedPath, launch, get, json, clickApi, inspectReview, openWorkspace, checkBundledMetamodel, checkPackagedRuntime } =
   hostedWorkspaceBrowser(config);
 const buildPath = `${hostPath}build/${config.package.sha256}/`;
 
@@ -883,21 +883,21 @@ async function qualify(browser, backend, model) {
     assert.equal(denied.status(), 403, 'A write without the session CSRF token is refused');
 
     const renamed = 'Payments pinned Workspace qualification';
-    const invitation = legacyReviewForm ? undefined : await qualifyOptionalReview(browser, model, editor, viewer, defaultModel);
+    const invitation = await qualifyOptionalReview(browser, model, editor, viewer, defaultModel);
     await rename(editor, 'Payments', renamed);
     const workspaceChecks = file => import(pathToFileURL(join(config.workspaceRoot, 'scripts', file)).href);
-    const diagramChecks = legacyReviewForm ? undefined : await workspaceChecks('review-diagram-checks.mjs');
+    const diagramChecks = await workspaceChecks('review-diagram-checks.mjs');
     // A reviewed spreadsheet import and a diagram made from Inventory rows reach the platform in the same
     // change set as the edits above (E3: hosted W06 and W07).
-    const importChecks = diagramChecks && await workspaceChecks('spreadsheet-import-checks.mjs');
-    const viewChecks = diagramChecks && await workspaceChecks('view-creation-checks.mjs');
-    const reportChecks = diagramChecks && await workspaceChecks('report-version-checks.mjs');
-    const sharedChecks = diagramChecks && await workspaceChecks('shared-report-checks.mjs');
-    await importChecks?.importShopNames(editor.workspace);
-    const created = await viewChecks?.createShopDiagram(editor.workspace);
-    const move = await diagramChecks?.stageShopDiagramMove(editor.workspace);
+    const importChecks = await workspaceChecks('spreadsheet-import-checks.mjs');
+    const viewChecks = await workspaceChecks('view-creation-checks.mjs');
+    const reportChecks = await workspaceChecks('report-version-checks.mjs');
+    const sharedChecks = await workspaceChecks('shared-report-checks.mjs');
+    await importChecks.importShopNames(editor.workspace);
+    const created = await viewChecks.createShopDiagram(editor.workspace);
+    const move = await diagramChecks.stageShopDiagramMove(editor.workspace);
     await editor.review.click();
-    if (!legacyReviewForm) await editor.workspace.getByRole('textbox', { name: 'Review title', exact: true }).fill(renamed);
+    await editor.workspace.getByRole('textbox', { name: 'Review title', exact: true }).fill(renamed);
     const review = await clickApi(editor, button(editor, 'Submit for review'), branch + '/change-sets', 'POST', 201);
     assert.equal(review.state, 'ready');
     assert.equal(review.baseVersion, model.version);
@@ -906,21 +906,19 @@ async function qualify(browser, backend, model) {
     const candidateRdf = await candidate.body();
     assert.equal(sha256(candidateRdf), review.candidateSha256);
     assert(candidateRdf.includes(Buffer.from(`"${renamed}"`)));
-    const draftTools = created && {
+    const draftTools = {
       view: created.iri,
       added: [viewChecks.createdDiagram.name, ...Object.values(importChecks.importedNames)],
       replaced: Object.keys(importChecks.importedNames),
     };
-    for (const literal of draftTools?.added ?? []) assert(candidateRdf.includes(Buffer.from(`"${literal}"`)), literal);
+    for (const literal of draftTools.added) assert(candidateRdf.includes(Buffer.from(`"${literal}"`)), literal);
     await curator.review.click();
     const inspected = await inspectReview(curator, review);
     assert.equal(inspected.id, review.id);
-    if (diagramChecks) {
-      await curator.workspace.getByRole('heading', { name: 'Changes by element', exact: true }).waitFor();
-      await diagramChecks.checkShopDiagramComparison(curator.workspace, move);
-      await importChecks.checkImportInReview(curator.workspace);
-      await viewChecks.checkShopDiagramInReview(curator.workspace);
-    }
+    await curator.workspace.getByRole('heading', { name: 'Changes by element', exact: true }).waitFor();
+    await diagramChecks.checkShopDiagramComparison(curator.workspace, move);
+    await importChecks.checkImportInReview(curator.workspace);
+    await viewChecks.checkShopDiagramInReview(curator.workspace);
     await curator.workspace.getByText(review.candidateSha256, { exact: true }).waitFor();
     const published = await clickApi(curator, button(curator, 'Publish'), reviewPath + '/publish', 'POST', 201);
     assert.deepEqual(published.parents, [model.version]);
@@ -929,47 +927,38 @@ async function qualify(browser, backend, model) {
     assert.equal(published.sha256, review.candidateSha256);
     const loadedRdf = await get(viewer.context.request, `${editor.modelPath}/versions/${published.id}/rdf`, 200, 'application/trig');
     assert.deepEqual(await loadedRdf.body(), candidateRdf);
-    if (diagramChecks) {
-      await curator.inventory.click();
-      await name(curator, renamed).waitFor();
-      await curator.review.click();
-      await inspectReview(curator, review);
-      await curator.workspace.getByRole('heading', { name: 'Published', exact: true }).waitFor();
-      assert.equal(await button(curator, 'Publish').count(), 0);
-      await diagramChecks.checkShopDiagramComparison(curator.workspace, move);
-    }
+    await curator.inventory.click();
+    await name(curator, renamed).waitFor();
+    await curator.review.click();
+    await inspectReview(curator, review);
+    await curator.workspace.getByRole('heading', { name: 'Published', exact: true }).waitFor();
+    assert.equal(await button(curator, 'Publish').count(), 0);
+    await diagramChecks.checkShopDiagramComparison(curator.workspace, move);
     // The viewer still has the seed open: its reports answer from that version, not from the new head.
-    await reportChecks?.checkSeedReports(viewer.workspace);
+    await reportChecks.checkSeedReports(viewer.workspace);
     await viewer.inventory.click();
     await button(viewer, 'Refresh version').click();
     await name(viewer, renamed).waitFor();
-    if (created) {
-      // The viewer opened the seed: what it shows now comes from the published version alone.
-      await importChecks.checkImportedNames(viewer.workspace);
-      await viewChecks.checkShopDiagram(viewer.workspace, created);
-      await reportChecks.checkPublishedReports(viewer.workspace, renamed);
-    }
+    // The viewer opened the seed: what it shows now comes from the published version alone.
+    await importChecks.checkImportedNames(viewer.workspace);
+    await viewChecks.checkShopDiagram(viewer.workspace, created);
+    await reportChecks.checkPublishedReports(viewer.workspace, renamed);
     // An editor shares a report definition with the model's members. The viewer runs it on the version it has
     // open, where the new diagram leaves no element out of every view, and the curator removes it.
-    let sharedReport;
-    if (sharedChecks) {
-      const definitions = editor.modelPath + '/report-definitions';
-      assert.deepEqual((await json(viewer, definitions)).definitions, []);
-      await sharedChecks.shareUnshownElements(editor.workspace);
-      const listed = (await json(viewer, definitions)).definitions;
-      assert.deepEqual(listed.map(item => [item.name, item.own, item.definition.kind]), [[sharedChecks.sharedReportName, false, 'question']]);
-      await sharedChecks.checkSharedReport(viewer.workspace, 0);
-      await sharedChecks.removeSharedReport(curator.workspace);
-      await sharedChecks.checkSharedReportRemoved(viewer.workspace);
-      assert.deepEqual((await json(editor, definitions)).definitions, []);
-      sharedReport = { id: listed[0].id, name: listed[0].name };
-    }
+    const definitions = editor.modelPath + '/report-definitions';
+    assert.deepEqual((await json(viewer, definitions)).definitions, []);
+    await sharedChecks.shareUnshownElements(editor.workspace);
+    const listed = (await json(viewer, definitions)).definitions;
+    assert.deepEqual(listed.map(item => [item.name, item.own, item.definition.kind]), [[sharedChecks.sharedReportName, false, 'question']]);
+    await sharedChecks.checkSharedReport(viewer.workspace, 0);
+    await sharedChecks.removeSharedReport(curator.workspace);
+    await sharedChecks.checkSharedReportRemoved(viewer.workspace);
+    assert.deepEqual((await json(editor, definitions)).definitions, []);
+    const sharedReport = { id: listed[0].id, name: listed[0].name };
     for (const actor of [editor, curator, viewer]) assert.deepEqual(actor.errors, []);
     console.log(`PASS ${backend} Workspace ${config.package.version} package ${config.package.sha256}, OIDC, pinned WASM and metamodel, staged editor, ` +
-      `${invitation ? 'members, invitation, ' : ''}${created ? 'reviewed import, created diagram, reports per version, ' : ''}` +
-      `${sharedReport ? 'shared report definition, ' : ''}exact publication and reload`);
-    return { reviewId: review.id, versionId: published.id, ...(invitation ? { invitation } : {}), ...(draftTools ? { draftTools } : {}),
-      ...(sharedReport ? { sharedReport } : {}) };
+      'members, invitation, reviewed import, created diagram, reports per version, shared report definition, exact publication and reload');
+    return { reviewId: review.id, versionId: published.id, invitation, draftTools, sharedReport };
   } finally {
     for (const actor of [editor, curator, viewer]) await actor.context.close();
   }
