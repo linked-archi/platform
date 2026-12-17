@@ -9,7 +9,15 @@ API qualification service.
 With Java 25 and Docker running, execute `make qualify-hosted-foundation`. It builds
 `hosted/build/libs/linked-archi-hosted.jar` and runs sign-in and authorization against disposable PostgreSQL
 and a signed, loopback-only OIDC test issuer. The test reconnects to the same database after an application
-restart. GitHub CI runs the same target.
+restart.
+
+A boundary suite gives two tenants two workspaces each, with a workspace and a model of the same name in both
+tenants, and sends a request of every hosted route family (TEN-01, TEN-07). Each account lists the workspaces
+it belongs to and their resources only. A request that names another workspace's resources, in the account's
+own tenant or the other one, is answered as for identifiers that do not exist, and changes no table and no
+stored file; forwarded headers and caller-supplied tenant claims change nothing. One session serves an
+account's workspaces in both tenants, with the role it holds in each, and a session left idle for its timeout
+ends (TEN-02). GitHub CI runs the same target.
 
 ## Run with your issuer and database
 

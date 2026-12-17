@@ -64,7 +64,8 @@ Stop the development service while retaining its data with `make stop`. The firs
 
 The Spring Boot `hosted/` service signs users in through OIDC and authorizes workspace metadata with
 PostgreSQL memberships. Run `make qualify-hosted-foundation` with Java 25 and Docker to exercise the
-authorization-code flow, role checks and durable audit. See [Hosted foundation](docs/hosted-foundation.md).
+authorization-code flow, role checks, tenant boundaries and durable audit. See
+[Hosted foundation](docs/hosted-foundation.md).
 
 ## Documentation site
 
