@@ -131,6 +131,12 @@ internal class HostedTestBrowser(private val base: URI) : AutoCloseable {
     fun status(path: String, method: String = "GET", headers: Map<String, String> = emptyMap()): Int =
         send(base.resolve(path), method, headers = headers).statusCode()
 
+    /** The whole answer to a request, whatever its status: for a test that compares it with another answer. */
+    fun response(
+        path: String, method: String = "GET", body: String? = null, csrf: HostedCsrf? = null,
+        headers: Map<String, String> = emptyMap(),
+    ): HttpResponse<ByteArray> = send(base.resolve(path), method, body, csrf, headers)
+
     private fun send(
         uri: URI, method: String, body: String? = null, csrf: HostedCsrf? = null, headers: Map<String, String> = emptyMap(),
     ): HttpResponse<ByteArray> {
