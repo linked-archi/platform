@@ -182,7 +182,7 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
                 val report = response.path("validation")
                 val blocked = report.path("blocked")
                 val findings = report.path("findings")
-                if (!blocked.isBoolean || !findings.isArray || findings.size() > 41)
+                if (!blocked.isBoolean || !findings.isArray || findings.size() > MAX_FINDINGS)
                     throw IOException("The model codec returned an invalid validation report.")
                 Validation(blocked.asBoolean(), findings.values().map(EditingRecords::stringMap), output, bundled)
             } else null
@@ -192,6 +192,13 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
 
     private companion object {
         const val DEFAULT_BUNDLE = BUNDLED_ASSETS_ID
+
+        /**
+         * The most findings the codec reports: ten terms the pinned set does not define, and 41 SHACL results, the
+         * one that blocks the change with 40 more. A report the codec can give is read, not taken for a failure.
+         */
+        const val MAX_FINDINGS = 10 + 41
+
         val formats = setOf("turtle", "trig")
         fun extension(format: String) = if (format == "turtle") "ttl" else "trig"
         fun absolute(value: String) = runCatching { URI.create(value).isAbsolute }.getOrDefault(false)
