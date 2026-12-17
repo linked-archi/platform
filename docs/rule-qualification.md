@@ -65,7 +65,7 @@ The Docker proof has a 2 GiB memory cap; the test JVM has a 1 GiB heap and a 240
 
 Representative capability codes include `RULE_FEATURE_NOT_QUALIFIED`, `RULE_QUERY_FORM`, `RULE_SERVICE_FORBIDDEN`, `RULE_DATASET_OVERRIDE`, `RULE_INPUT_SCOPE`, `RULE_NONDETERMINISTIC_TERM`, `RULE_GENERATED_LIMIT`, `RULE_ITERATION_LIMIT`, `VALIDATION_FEATURE_NOT_QUALIFIED` and `LEGACY_RDF_STAR_NOT_QUALIFIED`. These are internal Kotlin exceptions, not new HTTP error contracts. The legacy-syntax guard is conservative and can also reject that syntax inside query text literals/comments; it is not a general syntax migration parser.
 
-The worker still needs hard cancellation, network isolation, tenant concurrency quotas, bounded snapshot acquisition and controlled dependency resolution. The small function allowlist is sufficient for the tested packs, not arbitrary user-defined SPARQL functions. No ontology import is downloaded by the adapter.
+The worker still needs hard cancellation, network isolation, tenant concurrency quotas, bounded snapshot acquisition and controlled dependency resolution. The small function allowlist (`SHA1`, `SHA256`, `fn:concat` and `fn:substring` for the derivation rules; `fn:substring-before`, `fn:substring-after` and the `xsd:integer` cast, which the ArchiMate 4.0 element shapes use for multiplicities) is sufficient for the tested packs, not arbitrary user-defined SPARQL functions. No ontology import is downloaded by the adapter.
 
 ## TIME derivation remains gated
 
@@ -93,9 +93,9 @@ make verify-contracts          # Check summary freshness and the other platform 
 make docs-build
 ```
 
-Prerequisites are Docker, Python 3, and the selected files in the sibling `linked-archi-meta` repository, or an explicit `SEMANTIC_ASSETS` directory. Gradle downloads its dependencies in the pinned build container; this is not an offline build. The proof never connects to the development RDF4J repository or reads private architecture data.
+Prerequisites are Docker, Python 3, and the selected files in `.local/meta-assets`, which `make meta-assets` assembles from the Meta module checkouts, or an explicit `SEMANTIC_ASSETS` directory with the same layout. Gradle downloads its dependencies in the pinned build container; this is not an offline build. The proof never connects to the development RDF4J repository or reads private architecture data.
 
-For an intentional dependency update, use `make lock-rule-qualification`, review the separate lock diff, then rerun `make record-rule-qualification`. This does not refresh the runtime/converter locks.
+For an intentional dependency update, use `make meta-assets lock-rule-qualification`, review the separate lock diff, then rerun `make record-rule-qualification`. The lock records the `meta-index` revision and the revision of each module the selected files came from. This does not refresh the runtime/converter locks.
 
 `qualification/rules/cases.json` is the explicit case inventory. A missing, failed or skipped case prevents a passing summary. `.local/rule-qualification/run.*/` retains staged assets, test logs, XML reports and per-run JSON evidence. `qualification/rules/build/` contains generated Gradle output. These directories are ignored; only public hashes, synthetic checks and the summary are committed-source candidates. Contract verification rejects stale lock/source hashes and missing cases or gates.
 

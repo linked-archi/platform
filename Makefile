@@ -15,6 +15,12 @@ prepare-app:
 lock-adapters:
 	python3 scripts/prepare-app.py --update-lock
 
+# The converters the scripts run: the JARs of one release of linked-archi/converters, checked against its
+# SHA256SUMS (scripts/converter_release.py).
+.PHONY: converters
+converters:
+	python3 scripts/converter_release.py
+
 up: check-docker prepare-app
 	$(COMPOSE) up --detach --build --wait --wait-timeout 300 rdf4j app
 	@echo 'Upload models: http://127.0.0.1:$(PLATFORM_PORT)/'
@@ -84,7 +90,8 @@ build-model-codec:
 	npm --prefix model-codec ci
 	npm --prefix model-codec run build
 
-.PHONY: qualify-canonical-models qualify-hosted-editing qualify-workspace-oidc qualify-workspace-delivery
+.PHONY: qualify-canonical-models qualify-hosted-editing qualify-hosted-git qualify-workspace-oidc qualify-workspace-delivery qualify-hosted-two-tool qualify-source-refresh qualify-publication-recovery
+.PHONY: qualify-forge-git qualify-forge-two-tool qualify-kernel-upgrade
 qualify-canonical-models: qualification-setup check-docker build-model-codec
 	@test -n "$(LA_GRAM_GIT_CLI)" && test -n "$(STUDIO_ENGINE)" || { \
 		echo "Set LA_GRAM_GIT_CLI and STUDIO_ENGINE to the installed release entry points."; exit 2; \
@@ -99,18 +106,52 @@ qualify-hosted-editing: qualification-setup check-docker build-model-codec
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --editing --la-gram-cli "$(LA_GRAM_GIT_CLI)" \
 		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" --studio-engine "$(STUDIO_ENGINE)"
 
+qualify-source-refresh: qualification-setup check-docker build-model-codec
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --source-refresh \
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
+
+qualify-publication-recovery: qualification-setup check-docker build-model-codec
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --publication-recovery \
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
+
+qualify-kernel-upgrade: qualification-setup check-docker build-model-codec
+	@test -n "$(NEXT_KERNEL)" && test -n "$(STUDIO_ENGINE)" || { \
+		echo "Set NEXT_KERNEL to a later kernel release and STUDIO_ENGINE to the installed engine entry point."; exit 2; \
+	}
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --next-kernel "$(NEXT_KERNEL)" \
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" --studio-engine "$(STUDIO_ENGINE)"
+
+qualify-hosted-git qualify-forge-git: qualification-setup check-docker build-model-codec
+	@test -n "$(LA_GRAM_GIT_CLI)" || { echo "Set LA_GRAM_GIT_CLI to the installed la-gram-git entry point."; exit 2; }
+	@if test "$@" = qualify-forge-git && test -z "$(FORGE_CONFIG)"; then echo "Set FORGE_CONFIG to the disposable forge configuration."; exit 2; fi
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --hosted-git --la-gram-cli "$(LA_GRAM_GIT_CLI)" \
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" $(if $(filter qualify-forge-git,$@),--forge-config "$(FORGE_CONFIG)")
+
 qualify-workspace-oidc: qualification-setup check-docker build-model-codec
 	@test -n "$(WORKSPACE_CHECKOUT)" || { echo "Set WORKSPACE_CHECKOUT to the built Workspace checkout."; exit 2; }
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --workspace "$(WORKSPACE_CHECKOUT)" \
 		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
 
-qualify-workspace-delivery: qualification-setup check-docker build-model-codec
+qualify-workspace-delivery: qualification-setup check-docker $(if $(MODEL_CODEC),,build-model-codec)
 	@test -n "$(WORKSPACE_CHECKOUT)" && test -n "$(WORKSPACE_PACKAGE)" && test -n "$(WORKSPACE_SHA256)" || { \
 		echo "Set WORKSPACE_CHECKOUT, WORKSPACE_PACKAGE and WORKSPACE_SHA256."; exit 2; \
 	}
 	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --workspace "$(WORKSPACE_CHECKOUT)" \
 		--workspace-package "$(WORKSPACE_PACKAGE)" --workspace-sha256 "$(WORKSPACE_SHA256)" \
-		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs"
+		--model-codec "$(or $(MODEL_CODEC),$(CURDIR)/model-codec/dist/model-codec.cjs)" $(if $(HOSTED_JAR),--hosted-jar "$(HOSTED_JAR)") \
+		$(if $(STUDIO_ENGINE),--studio-engine "$(STUDIO_ENGINE)")
+
+qualify-hosted-two-tool qualify-forge-two-tool: qualification-setup check-docker build-model-codec
+	@test -n "$(WORKSPACE_CHECKOUT)" && test -n "$(WORKSPACE_PACKAGE)" && test -n "$(WORKSPACE_SHA256)" && \
+		test -n "$(LA_GRAM_DIST)" && test -n "$(LA_GRAM_GIT_CLI)" || { \
+		echo "Set WORKSPACE_CHECKOUT, WORKSPACE_PACKAGE, WORKSPACE_SHA256, LA_GRAM_DIST and LA_GRAM_GIT_CLI."; exit 2; \
+	}
+	@if test "$@" = qualify-forge-two-tool && test -z "$(FORGE_CONFIG)"; then echo "Set FORGE_CONFIG to the disposable forge configuration."; exit 2; fi
+	$(QUALIFICATION_VENV)/bin/python scripts/qualify-hosted-models.py --hosted-git --la-gram-web "$(LA_GRAM_DIST)" \
+		--la-gram-cli "$(LA_GRAM_GIT_CLI)" --workspace "$(WORKSPACE_CHECKOUT)" \
+		--workspace-package "$(WORKSPACE_PACKAGE)" --workspace-sha256 "$(WORKSPACE_SHA256)" \
+		--model-codec "$(CURDIR)/model-codec/dist/model-codec.cjs" $(if $(filter qualify-forge-two-tool,$@),--forge-config "$(FORGE_CONFIG)") \
+		$(if $(STUDIO_ENGINE),--studio-engine "$(STUDIO_ENGINE)")
 
 QUALIFICATION_VENV ?= .local/qualification-venv
 .PHONY: qualification-setup qualify-converters lock-converter-qualification record-converter-qualification
@@ -164,6 +205,19 @@ lock-rule-qualification:
 
 record-rule-qualification: check-docker
 	python3 scripts/qualify-rules.py --write-summary
+
+# Meta for the scripts that read it: meta-index assembles the module checkouts beside it, every file at the path
+# the locks name (scripts/meta_assets.py). Run it again after a change to Meta.
+META_ROOT ?= $(abspath ../../../meta)
+META_VENV ?= .local/meta-venv
+$(META_VENV)/.ready: $(META_ROOT)/meta-index/requirements.txt
+	python3 -m venv $(META_VENV)
+	$(META_VENV)/bin/python -m pip install -r $(META_ROOT)/meta-index/requirements.txt
+	touch $@
+
+.PHONY: meta-assets
+meta-assets: $(META_VENV)/.ready
+	python3 scripts/meta_assets.py --meta-root "$(META_ROOT)" --python "$(META_VENV)/bin/python"
 
 # Content refresh: the running app captures the new bundle only for new imports.
 .PHONY: refresh-semantic-assets

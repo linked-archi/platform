@@ -28,6 +28,7 @@ class HostedIdentityIntegrationTest {
                         admin.login(issuer, "admin")
                         val detail = admin.expect(200, detailPath)
                         assertEquals(updatedName, detail.required("name").asString())
+                        assertEquals("optional", detail.required("reviewPolicy").asString())
                         assertEquals("administrator", detail.required("role").asString())
                     }
                     db(postgres).use { assertAudit(it, issuer.issuerUri) }
@@ -53,6 +54,7 @@ class HostedIdentityIntegrationTest {
             val detail = editor.expect(200, detailPath)
             assertEquals("editor", detail.required("role").asString())
             editor.expect(403, detailPath, "PATCH", renameJson, csrf)
+            editor.expect(403, detailPath, "PATCH", optionalJson, csrf)
         }
         browser(app).use { viewer ->
             val viewerCsrf = viewer.login(issuer, "viewer")
@@ -73,6 +75,12 @@ class HostedIdentityIntegrationTest {
                 val changed = admin.expect(200, detailPath, "PATCH", renameJson, csrf)
                 assertEquals(updatedName, changed.required("name").asString())
                 assertEquals("four-eyes", changed.required("reviewPolicy").asString())
+                admin.expect(403, detailPath, "PATCH", optionalJson)
+                admin.expect(400, detailPath, "PATCH", """{"reviewPolicy":"optional"}""", csrf)
+                admin.expect(400, detailPath, "PATCH", """{"reviewPolicy":"unknown","expectedReviewPolicy":"four-eyes"}""", csrf)
+                assertEquals("optional", admin.expect(200, detailPath, "PATCH", optionalJson, csrf).required("reviewPolicy").asString())
+                admin.expect(409, detailPath, "PATCH", """{"name":"Stale","expectedReviewPolicy":"four-eyes","reviewPolicy":"self-publish"}""", csrf)
+                assertEquals("four-eyes", admin.expect(200, "$listPath/restricted").required("reviewPolicy").asString())
                 admin.expect(403, "/logout", "POST")
                 admin.expect(204, "/logout", "POST", csrf = csrf)
                 admin.expect(401, sessionPath)
@@ -117,6 +125,16 @@ class HostedIdentityIntegrationTest {
     }
 
     private fun assertAudit(db: Connection, issuer: String) {
+        db.createStatement().use { statement ->
+            statement.executeQuery("""SELECT actor_subject, details->>'previous', details->>'current'
+                FROM audit_events WHERE action = 'workspace.review-policy'""").use { rows ->
+                assertTrue(rows.next())
+                assertEquals("admin", rows.getString(1))
+                assertEquals("four-eyes", rows.getString(2))
+                assertEquals("optional", rows.getString(3))
+                assertTrue(!rows.next())
+            }
+        }
         db.prepareStatement("""
             SELECT tenant_id, workspace_id, actor_issuer, actor_subject, occurred_at
             FROM audit_events WHERE action = 'workspace.rename' AND outcome = 'succeeded'
@@ -145,6 +163,7 @@ class HostedIdentityIntegrationTest {
         const val listPath = "/api/v1/tenants/test/workspaces"
         const val detailPath = "$listPath/architecture"
         const val updatedName = "Enterprise architecture"
+        const val optionalJson = """{"expectedReviewPolicy":"four-eyes","reviewPolicy":"optional"}"""
         const val renameJson = """{"name":"$updatedName"}"""
     }
 }

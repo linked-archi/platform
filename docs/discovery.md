@@ -4,7 +4,7 @@
 
 | Project | Verified reuse |
 | --- | --- |
-| `linked-archi-meta` | Core and ArchiMate ontologies, element/relationship SHACL shapes, metamodels and notation assets |
+| Meta (`meta-core`, `meta-archimate` and the other module repositories, assembled by `meta-index`) | Core and ArchiMate ontologies, element/relationship SHACL shapes, metamodels and notation assets |
 | `tools/converters/linked-archi-converters` | Kotlin converters, Docker packaging, ArchiMate Exchange import and offline SHACL validation |
 | `tools/linked.archi-viewer-docs` | React/TypeScript Navigator with browser RDF parsing, graph and catalogue views |
 | `tools/modellers/la-gram` | RDF modeller with graph exploration, runtime metamodels, validation and optional collaboration |

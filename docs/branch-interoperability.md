@@ -3,7 +3,7 @@
 The [hosted editing contract](../contracts/openapi-editing.json) is a draft for F02–F04 and W05. The
 workspace and other editors can submit change sets. la-gram can work on Git branches and submit
 commits through the Git bridge. Read-only clients can resolve a branch head and read the authorized
-RDF at an immutable version. [PD-20](decisions.md#pd-20) proposes branch identity and merge behavior.
+RDF at an immutable version. [PD-20](decisions.md#pd-20) decides branch identity and merge behavior.
 
 | Client action | Contract |
 | --- | --- |
@@ -22,6 +22,19 @@ The manifest includes the `model`, `semantic`, `views` and `provenance` graph ro
 receives a scoped manifest and digest for its filtered RDF, with `complete: false`. An edit that
 touches any forbidden graph fails in full. Model provenance travels in RDF. Review attribution
 and publication audit come from authenticated platform activity.
+
+## Select a review
+
+`GET /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/reviews` returns the branch’s
+selectable proposals and history. Each entry gives the proposal ID, origin, author, pinned target version,
+and current state. New proposals include their submission time and any message supplied with the change set.
+Older reviews remain selectable. A published entry identifies a version recorded in branch history.
+An unpublished entry becomes stale when the target head advances.
+
+Use the selected ID with `GET …/reviews/{reviewId}` and `GET …/reviews/{reviewId}/rdf` to inspect its
+immutable details and candidate. The collection uses the same visibility rules as inspection. In a hosted
+workspace a proposer can see their own submissions, and a curator with full-model read access can inspect
+all proposals for the selected branch. The list excludes RDF, findings and conflict details.
 
 ## Run the two editing backends
 
@@ -131,6 +144,121 @@ Git provider endpoint backed by real disposable repositories. Both runs use the 
 and real stores as the HTTP qualification. The test provider gives the working ref write access
 and serves the publication ref read-only.
 
+### Run the hosted browser round trip
+
+Use the exact Workspace npm archive and SHA-256 from the release handoff, the Workspace checkout
+with its locked packages installed, the unpacked la-gram web release, and the released la-gram-git
+entry point. A package candidate can be tested using the same inputs.
+
+```sh
+make qualify-hosted-two-tool \
+  WORKSPACE_CHECKOUT=/path/to/linked-archi-workspace \
+  WORKSPACE_PACKAGE=/path/to/linked.archi-workspace-<version>.tgz \
+  WORKSPACE_SHA256=<workspace-archive-sha256> \
+  LA_GRAM_DIST=/path/to/la-gram-0.6.0-web \
+  LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
+```
+
+Chromium loads Workspace from the hosted service and signs in through a signed test OIDC issuer.
+la-gram uses the Git controls in its released browser build. A test adapter translates its GitHub-format
+requests into native SSH Git fetches and pushes against the disposable OpenSSH provider. It uses only
+the editor key. Platform's service identity writes the protected publication refs.
+
+The scenario merges a Workspace fact-sheet edit and a diagram created in Workspace with a la-gram
+diagram edit from an independent branch, on both backends. It checks the reviewed TriG against the
+Workspace refresh and protected Git blob, and compares the RDF loaded in la-gram after pulling.
+la-gram then opens the diagram made in Workspace, and each shape has to be where the Workspace preview
+draws it. It also checks the graph and asset pins, ordered parents, and the persisted review and audit
+records after restart. Run the live forge qualification
+with its configured identities and the published package to establish deployment readiness.
+
+Add `STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs`, the released engine
+`0.1.0`, to end the scenario on a
+[published metamodel set](hosted-foundation.md#put-a-model-on-a-published-set). An administrator then
+publishes a generated set under **Administration → Metamodel sets** and puts the model of each backend
+on it. The curator publishes that change and delivers it to Git: the delivered file declares the set's
+metamodel, and `linked-archi-version.json` pins the set. la-gram opens the file in a new page and asks
+for each document of the set at its address, under the installation's public origin. The run answers
+those requests from the service under test, with the status, headers and bytes the platform gives, and
+fails a request whose answer does not admit the page, as a browser does. la-gram then has both metamodels
+the model declares, names the type the set adds, and writes the model byte for byte as it was delivered.
+
+Both tools then work on a field the set adds. In Workspace, an administrator makes an element of the
+set's type and gives it the field the set requires. The curator publishes the review and delivers the
+version. la-gram opens the branch's working ref at that commit, reads the set again, and shows the field
+in its Properties panel under the set's name, with the value Workspace gave. It changes the value and
+saves to Git. Workspace submits that commit, the review names the field as the set does, and the version
+published from it is la-gram's file on the same pin. A viewer's Workspace, and la-gram on the
+publication, then show la-gram's value. After the restart, the three versions made on the set are over
+the merged one, in the platform and in Git, each with the set as its pin.
+
+The released `la-gram-git` has the bundled metamodels and loads no other. It validates the delivered file
+without the set and says so. It writes names in the set's namespaces in full, where a tool that has the
+set writes them with the prefixes the set declares, so `la-gram-git check` reports the file as not
+written by la-gram. The run checks that this is the one finding, and that the file `la-gram-git fix`
+writes differs in those prefixes alone.
+
+### Run the two-tool scenario against forge test repositories
+
+Provision separate private test repositories for working and published refs on each backend. Both
+SSH identities need to read both repositories. Grant the editor write access to working refs and the
+service identity write access to publication refs. Protect `published/*` from deletion and
+non-fast-forward updates. Confirm the forge host keys through the operator's trusted source.
+
+The scenario creates and advances the fixture refs. It also attempts ordinary fast-forward writes
+with the wrong identities. Use repositories reserved for this run because an incorrectly configured
+forge can accept a probe commit. The runner checks that `work/*` and `published/*` are unused first.
+
+Keep the configuration file and key files outside version control. Relative key paths are resolved
+from the configuration file's directory.
+
+```json
+{
+  "knownHosts": "forge-known-hosts",
+  "editorKey": "editor-ed25519",
+  "publisherKey": "service-ed25519",
+  "repositories": {
+    "git": {
+      "work": "ssh://git@git.example.org/qualification/shop-git-work.git",
+      "published": "ssh://git@git.example.org/qualification/shop-git-published.git"
+    },
+    "rdf4j": {
+      "work": "ssh://git@git.example.org/qualification/shop-rdf4j-work.git",
+      "published": "ssh://git@git.example.org/qualification/shop-rdf4j-published.git"
+    }
+  }
+}
+```
+
+Use the [registry archive verified against the release checksum](npm-releases.md#workspace-first-release)
+and the same editor builds as the local run.
+
+```sh
+make qualify-forge-two-tool \
+  FORGE_CONFIG=/path/to/forge-fixtures.json \
+  WORKSPACE_CHECKOUT=/path/to/linked-archi-workspace \
+  WORKSPACE_PACKAGE=/path/to/linked.archi-workspace-<version>.tgz \
+  WORKSPACE_SHA256=<workspace-archive-sha256> \
+  LA_GRAM_DIST=/path/to/la-gram-0.6.0-web \
+  LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
+```
+
+This command exercises real SSH transport and the forge's write permissions. Chromium still uses
+the signed test issuer and la-gram's GitHub-format browser calls still use the test adapter. For
+staging deployment evidence, repeat the scenario with the deployed sign-in and la-gram's native
+forge connection, from the tools' own screens. Set `start-working-refs` on the binding, as
+[Connect a hosted Git repository](hosted-foundation.md#connect-a-hosted-git-repository) describes.
+
+1. In Workspace, start the branch `diagram-work` with *New branch* and choose *Publish to Git* on the
+   Review screen. The panel then names the repository and the working branch `work/diagram-work`.
+2. In la-gram, open `model.trig` from `work/diagram-work` with the editor's forge credentials, change
+   the diagram and save it to Git.
+3. In Workspace, choose *Submit Git changes for review* on `diagram-work`. Publish the review, make
+   the fact-sheet change on `main`, merge `diagram-work` into `main` and publish the merge under the
+   workspace's review policy. Choose *Publish to Git* on `main`.
+4. Pull `published/main` in la-gram and refresh Workspace. Check the same merged diagram and RDF in
+   both tools.
+
 ## Run the Shop scenario
 
 From the platform repository, point the target at a built la-gram-git CLI with its assets available.
@@ -182,5 +310,5 @@ The loopback HTTP and browser suites pass on Git and RDF4J with la-gram `0.6.0` 
 The HTTP suite verifies exact reviewed TriG, protected-ref delivery, retry after restart, return edits and
 merge conflicts. The browser suite verifies that la-gram pulls the merged RDF and the workspace refreshes to
 the same model and diagram. Phase B still needs the two-tool journey on a hosted identity and Git provider
-and the remaining [E2 exit checks](plan.md#e2-server-editing-contract). The hosted scenario can also evaluate
+and the remaining E2 exit checks. The hosted scenario can also evaluate
 Flexo and other backend candidates against the same contract.

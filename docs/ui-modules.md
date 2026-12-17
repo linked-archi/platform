@@ -86,7 +86,7 @@ Vue Router and shared session/state services should be introduced with the real 
 | UI-08 Additional visualizations and deliverables | With P15 / M5 | Sunburst, Sankey with declared weight semantics, application coverage/comparison, original-view geometry; tested generator config import and worker exports |
 | UI-09 Validation/derivation workspaces | With P16 / M6 | Edit/import/export rules; execute with status/coverage/provenance; inspect derived graphs, preserve source data |
 | UI-10 MCP/admin and deployment | With P17–P20 / M7–M8 | Dataset/tool exposure, credentials/grants, client setup and tenant administration; browser checks against internal/DO/AWS deployments |
-| UI-11 Modeller input integration | Editing track E1–E3, in the separate workspace repository ([PD-13](decisions.md#pd-13)); this repository publishes the renderers it reuses ([PD-15](decisions.md#pd-15)) and serves its build ([plan](plan.md#editing-track)) | Reviewable semantic change sets, modeller saves, concurrency/conflicts and publication |
+| UI-11 Modeller input integration | Editing track E1–E3, in the separate workspace repository ([PD-13](decisions.md#pd-13)); this repository publishes the renderers it reuses ([PD-15](decisions.md#pd-15)) and serves its build | Reviewable semantic change sets, modeller saves, concurrency/conflicts and publication |
 
 UI-01–04 are an early, independent frontend slice; they do not satisfy all of M5 or the platform catalog requirements. Full shared report/graph-definition editors and query/validation/derivation catalogs remain required.
 
@@ -144,8 +144,8 @@ archives provide compiled entries, declarations and the Vue graph's scoped style
 
 Keep proprietary overlays/rules/templates/configuration in separately owned content packages and registered
 server-side bindings. Use synthetic fixtures in module tests, demos, screenshots and CI artifacts.
-The six renderer candidates use Apache-2.0 under [PD-04](decisions.md#pd-04). R01 tracks release approval
-and installation from the registry under [PD-15](decisions.md#pd-15).
+The six renderer packages use Apache-2.0 under [PD-04](decisions.md#pd-04), and are on public npm since
+2026-12-06 under [PD-15](decisions.md#pd-15) ([release order](npm-releases.md)).
 
 ## Verification
 

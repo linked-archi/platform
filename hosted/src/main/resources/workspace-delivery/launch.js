@@ -1,6 +1,6 @@
 const host = document.getElementById('workspace-host');
 const status = document.getElementById('status');
-const { tenant, model, build, metamodel } = host.dataset;
+const { tenant, model, build, metamodel, earlierMetamodels } = host.dataset;
 
 try {
   await import(`${build}la-workspace.js`);
@@ -18,6 +18,8 @@ try {
       modelId: model,
       assetBase: metamodel,
       assetManifestUrl: `${metamodel}files.json`,
+      // Bundled sets of earlier kernel releases: a version pinned to one opens on this page's set.
+      earlierAssetDigests: earlierMetamodels ? earlierMetamodels.split(' ') : [],
     },
   };
   host.append(workspace);

@@ -13,19 +13,26 @@ import org.springframework.transaction.annotation.Transactional
 internal enum class ModelWriteAction(val label: String) {
     CREATE_BRANCH("model.branch.create"),
     SUBMIT("model.change.submit"),
+    REFRESH_SOURCE("model.source.refresh"),
     PREVIEW_MERGE("model.merge.preview"),
     RESOLVE_MERGE("model.merge.resolve"),
     PUBLISH("model.review.publish"),
+    INGEST_GIT("model.git.ingest"),
+    DELIVER_GIT("model.git.deliver"),
 }
 
-internal data class ModelWriteTarget(val branchId: String? = null, val reviewId: String? = null, val versionId: String? = null)
+internal data class ModelWriteTarget(val branchId: String? = null, val reviewId: String? = null, val versionId: String? = null,
+                                     val details: Map<String, String> = emptyMap())
 
 @Service
-internal class HostedModelWrites(private val registry: HostedModelRegistry, private val backends: HostedModelBackends) {
+internal class HostedModelWrites(private val registry: HostedModelRegistry, private val backends: HostedModelBackends,
+                                 private val git: HostedGitBindings, private val assetBundles: PublishedAssetBundles) {
     @Transactional
-    fun <T> perform(tenant: String, model: String, principal: HostedPrincipal, expectedWorkspace: String,
+    fun <T> perform(tenant: String, model: String, principal: HostedPrincipal, expectedWorkspace: String, expectedReviewPolicy: String?,
                     write: (PublishedModelEditor) -> T): T {
         val binding = registry.lock(tenant, model, principal)?.takeIf { it.workspaceId == expectedWorkspace } ?: missingModel()
+        if (expectedReviewPolicy != null && binding.reviewPolicy != expectedReviewPolicy)
+            throw EditingFailure(409, "policy_changed", "The workspace review policy changed. Refresh the settings and retry.")
         if (!binding.editingEnabled) throw EditingFailure(403, "forbidden", "This model is read-only.")
         if (backends.codec == null) throw EditingFailure(503, "unavailable", "Hosted editing requires the model codec.")
         return write(editor(tenant, model, principal, binding))
@@ -41,12 +48,19 @@ internal class HostedModelWrites(private val registry: HostedModelRegistry, priv
             ?: throw EditingFailure(503, "unavailable", "The model storage is unavailable.")
         if (store.modelIri(tenant, model) != binding.modelIri)
             throw EditingFailure(503, "unavailable", "The model storage is unavailable.")
-        val authorId = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-            .digest(Json.encode(listOf(principal.issuer, principal.subject)).toByteArray(Charsets.UTF_8)))
-        return store.editor(tenant, model, "oidc-$authorId", binding.readRoles, binding.writeRoles,
+        return store.editor(tenant, model, principal.editingActorId(), binding.readRoles, binding.writeRoles,
             canEdit = binding.canDraft, canPublish = binding.canReview,
-            selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec)
+            selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec, git = git.find(tenant, model),
+            sourceBranchId = binding.sourceBranchId, canRefreshSource = binding.role == "administrator", optionalReview = binding.reviewPolicy == "optional",
+            // The revisions of the sets the model's own workspace published: a model moves between them.
+            revisions = { bundleId -> assetBundles.revision(tenant, binding.workspaceId, bundleId) })
     }
+}
+
+internal fun HostedPrincipal.editingActorId(): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest(Json.encode(listOf(issuer, subject)).toByteArray(Charsets.UTF_8))
+    return "oidc-${HexFormat.of().formatHex(digest)}"
 }
 
 @Service
@@ -55,13 +69,13 @@ internal class HostedEditingAudit(private val jdbc: JdbcClient) {
                action: ModelWriteAction, outcome: String, target: ModelWriteTarget) {
         jdbc.sql("""
             INSERT INTO audit_events (operation_id, tenant_id, workspace_id, model_id, branch_id, review_id, version_id,
-                                      actor_issuer, actor_subject, action, outcome)
-            VALUES (:operation, :tenant, :workspace, :model, :branch, :review, :version, :issuer, :subject, :action, :outcome)
+                                      actor_issuer, actor_subject, action, outcome, details)
+            VALUES (:operation, :tenant, :workspace, :model, :branch, :review, :version, :issuer, :subject, :action, :outcome, CAST(:details AS jsonb))
         """.trimIndent())
             .param("operation", operation).param("tenant", tenant).param("workspace", binding.workspaceId).param("model", binding.id)
             .param("branch", target.branchId).param("review", target.reviewId).param("version", target.versionId)
             .param("issuer", principal.issuer).param("subject", principal.subject)
-            .param("action", action.label).param("outcome", outcome).update()
+            .param("action", action.label).param("outcome", outcome).param("details", Json.encode(target.details)).update()
     }
 }
 

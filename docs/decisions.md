@@ -1,7 +1,6 @@
 # Decision register
 
-Platform decisions with their status, the reason for each, and what it commits us to. The working baselines and
-environment inputs in the [plan](plan.md#decisions-and-inputs) point here for the reasoning; the superseded
+Platform decisions with their status, the reason for each, and what it commits us to. The superseded
 evaluations further down this section of the site are kept as history.
 
 | Status | Means |
@@ -19,21 +18,22 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-03](#pd-03) | Clean-room rule: no Turbo EA or SAP LeanIX code, text or assets | Accepted, 2026-11-18 | — |
 | [PD-04](#pd-04) | Licence: Apache-2.0 for every repository | Accepted, 2026-11-20 | — |
 | [PD-05](#pd-05) | One kernel shared with la-gram | Superseded by PD-14, 2026-11-20 | — |
-| [PD-06](#pd-06) | Logical graph roles for editable models, physical contexts by manifest | Accepted, 2026-11-20 | — |
+| [PD-06](#pd-06) | Logical graph roles for editable models, physical contexts by manifest | Accepted, 2026-11-20; roles of a model version extended by PD-18 | — |
 | [PD-07](#pd-07) | IRIs are minted by the kernel, in the DD-41 layout | Accepted, 2026-11-20 | — (open item before F02) |
-| [PD-08](#pd-08) | Every mutation is a change set | Accepted, 2026-11-20 | — |
+| [PD-08](#pd-08) | Every mutation is a change set | Accepted, 2026-11-20; graph limit extended by PD-18, document superseded by PD-20 | — |
 | [PD-09](#pd-09) | Screens are generated from the metamodel assets | Accepted, 2026-11-20 | — |
 | [PD-10](#pd-10) | Editing track before V1 breadth | Accepted, 2026-11-20 | — |
 | [PD-11](#pd-11) | Authorize edits per workspace and graph scope, with an editor role | Accepted, 2026-11-20 | — |
-| [PD-12](#pd-12) | la-gram interoperates through Git first, rooms later | Accepted, 2026-11-20 | — |
+| [PD-12](#pd-12) | la-gram interoperates through Git first, rooms later | Accepted, 2026-11-20; binding, delivery and ingress superseded by PD-20 | — |
 | [PD-13](#pd-13) | The EA workspace is a separate, embeddable app | Accepted, 2026-11-20 | — |
 | [PD-14](#pd-14) | The kernel is its own repository; la-gram migrates to it | Accepted, 2026-11-20 | — |
-| [PD-15](#pd-15) | Shared view renderers are published from this repository | Proposed | R01, before W07 |
-| [PD-16](#pd-16) | One metamodel authoring engine, from the Metamodel Studio | Accepted, 2026-11-24 | — |
+| [PD-15](#pd-15) | Shared view renderers are published from this repository | Accepted, 2026-12-15 | — |
+| [PD-16](#pd-16) | One metamodel authoring engine, from the Metamodel Studio | Accepted, 2026-11-24; W08's screens on the engine superseded by PD-21 | — |
 | [PD-17](#pd-17) | Any Linked.Archi metamodel, ArchiMate 4.0 the bundled default; fixed screens; two-tool gates | Accepted, 2026-11-24; reworded the same day | E1/A, E2/B |
-| [PD-18](#pd-18) | Preserve model provenance separately from platform audit | Proposed, 2026-11-24 | F02/F03 |
+| [PD-18](#pd-18) | Preserve model provenance separately from platform audit | Accepted, 2026-12-15 | — |
 | [PD-19](#pd-19) | la-gram's preview and editing packages are released with la-gram, under its version | Accepted, 2026-12-05 | — |
-| [PD-20](#pd-20) | Independent model branches and reviewed graph-aware merges | Proposed, 2026-12-05 | E2/B, F02–F04, W05 |
+| [PD-20](#pd-20) | Independent model branches and reviewed graph-aware merges | Accepted, 2026-12-15 | — |
+| [PD-21](#pd-21) | Administration edits extensions in the Metamodel Studio's own page | Accepted, 2026-12-15 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -137,7 +137,7 @@ writes, diff and merge models, validate, and run model questions.
 
 **Proposal.** Extract them into one package, `@linked-archi/kernel`, which la-gram and the workspace both consume.
 la-gram's diagram canvas follows later as a separately packaged web component for the Diagrams area (E10). The
-extraction is a la-gram task under `.agents/tasks/`, following la-gram's own workflow.
+extraction is a la-gram task, following la-gram's own workflow.
 
 **Consequences.** Both tools produce the same IRIs, the same relationship resources, the same Turtle and the same
 findings, because they run the same code. A shared conformance suite (M0) checks that the Kotlin validator agrees.
@@ -150,8 +150,10 @@ sources into this repository*: rejected for the same reason.
 
 **2026-11-24 compatibility finding:** la-gram now writes a fourth model graph, `provenance`.
 The original role list below needs a versioned contract revision before F02 completes; see [PD-18](#pd-18).
+Resolved by PD-18 on 2026-12-15: a model version has the roles `model`, `semantic`, `views` and
+`provenance`, in `contracts/schemas/model-version-manifest.schema.json`.
 
-**Status:** Accepted, 2026-11-20.
+**Status:** Accepted, 2026-11-20. The roles of a model version are extended by [PD-18](#pd-18), 2026-12-15.
 
 **Context.** A la-gram file holds a model in three graphs: `{ns}graph/model`, `{ns}graph/semantic` and
 `{ns}graph/views` (DD-15). On load, la-gram merges every graph into one and splits them again on save, so any other
@@ -203,8 +205,12 @@ still describe the earlier layout, and must be brought in line before the platfo
 
 **2026-11-24 follow-up:** [PD-18](#pd-18) proposes explicit handling of model provenance; the original
 three-role restriction below is not yet sufficient for lossless la-gram exchange. F03 must resolve it.
+Resolved on 2026-12-15: a change set may change the `provenance` graph too ([PD-18](#pd-18)), and it carries its
+removed and added quads as two TriG parts, each quad in its logical graph, in the editing API's `ChangeSet`
+([PD-20](#pd-20)).
 
-**Status:** Accepted, 2026-11-20.
+**Status:** Accepted, 2026-11-20. Its graph limit is extended by [PD-18](#pd-18), and its document and envelope are
+superseded by [PD-20](#pd-20), 2026-12-15.
 
 **Decision.** A form edit, a spreadsheet import, a la-gram save, a Git merge and an agent proposal are all one thing:
 a **change set**. This is the shape of la-gram's merge fixtures and of its undo, which is an inverse diff. The server
@@ -263,7 +269,7 @@ months of tenant, connector and catalog work before any editing.
 
 **Decision.** An editing track (E0–E4) runs beside the platform track (M0–M8). Its first two steps need no backend.
 Server editing needs a thin foundation: one tenant with workspaces, OIDC sign-in, and a model registry with
-versions (1a and 2a in the [plan](plan.md#editing-track)). V1 requirements and their acceptance are unchanged.
+versions (steps 1a and 2a of the platform track). V1 requirements and their acceptance are unchanged.
 Only the order of delivery changes.
 
 **Consequences.** 1a and 2a are the first slices of M1 and M2, built with their tests, not throwaway code. A
@@ -301,7 +307,9 @@ rewritten, and a triple store cannot enforce it natively. *Curators only*: rejec
 
 ## PD-12 la-gram interoperates through Git first, rooms later {#pd-12}
 
-**Status:** Accepted, 2026-11-20.
+**Status:** Accepted, 2026-11-20. The binding, the delivery format and how la-gram's edits arrive are superseded
+by [PD-20](#pd-20), 2026-12-15. Git first and rooms later, the platform as the publisher, review for every Git
+change and no silent merge stand.
 
 **Decision.** A model can be bound to a Git repository: one binding per model, to one branch.
 
@@ -385,7 +393,7 @@ workspace and la-gram, and neither should own it. The context in PD-05 still hol
   list permitted relationships, apply a change, diff, serialize.
 - **Versioning.** Semantic versioning: a breaking change takes a major version.
 
-**Migrating la-gram is a separate task.** It is la-gram's own task, `.agents/tasks/kernel-migration/`, following
+**Migrating la-gram is a separate task.** It is la-gram's own task, following
 la-gram's workflow. la-gram imports the package and deletes its copies, with no change in behaviour.
 
 **Until the migration ends, the logic exists twice.** To keep the two from drifting:
@@ -405,19 +413,23 @@ la-gram's workflow. la-gram imports the package and deletes its copies, with no 
 
 ## PD-15 Shared view renderers are published from this repository {#pd-15}
 
-**Status:** Proposed. **Gate:** R01, before W07.
+**Status:** Accepted, 2026-12-15, as R01 built it (below). Proposed with the gate R01, before W07.
 
 **Context.** The workspace's reports and graph tab need `graph-core`, `graph-engine`, `graph-view`,
 `capability-map`, `report-view` and `view-contracts`. This repository maintains their sources and boundary
 checks in `ui/packages/`.
 
-**Proposal.** Keep them here, give them a licence ([PD-04](#pd-04)) and publish them as versioned packages. The
+**Decision.** Keep them here, give them a licence ([PD-04](#pd-04)) and publish them as versioned packages. The
 workspace depends on published versions, and `view-adapters` stays internal to the portal.
 
 **Local qualification (2026-11-29).** The Portal builds and passes its browser workflow with all six
 private Apache-2.0 candidates. The static explorer uses the packaged graph core and engine, and both
 hosts share view contracts. The workspace pins the same capability-map, report-view and view-contracts
 archives. R01 tracks release approval and installation from the registry.
+
+**Published (2026-12-06).** The six are on public npm under `@linked.archi`, `report-view` at `0.1.1` and the
+others at `0.1.0`, each registry copy the reviewed archive byte for byte ([release order](npm-releases.md)). The
+workspace installs the ones it uses from npm by exact version. `view-adapters` stays unpublished, in the portal.
 
 **Alternatives.**
 
@@ -428,7 +440,8 @@ archives. R01 tracks release approval and installation from the registry.
 ## PD-16 One metamodel authoring engine, from the Metamodel Studio {#pd-16}
 
 **Status:** Accepted, 2026-11-24. Proposed 2026-11-22. With [PD-17](#pd-17), it is how an organisation tailors the
-metamodel both tools use.
+metamodel both tools use. W08 building screens of its own on the engine is superseded by [PD-21](#pd-21),
+2026-12-15: Administration frames the studio's own page. The rest of this decision stands.
 
 **Context.** Metamodels are read by one implementation, the kernel ([PD-14](#pd-14)). Two would write them:
 
@@ -462,7 +475,7 @@ gives.
 **Consequences.**
 
 - F05 becomes storing, versioning and serving asset sets; W08 builds its screens on the engine.
-- The studio's steps, tickets A1–A4 in the [plan](plan.md#editing-track-backlog), detailed in its
+- The studio's steps, tickets A1–A4, detailed in its
   `.agents/specs/studio/plan.md`:
   - A1 aligned it with core 0.6.0, core-vis and the kernel (done 2026-11-21);
   - A2 makes the engine the package;
@@ -516,7 +529,7 @@ Metamodel Studio ([PD-16](#pd-16)), and la-gram and the workspace both use the r
     layout does not change.
   - **Lifecycle, subscriptions, tags and status** are metamodel content like any other. When the chosen metamodel
     declares them, the facets, chips and reports that use them appear.
-- **The UI mocks** (workspace `.agents/specs/workspace/ui/`) are the reference for the look and feel. Their content is
+- **The workspace's UI mocks** are the reference for the look and feel. Their content is
   refilled from the default metamodel; their layout is kept.
 - **Two-tool acceptance gates:**
   - **E1/A** requires both tools on the same kernel and assets, with bidirectional browser tests. L01 is therefore an
@@ -542,8 +555,9 @@ because it tied the workspace to one language where the target is the organisati
 
 ## PD-18 Model provenance travels separately from platform audit {#pd-18}
 
-**Status:** Proposed, 2026-11-24. **Gate:** F02/F03, before shared-model acceptance. This records a concrete
-compatibility gap; the schema/API are not changed by this planning revision.
+**Status:** Accepted, 2026-12-15, as F02 and F03 built it (below). Proposed on 2026-11-24 with the gate F02/F03,
+before shared-model acceptance. It extends the roles of [PD-06](#pd-06) and the graph limit of [PD-08](#pd-08) for
+a model version.
 
 **Context.** Current kernel/la-gram ModelIO writes four partitions: `model`, `semantic`, `views`, `provenance`.
 PD-06 describes three and excludes provenance from exports; PD-08 permits only those three in changes. Following
@@ -552,7 +566,7 @@ The executable `dataset.schema.json` still uses prototype roles (`asserted`, `vi
 `validation`, `unclassified`), and `change-set.schema.json` is not implemented. F02/F03 must qualify the full
 editing contract, not merely append one role to a finished implementation.
 
-**Proposed decision.**
+**Decision.**
 
 - Version the manifest schema for a model `provenance` role, preserving its logical IRI on import/export.
   Keep platform review/publication audit records distinct and server-owned.
@@ -566,6 +580,21 @@ editing contract, not merely append one role to a finished implementation.
 
 **Consequences.** F02/F03 update schemas, API fixtures, validation and exports together before B. This proposal
 replaces the relevant PD-06/PD-08 restrictions only when the detailed versioned contract is implemented/settled.
+
+**As built.**
+
+- The model version manifest, `contracts/schemas/model-version-manifest.schema.json`, has the roles `model`,
+  `semantic`, `views` and `provenance`, each at most once, with each graph's logical IRI. `dataset.schema.json`
+  keeps the upload prototype's roles and describes no model version.
+- Model provenance travels in RDF, in the `provenance` graph. A change set changes it as it does the other model
+  graphs, within the account's graph grants: an edit that touches a graph the account may not write fails in
+  full, and a reader without the provenance graph gets a scoped manifest with `complete: false`.
+- Review attribution and the publication audit come from authenticated platform activity and are kept in the
+  server's append-only audit log, which no change set reaches.
+- The model codec refuses input with a graph outside the four partitions, so no other graph is taken in as
+  editable.
+- The workspace stamps the provenance of its edits through the kernel, with its own software identity. The HTTP
+  suite compares the exact reviewed TriG, provenance included.
 
 ## PD-19 la-gram's preview and editing packages are released with la-gram, under its version {#pd-19}
 
@@ -608,7 +637,9 @@ tell them apart.
 
 ## PD-20 Independent model branches and reviewed graph-aware merges {#pd-20}
 
-**Status:** Proposed, 2026-12-05.
+**Status:** Accepted, 2026-12-15, as F02–F04 and W05 built it (below). Proposed on 2026-12-05. It supersedes the
+binding, the delivery format and the ingress of [PD-12](#pd-12), and the change-set document and envelope of
+[PD-08](#pd-08).
 
 Editors already use independent Git branches to develop the same model. The hosted contract needs to
 preserve that independence and the history needed to integrate several rounds of changes.
@@ -625,7 +656,87 @@ preserve that independence and the history needed to integrate several rounds of
   candidate digest and an unchanged target head. A conflict or failed precondition leaves branch heads
   in place.
 
-The Git-first integration of [PD-12](#pd-12) applies. Its single-binding rule would be revised on
-acceptance of this proposal. Evaluate Flexo and other backend candidates in F02 against the
-[branch interoperability contract and scenario](branch-interoperability.md). The hosted run and
-the editor workflows supply evidence for E2/B.
+The Git-first integration of [PD-12](#pd-12) applies, with the binding built as below. Git and RDF4J are the two
+stores built and qualified; Flexo and other backend candidates can be evaluated against the same
+[branch interoperability contract and scenario](branch-interoperability.md).
+
+**As built.**
+
+- **The editing API**, `contracts/openapi-editing.json`. A branch has an opaque ID and a head version. A version
+  is immutable and names its parents, and a version that came from Git names its commit. A change set names its
+  base version and carries the removed and added quads as TriG parts, each with its SHA-256; its author is the
+  signed-in account. A merge names the source branch, its exact version and the expected target head.
+  Publication names the reviewed candidate's SHA-256 and the expected head, and advances the head atomically or
+  not at all.
+- **Git.** A model has one binding, to a working and a publication repository. A branch `<name>` has the working
+  ref `work/<name>`, where editors commit, and the publication ref `published/<name>`, reserved to the
+  platform's service identity. Delivery commits the version's exact TriG and `linked-archi-version.json`, with
+  Git parents that follow the version's parents. A commit on the working ref is submitted for review against an
+  expected head, then reviewed and published as an API edit is. With `start-working-refs`, delivery also starts
+  the branch's working ref.
+- **Evidence**, on Git and RDF4J: `make qualify-editing-backends`, `make qualify-hosted-git` and
+  `make qualify-hosted-two-tool`, and `make qualify-forge-two-tool` against private repositories on GitLab.com
+  on 2026-12-10.
+
+## PD-21 Administration edits extensions in the Metamodel Studio's own page {#pd-21}
+
+**Status:** Accepted, 2026-12-15. It supersedes [PD-16](#pd-16)'s "W08 builds its screens on the engine". One
+engine, the kernel as its contract, a platform that stores rather than generates, and extensions only in
+Administration stand.
+
+**Context.** PD-16 made the Metamodel Studio's engine the one authoring engine, and had the workspace's
+Administration (its Req 14, ticket W08) build screens of its own on it. Since then:
+
+- **Administration → Metamodel sets** publishes the Turtle documents of a set an authoring tool generated, and
+  documents for an address that holds a set become its
+  [next revision](hosted-foundation.md#publish-a-revision-of-a-set). The platform reads them through the kernel and
+  checks the revision rules before it stores anything. The editor is what is missing: the author generates the
+  documents in the studio, downloads them and chooses them here.
+- The studio's pages cover a whole set: types and relationships, notation, taxonomy, viewpoints, forms, checks and
+  previews. Screens of the workspace's own would build all of it a second time, and two editors would drift, as
+  [PD-05](#pd-05) and PD-16 found for model rules and generators.
+- The workspace already frames la-gram's own page to edit diagrams, served from the
+  [Workspace build](hosted-foundation.md#serve-a-pinned-workspace-build) on the platform's origin and connected by
+  a message channel.
+
+**Decision.**
+
+- **The studio's page, framed.** **Administration → Metamodel sets** offers to start a new extension and, beside a
+  set's latest revision, to edit its next one. Either opens the Metamodel Studio's own page in a frame, on the
+  workspace's origin, connected by one message port, as la-gram's editing session is. Administration edits
+  extensions only, as PD-16 has it; a whole language is made in the studio on its own.
+- **The workspace gives documents; the studio gives back Turtle.** The workspace gives the studio the address of
+  its sets, the documents of the metamodel the extension extends and, for a revision, the latest revision's
+  documents. In this mode the studio keeps nothing in the browser and loads nothing over the network. What it
+  gives back takes the section's existing steps unchanged: the documents as the kernel reads them, their
+  addresses, the revision rules, then publication. Choosing files stays, for sets made elsewhere.
+- **A revision is edited only when nothing would be lost.** The studio opens a revision only when importing it and
+  generating it again states exactly what the stored documents do. Its import drops what its project cannot
+  hold, and the revision rules protect terms, not every statement, so they would not catch the loss.
+- **One package, pinned.** The workspace takes the page and its message contract from the npm package
+  `@linked.archi/metamodel-studio`, by exact version. `0.3.0` was staged on npm by hand after the studio's own
+  release; from `0.3.1` the studio's release workflow stages each version there
+  ([npm releases](npm-releases.md#metamodel-studios-package)).
+
+**Consequences.**
+
+- W08 frames the studio instead of building screens on the engine. F05 stays as PD-16 left it: the platform
+  stores, versions and serves sets, and checks each with its own kernel when it is published. The studio's page
+  does not load the kernel.
+- The studio has a host mode, its requirement SReq 14 and decision SD-23, with the contract in the package's
+  `host.d.ts`. The studio says what the platform would refuse while the author edits; the platform still checks
+  the documents when it takes them.
+- The workspace adds the two actions, the frame and their texts. The platform serves the studio's page from the
+  Workspace build with a content security policy of its own, as it serves la-gram's, checks that the build
+  includes it, and qualifies a revision made in the studio and published.
+- The studio's page is in English and looks like the studio, not the workspace. The form controls of the studio's
+  A4, and the workspace's tag groups and subscription roles (its Req 14.3), are not in it yet.
+- [npm releases](npm-releases.md) adds `@linked.archi/metamodel-studio` after the engine with its first release.
+  The engine package, `@linked.archi/metamodel-engine`, stays for what runs without a page.
+
+**Alternatives.**
+
+- *Screens of the workspace's own on the engine, as PD-16 had it*: a second editor for every page the studio has,
+  kept in step by hand.
+- *A link out to the studio, with a download and an upload between*: nothing to build, but the author carries
+  files between two tools, and a revision that the studio's import cut short would be published with no one told.

@@ -28,4 +28,5 @@ spring:
             authorization-grant-type: authorization_code
             client-authentication-method: client_secret_basic
             redirect-uri: ${OIDC_REDIRECT_URI}
-            scope: openid
+            # email: the verified address that accepts an invitation and names a member in the member list.
+            scope: openid,email

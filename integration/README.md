@@ -45,6 +45,6 @@ the enclosing integration runner.
 
 ## Extended RDF dataset proof
 
-The [RDF compatibility increment](../docs/rdf-compatibility.md) adds native default and blank-node graph contexts, a Unicode graph IRI, nested triple terms and a graph-name blank node used as a resource. It loads both the logical fixture and its explicitly mapped physical representation. Each stage restores logical contexts from the mapping and checks TriG/N-Quads exports, an explicitly selected default graph and a blank-node graph query. The complete proof now contains 151 converter plus 37 synthetic/state statements across 13 contexts.
+The [RDF compatibility increment](../docs/rdf-compatibility.md) adds native default and blank-node graph contexts, a Unicode graph IRI, nested triple terms and a graph-name blank node used as a resource. It loads both the logical fixture and its explicitly mapped physical representation. Each stage restores logical contexts from the mapping and checks TriG/N-Quads exports, an explicitly selected default graph and a blank-node graph query. The complete proof now contains 157 converter plus 37 synthetic/state statements across 13 contexts.
 
 Run `make verify-rdf-compatibility` from the platform root for parser/mapping/API tests followed by this HTTP proof. `make verify` runs the HTTP proof alone. No test uses the development repository.

@@ -16,8 +16,10 @@ import zipfile
 
 import pyoxigraph as ox
 
+from converter_release import converter_jar, missing_help as converters_help, observation as converter_observation
+from meta_assets import missing_help, observation as meta_observation, semantic_assets
+
 ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE = ROOT.parents[2]
 FIXTURES = ROOT / "fixtures/converter-qualification"
 LOCK = ROOT / "config/converter-qualification.lock.json"
 FAMILIES = ("structurizr", "backstage", "leanix")
@@ -27,7 +29,10 @@ RDF_TYPE = ox.NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
 ASSETS = {
     "structurizr": {
         "shapes": ["core/core-shapes.ttl", "modelingLanguages/c4/c4-shapes.ttl", "modelingLanguages/c4/structurizr-shapes.ttl"],
-        "ontology": ["core/core-onto.ttl", "modelingLanguages/c4/c4-onto.ttl", "modelingLanguages/c4/structurizr-onto.ttl"],
+        # The viewpoints a C4 view claims are arch:Viewpoint individuals of the viewpoint library, which core's
+        # shapes ask for.
+        "ontology": ["core/core-onto.ttl", "modelingLanguages/c4/c4-onto.ttl", "modelingLanguages/c4/structurizr-onto.ttl",
+                     "modelingLanguages/c4/c4-viewpoints.ttl"],
     },
     "backstage": {
         "shapes": ["core/core-shapes.ttl", "modelingLanguages/backstage/backstage-shapes.ttl"],
@@ -51,27 +56,14 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
 
 
-def observation(path, selected=()):
-    def git(*args):
-        return subprocess.run(["git", "-C", str(path), *args], check=True,
-                              capture_output=True, text=True, timeout=10).stdout.strip()
-    try:
-        root = git("rev-parse", "--show-toplevel")
-        return {"revision": git("rev-parse", "HEAD"),
-                "selectedPathsModified": bool(git("status", "--porcelain", "--", *(selected or (root,))))}
-    except (OSError, subprocess.SubprocessError):
-        return {"revision": None, "selectedPathsModified": None}
-
-
 def dependencies():
-    jars = {name: Path(os.environ.get(name.upper() + "_CONVERTER_JAR", str(WORKSPACE /
-            f"tools/converters/linked-archi-converters/converter-{name}/build/libs/{name}2linkedarchi.jar"))).resolve()
-            for name in FAMILIES}
-    semantic = Path(os.environ.get("SEMANTIC_ASSETS", str(WORKSPACE / "linked-archi-meta"))).resolve()
+    jars = {name: converter_jar(name) for name in FAMILIES}
+    semantic = semantic_assets()
     names = sorted({name for family in ASSETS.values() for paths in family.values() for name in paths})
     missing = [path for path in [*jars.values(), *(semantic / name for name in names)] if not path.is_file()]
     if missing:
-        raise ValueError("Missing qualification dependencies: " + ", ".join(map(str, missing)))
+        raise ValueError("Missing qualification dependencies: " + ", ".join(map(str, missing)) + ". "
+                         + converters_help() + " " + missing_help())
     entries = {}
     for name, path in jars.items():
         with zipfile.ZipFile(path) as jar:
@@ -234,10 +226,11 @@ def main():
     jars, semantic, pins = dependencies()
     if args.update_lock:
         pins["sourceObservations"] = {
-            "converters": {name: observation(path.parent) for name, path in jars.items()},
-            "semanticAssets": observation(semantic, tuple(pins["semanticAssets"])),
+            "converters": {name: converter_observation(path) for name, path in jars.items()},
+            "semanticAssets": meta_observation(semantic, tuple(pins["semanticAssets"])),
         }
-        pins["buildProvenance"] = "Pinned prebuilt JARs, not a reproducible source build. Checkout observations do not attest build provenance."
+        pins["buildProvenance"] = ("Pinned released JARs, not a reproducible source build. A release observation names "
+                                   "the release and its source revision; it does not attest build provenance.")
         write_json(LOCK, pins)
         print("Updated qualification lock only. Review the diff, then run make qualify-converters.")
         return 0

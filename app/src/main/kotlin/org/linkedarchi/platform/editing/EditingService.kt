@@ -2,6 +2,8 @@ package org.linkedarchi.platform.editing
 
 import java.util.ArrayDeque
 import java.util.UUID
+import org.eclipse.rdf4j.model.Model
+import org.eclipse.rdf4j.model.Statement
 import org.eclipse.rdf4j.model.impl.SimpleValueFactory
 import org.eclipse.rdf4j.model.vocabulary.RDF
 
@@ -15,10 +17,15 @@ internal data class Editor(
     }
 }
 
-internal data class WorkspaceReview(val selfPublish: Boolean)
+internal data class WorkspaceReview(val selfPublish: Boolean, val sourceBranchId: String? = null, val optional: Boolean = false)
 
+/**
+ * [revisions] answers which revision of a published metamodel set a bundle is, for the sets of the model's
+ * workspace: a model on a set moves to another revision of it, and a branch takes a merge from an earlier one.
+ */
 internal class EditingService(
     private val store: EditingStore, private val rdf: EditingRdf, private val gitOutbox: GitOutbox? = null,
+    private val revisions: (String) -> SetRevision? = { null },
 ) : AutoCloseable {
     fun bootstrap(key: ModelKey, editor: Editor, modelIri: String, trig: String, sha: String, gitSeed: String?): Branch {
         editor.requirePrivilege("provision")
@@ -59,24 +66,80 @@ internal class EditingService(
         return snapshot.manifest to snapshot.trig
     }
 
+    /**
+     * Stages a change set. With [adopt] the change puts the model on that metamodel set: the candidate is
+     * validated against the set and the review records it. The caller has checked that the set is one this
+     * model may take. A version on the bundled assets adopts a set once, declaring its metamodels; a version
+     * on a set moves to another revision of it, later or earlier, and declares what it declared.
+     */
     fun submit(key: ModelKey, editor: Editor, branchId: String, base: String, removed: String, removedSha: String,
-               added: String, addedSha: String, origin: String): Review {
+               added: String, addedSha: String, origin: String, message: String? = null, adopt: AssetBundle? = null): Review {
         editor.requirePrivilege("edit")
         val definition = definition(key, editor)
         val branch = branch(key, editor, branchId)
+        requireEditableTarget(editor, branch.id)
+        // A set decides how every graph of the model is read and checked: whoever adopts one writes all of them.
+        if (adopt != null) checkWrite(editor, definition, definition.graphs.values)
         requireHead(branch, base)
         verifyDigest(removed, removedSha)
         verifyDigest(added, addedSha)
         val target = version(key, base)
+        val pinned = target.pinnedAssets(definition)
+        if (adopt != null) {
+            if (pinned.id == adopt.id) throw EditingFailure(409, "already_integrated", "This version is on that metamodel set already.")
+            val from = revisions(pinned.id)
+            val to = revisions(adopt.id)
+            if (pinned.id != BUNDLED_ASSETS_ID && (from == null || to == null || from.address != to.address))
+                throw EditingFailure(422, "invalid_change_set",
+                    "This model is on a metamodel set already. It takes another revision of that set, not another set.")
+        }
         val before = rdf.read(target.trig, definition.graphs.values)
         val subtractions = rdf.read(removed, definition.graphs.values)
         val additions = rdf.read(added, definition.graphs.values)
-        checkWrite(editor, definition, (subtractions.contexts() + additions.contexts()).map { it.stringValue() })
+        return stageDelta(key, editor, definition, branch, target, before, subtractions, additions, origin,
+            message = message?.trim()?.takeIf(String::isNotEmpty), adopt = adopt,
+            adoption = adopt != null && pinned.id == BUNDLED_ASSETS_ID)
+    }
+
+    fun refreshSource(key: ModelKey, editor: Editor, branchId: String, expected: String, revision: String,
+                      trig: String, sha: String): Review {
+        val definition = definition(key, editor)
+        if (editor.workspaceReview?.sourceBranchId != branchId) missing()
+        editor.requirePrivilege("refresh-source")
+        val branch = branch(key, editor, branchId)
+        if (branch.name == "main")
+            throw EditingFailure(403, "forbidden", "Source refresh requires a dedicated branch.")
+        checkWrite(editor, definition, definition.graphs.values)
+        requireHead(branch, expected)
+        if (!sourceRevisionId.matches(revision))
+            throw EditingFailure(422, "invalid_change_set", "The source revision must be an opaque identifier of up to 128 characters.")
+        verifyDigest(trig, sha)
+        val target = version(key, expected)
+        if (target.parents.isNotEmpty() && target.sourceRefresh == null)
+            throw EditingFailure(422, "invalid_change_set", "The source branch must start from the imported seed or an approved source refresh.")
+        val before = rdf.read(target.trig, definition.graphs.values)
+        val incoming = rdf.read(trig, definition.graphs.values)
+        val removed = before - incoming
+        val added = incoming - before
+        if (removed.isEmpty() && added.isEmpty())
+            throw EditingFailure(409, "already_integrated", "The source branch already contains this RDF snapshot.")
+        return stageDelta(key, editor, definition, branch, target, before, removed, added,
+            "import", SourceRefresh(revision, sha))
+    }
+
+    /** [adoption]: the change declares the metamodels of [adopt], which the version is the first to take. */
+    private fun stageDelta(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, target: Version,
+                           before: Model, subtractions: Collection<Statement>, additions: Collection<Statement>,
+                           origin: String, sourceRefresh: SourceRefresh? = null, message: String? = null,
+                           adopt: AssetBundle? = null, adoption: Boolean = false): Review {
+        val touched = (subtractions.asSequence() + additions.asSequence()).map { checkNotNull(it.context).stringValue() }.toSet()
+        checkWrite(editor, definition, touched)
         if (!before.containsAll(subtractions))
             throw EditingFailure(422, "invalid_change_set", "A removed RDF quad is missing from the base version.")
         val candidate = rdf.write((before - subtractions) + additions)
-        return saveCandidate(key, editor, definition.copy(assetBundle = target.pinnedAssets(definition)),
-            branch, base, null, candidate, origin, targetTriG = target.trig)
+        return saveCandidate(key, editor, definition.copy(assetBundle = adopt ?: target.pinnedAssets(definition)),
+            branch, target.id, null, candidate, origin, targetTriG = target.trig, sourceRefresh = sourceRefresh, message = message,
+            adopt = adopt, adoption = adoption)
     }
 
     fun previewMerge(key: ModelKey, editor: Editor, targetBranch: String, sourceBranch: String,
@@ -85,6 +148,7 @@ internal class EditingService(
         val definition = definition(key, editor)
         checkWrite(editor, definition, definition.graphs.values)
         val branch = branch(key, editor, targetBranch)
+        requireEditableTarget(editor, branch.id)
         requireHead(branch, target)
         val sourceHead = branch(key, editor, sourceBranch).headVersion
         val history = mutableMapOf<String, Version>()
@@ -98,6 +162,17 @@ internal class EditingService(
         val base = (shared - superseded).singleOrNull()
             ?: throw EditingFailure(409, "merge_conflict", "This merge requires one unambiguous common ancestor.")
         val pinned = definition.copy(assetBundle = get(target).pinnedAssets(definition))
+        // The target decides the set. A source from before the target adopted one is on the bundled assets, and a
+        // source from before the target moved to a later revision of its set is on an earlier one.
+        val sourceAssets = get(source).pinnedAssets(definition)
+        if (sourceAssets.id != pinned.assetBundle.id && sourceAssets.id != BUNDLED_ASSETS_ID) {
+            val from = revisions(sourceAssets.id)
+            val to = revisions(pinned.assetBundle.id)
+            if (from == null || to == null || from.address != to.address)
+                throw EditingFailure(409, "merge_conflict", "The source branch is on a metamodel set this branch has not adopted. Adopt the set on this branch first.")
+            if (from.number > to.number)
+                throw EditingFailure(409, "merge_conflict", "The source branch is on a later revision of this branch's metamodel set. Move this branch to that revision first.")
+        }
         val result = rdf.merge(get(base).trig, get(target).trig, get(source).trig, pinned)
         return if (result.trig != null) saveCandidate(key, editor, pinned, branch, base, source, result.trig, "merge",
             targetTriG = get(target).trig)
@@ -113,6 +188,7 @@ internal class EditingService(
         val definition = definition(key, editor)
         checkWrite(editor, definition, definition.graphs.values)
         val review = visibleReview(key, editor, reviewId)
+        requireEditableTarget(editor, review.branchId)
         val resolution = review.resolution
         val source = review.sourceVersion
         if (review.state != "conflicted" || resolution == null || source == null)
@@ -148,6 +224,37 @@ internal class EditingService(
             branch, expected, null, trig, "la-gram", commit, targetTriG = base.trig)
     }
 
+    fun ingestHostedGit(key: ModelKey, editor: Editor, branchId: String, expected: String, commit: String,
+                        git: HostedGitBinding): Review {
+        editor.requirePrivilege("ingest")
+        val definition = definition(key, editor)
+        checkWrite(editor, definition, definition.graphs.values)
+        val branch = branch(key, editor, branchId)
+        requireEditableTarget(editor, branch.id)
+        requireHead(branch, expected)
+        val base = version(key, expected)
+        val trig = git.read(key, branch, commit)
+        return saveCandidate(key, editor, definition.copy(assetBundle = base.pinnedAssets(definition)),
+            branch, expected, null, trig, "la-gram", commit, targetTriG = base.trig)
+    }
+
+    fun listReviews(key: ModelKey, editor: Editor, branchId: String): List<Map<String, Any>> {
+        val branch = branch(key, editor, branchId)
+        val fullRead = editor.read.containsAll(definition(key, editor).graphs.keys)
+        return store.reviewSummaries(key, branchId).asSequence()
+            .filter { canSeeReview(editor, it.authorId, fullRead) }
+            .map { if (it.state != "published" && it.targetVersion != branch.headVersion) it.copy(state = "stale") else it }
+            .sortedWith(compareBy<ReviewSummary> { it.state == "published" || it.state == "stale" }
+                .thenByDescending { it.createdAt }.thenBy { it.id })
+            .map(ReviewSummary::json).toList()
+    }
+
+    private fun canSeeReview(editor: Editor, authorId: String, fullRead: Boolean): Boolean {
+        val own = authorId == editor.id
+        if (editor.workspaceReview == null) return fullRead || own
+        return (own && "edit" in editor.privileges) || (fullRead && "publish" in editor.privileges)
+    }
+
     fun getReview(key: ModelKey, editor: Editor, reviewId: String): Map<String, Any> =
         visibleReview(key, editor, reviewId).json(key)
 
@@ -163,32 +270,42 @@ internal class EditingService(
         val definition = definition(key, editor)
         val review = store.review(key, reviewId) ?: missing()
         val fullRead = editor.read.containsAll(definition.graphs.keys)
-        if (editor.workspaceReview != null) {
-            val ownDraft = editor.id == review.authorId && "edit" in editor.privileges
-            val reviewer = fullRead && "publish" in editor.privileges
-            if (!ownDraft && !reviewer) missing()
-        }
+        if (!canSeeReview(editor, review.authorId, fullRead)) missing()
         if (fullRead) return if ("edit" in editor.privileges && editor.write.containsAll(definition.graphs.keys)) review
             else review.copy(resolution = null)
-        if (review.authorId != editor.id) missing()
         // Findings may describe graph content that is out of this editor's scope.
         val visible = definition.graphs.filterKeys { it in editor.read }
         return review.copy(candidate = review.candidate?.let { scopedModelTriG(it, definition, visible.values) },
-            findings = emptyList(), conflicts = emptyList(), resolution = null)
+            findings = emptyList(), conflicts = emptyList(), resolution = null, sourceRefresh = null)
     }
 
     fun publish(key: ModelKey, editor: Editor, reviewId: String, expected: String, sha: String): Map<String, Any> {
         return publishVersion(key, editor, reviewId, expected, sha).manifest
     }
 
-    fun publishVersion(key: ModelKey, editor: Editor, reviewId: String, expected: String, sha: String): PublishedModelPublication {
-        editor.requirePrivilege("publish")
+    fun publishVersion(key: ModelKey, editor: Editor, reviewId: String, expected: String, sha: String,
+                       operationId: UUID? = null, direct: Boolean = false): PublishedModelPublication {
+        if (direct) {
+            editor.requirePrivilege("edit")
+            if (editor.workspaceReview?.optional != true)
+                throw EditingFailure(403, "review_policy", "Direct saves require optional workspace review.")
+        } else editor.requirePrivilege("publish")
         val definition = definition(key, editor)
         if (editor.workspaceReview == null) checkWrite(editor, definition, definition.graphs.values)
         else if (!editor.read.containsAll(definition.graphs.keys))
             throw EditingFailure(403, "forbidden_graph", "Publication requires access to the full reviewed candidate.")
         val review = store.review(key, reviewId) ?: missing()
-        if (editor.id == review.authorId && editor.workspaceReview?.selfPublish != true)
+        if (direct) {
+            if (editor.id != review.authorId) missing()
+            if (review.origin != "workspace" || review.sourceVersion != null || review.gitCommit != null || review.sourceRefresh != null)
+                throw EditingFailure(403, "review_policy", "Only the author's own workspace change set can be saved directly.")
+        }
+        if (review.sourceRefresh == null) {
+            requireEditableTarget(editor, review.branchId)
+        } else if (editor.workspaceReview?.sourceBranchId != review.branchId || branch(key, editor, review.branchId).name == "main") {
+            throw EditingFailure(403, "forbidden", "This review requires a current source-branch binding.")
+        }
+        if (!direct && editor.id == review.authorId && editor.workspaceReview?.selfPublish != true)
             throw EditingFailure(403, "review_policy", "A separate reviewer must publish this candidate.")
         if (review.state == "conflicted")
             throw EditingFailure(409, "merge_conflict", "Resolve the merge conflict before publication.")
@@ -204,9 +321,17 @@ internal class EditingService(
             val changedGraphs = ((before - after) + (after - before)).map { checkNotNull(it.context).stringValue() }.toSet()
             checkWrite(editor, definition, changedGraphs)
         }
+        // A set decides how every graph is read and checked: whoever publishes its adoption writes all of them.
+        if (review.assetBundle != null) checkWrite(editor, definition, definition.graphs.values)
         val versionId = "version-${review.id}"
+        val pin = review.assetBundle ?: target.pinnedAssets(definition)
+        val onBundled = pin.id == BUNDLED_ASSETS_ID
+        // The pin of the bundled assets records what validated the version: the set of the kernel that validated
+        // this candidate, which is a later one than the target's after the installation took a newer kernel.
+        val pinned = review.bundledAssetsSha256?.takeIf { onBundled }?.let { AssetBundle(BUNDLED_ASSETS_ID, it) } ?: pin
         val candidate = Version(versionId, listOfNotNull(expected, review.sourceVersion), review.candidate,
-            review.gitCommit, editor.id, target.pinnedAssets(definition))
+            review.gitCommit, editor.id, pinned, review.sourceRefresh, operationId,
+            if (onBundled) null else review.bundledAssetsSha256 ?: target.bundledAssets(definition))
         val created = if (store.version(key, versionId) == null) {
             requireHead(branch(key, editor, review.branchId), expected)
             if (review.resolvedFrom != null) {
@@ -217,7 +342,9 @@ internal class EditingService(
                 if (!published && store.version(key, versionId) == null) headChanged()
             }
         } else false
-        return PublishedModelPublication(snapshot(key, editor, versionId).first, review.branchId, created)
+        val (bundled, previous) = bundledAssetsChange(definition, target, candidate, review.assetBundle != null)
+        return PublishedModelPublication(snapshot(key, editor, versionId).first, review.branchId, created,
+            review.assetBundle?.id, bundled, previous)
     }
 
     fun publishGit(key: ModelKey, editor: Editor, branchId: String, expected: String): GitPublication {
@@ -233,16 +360,62 @@ internal class EditingService(
         }
     }
 
+    fun deliverHostedGit(key: ModelKey, editor: Editor, branchId: String, expected: String,
+                         git: HostedGitBinding): Map<String, Any> {
+        editor.requirePrivilege("export")
+        val definition = definition(key, editor)
+        if (!editor.read.containsAll(definition.graphs.keys))
+            throw EditingFailure(403, "forbidden_graph", "Git publication requires read access to all model graphs.")
+        val branch = branch(key, editor, branchId)
+        requireHead(branch, expected)
+        return git.deliver(key, branch, { version(key, it) }, { versionManifest(key, definition, it) }) {
+            reviewedGitCommits(key, branch.headVersion)
+        }
+    }
+
+    /** The forge state of a branch, for a member who could deliver it or submit its working commit. */
+    fun hostedGitStatus(key: ModelKey, editor: Editor, branchId: String, git: HostedGitBinding): Map<String, Any> {
+        if ("export" !in editor.privileges) editor.requirePrivilege("ingest")
+        val definition = definition(key, editor)
+        if (!editor.read.containsAll(definition.graphs.keys))
+            throw EditingFailure(403, "forbidden_graph", "Git access requires read access to all model graphs.")
+        val branch = branch(key, editor, branchId)
+        return git.status(key, branch, reviewedGitCommits(key, branch.headVersion))
+    }
+
+    /** Git commits already reviewed into this version's recent history: a working ref on one of them holds no new work. */
+    private fun reviewedGitCommits(key: ModelKey, head: String): Set<String> {
+        val commits = mutableSetOf<String>()
+        val seen = mutableSetOf<String>()
+        val queue = ArrayDeque(listOf(head))
+        while (queue.isNotEmpty() && seen.size < REVIEWED_HISTORY) {
+            val id = queue.removeFirst()
+            if (!seen.add(id)) continue
+            val version = store.version(key, id) ?: continue
+            version.gitCommit?.let(commits::add)
+            queue.addAll(version.parents)
+        }
+        return commits
+    }
+
     private fun saveCandidate(key: ModelKey, editor: Editor, definition: ModelDefinition, branch: Branch, base: String,
                               source: String?, candidate: String, origin: String, commit: String? = null,
-                              targetTriG: String, resolution: ReviewResolution? = null, resolvedFrom: String? = null): Review {
+                              targetTriG: String, resolution: ReviewResolution? = null, resolvedFrom: String? = null,
+                              sourceRefresh: SourceRefresh? = null, message: String? = null, adopt: AssetBundle? = null,
+                              adoption: Boolean = false): Review {
         verifyModel(candidate, definition)
-        val validation = rdf.validate(candidate, definition, targetTriG)
+        val validation = rdf.validate(candidate, definition, targetTriG, adoption = adoption, reveal = adopt != null)
         val portable = if (commit == null) validation.canonical ?: candidate else candidate
         return Review(newId("review"), branch.id, base, branch.headVersion, source,
             if (validation.blocked) "blocked" else "ready", editor.id, origin,
             if (validation.blocked) null else portable, commit, findings = validation.findings,
-            resolution = resolution, resolvedFrom = resolvedFrom).also { store.saveReview(key, it) }
+            resolution = resolution, resolvedFrom = resolvedFrom, sourceRefresh = sourceRefresh, message = message,
+            assetBundle = adopt, bundledAssetsSha256 = validation.bundledAssets).also { store.saveReview(key, it) }
+    }
+
+    private fun requireEditableTarget(editor: Editor, branchId: String) {
+        if (editor.workspaceReview?.sourceBranchId == branchId)
+            throw EditingFailure(403, "forbidden", "This branch accepts only reviewed source refreshes.")
     }
 
     private fun requireSourceHead(key: ModelKey, editor: Editor, resolution: ReviewResolution, expected: String) {
@@ -279,6 +452,8 @@ internal class EditingService(
     override fun close() = store.close()
 
     private companion object {
+        /** Versions read back from a head when looking for reviewed Git submissions. */
+        const val REVIEWED_HISTORY = 24
         val branchName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
         fun missing(): Nothing = throw EditingFailure(404, "not_found", "The requested resource was not found.")
         fun headChanged(): Nothing = throw EditingFailure(409, "head_changed", "The target head differs from the reviewed version.")
@@ -300,8 +475,9 @@ internal fun verifyModel(trig: String, definition: ModelDefinition) {
 }
 
 internal fun provisionModelSeed(store: EditingStore, key: ModelKey, definition: ModelDefinition, trig: String,
-                                gitSeed: String? = null): Branch {
-    val seed = Version(newId("version"), emptyList(), trig, gitSeed, assetBundle = definition.assetBundle)
+                                gitSeed: String? = null, bundledAssets: String? = null): Branch {
+    val seed = Version(newId("version"), emptyList(), trig, gitSeed, assetBundle = definition.assetBundle,
+        bundledAssetsSha256 = bundledAssets.takeIf { definition.assetBundle.id != BUNDLED_ASSETS_ID })
     val main = Branch(newId("branch"), "main", seed.id)
     if (!store.provision(key, definition, main, seed))
         throw EditingFailure(409, "branch_exists", "This model identifier is already in use.")

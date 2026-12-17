@@ -264,6 +264,6 @@ This test runs a separate Vite server on port 5186, uploads only the three synth
 
 ## Remaining platform work
 
-This UI slice does not complete platform V1. Local upload/history is implemented for the three formats above. Tenant/session and durable dataset publication, remaining formats/RDF, connectors and the shared artifact/query service still need implementation. Query authoring, catalog revisions/packages, generator jobs, validation and derivation editors/execution, MCP management, original-diagram rendering and cloud packaging remain in the [platform plan](../docs/plan.md). Modeller-based semantic editing remains V2.
+This UI slice does not complete platform V1. Local upload/history is implemented for the three formats above. Tenant/session and durable dataset publication, remaining formats/RDF, connectors and the shared artifact/query service still need implementation. Query authoring, catalog revisions/packages, generator jobs, validation and derivation editors/execution, MCP management, original-diagram rendering and cloud packaging remain to be built. Modeller-based semantic editing remains V2.
 
 Tooling references: [Vue components and props](https://vuejs.org/guide/components/props.html), [Vite development/build tooling](https://vite.dev/guide/), [Cytoscape.js documentation](https://js.cytoscape.org/), [D3 hierarchy](https://d3js.org/d3-hierarchy). Libraries are pinned in `package-lock.json`.

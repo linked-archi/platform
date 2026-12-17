@@ -101,6 +101,31 @@ class ModelViewsTest {
         assertEquals(Json.encode(ModelViews.graph(model)), Json.encode(ModelViews.graph(new LinkedHashModel(reversed))));
     }
 
+    @Test void sourceIdentifierIsTheIdentifierGivenThenTheNotation() {
+        Model model = new LinkedHashModel();
+        IRI identifier = iri("http://purl.org/dc/terms/identifier");
+        // A notation alone, as a model converted earlier holds its source's identifier.
+        element(model, "earlier", "Capability");
+        // Both: the identifier the source gave, beside a code composed for it.
+        IRI both = element(model, "CODE-2", "Capability");
+        model.add(both, identifier, values.createLiteral("id-2"));
+        // An identifier alone.
+        IRI given = iri(BASE + "given");
+        model.add(given, RDF.TYPE, iri(CORE + "Element"));
+        model.add(given, RDF.TYPE, iri(ARCHIMATE + "Capability"));
+        model.add(given, identifier, values.createLiteral("id-3"));
+        List<Map<String, Object>> nodes = rows(ModelViews.graph(model), "nodes");
+        assertEquals("earlier", byId(nodes, "earlier").get("sourceId"));
+        assertEquals("id-2", byId(nodes, "CODE-2").get("sourceId"));
+        assertEquals("id-3", byId(nodes, "given").get("sourceId"));
+        // With no name, a concept is labelled by that identifier.
+        assertEquals("id-2", byId(nodes, "CODE-2").get("label"));
+        assertEquals("id-3", byId(nodes, "given").get("label"));
+        List<Statement> reversed = new ArrayList<>(model);
+        Collections.reverse(reversed);
+        assertEquals(Json.encode(ModelViews.graph(model)), Json.encode(ModelViews.graph(new LinkedHashModel(reversed))));
+    }
+
     @Test void absentLabelsFallBackToSourceIdentifierThenIriWithoutInterpretingMarkup() {
         Model model = new LinkedHashModel();
         IRI node = element(model, "source-identifier", "Capability");

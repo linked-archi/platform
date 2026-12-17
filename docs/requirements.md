@@ -2,7 +2,7 @@
 
 Baseline: **14 October 2026**. V1 is a shared architecture knowledge platform: acquire existing models or RDF, publish controlled datasets, and use them through queries, visualizations, validation, derivation and MCP. V2 adds modification of the underlying model through modellers and other input mechanisms.
 
-This is the implementation baseline for the expanded scope, not a statement that these features already exist. See the [capability inventory](capability-inventory.md) for current status, [architecture](architecture.md) for the proposed design, and [plan](plan.md) for delivery order. All V1 rows below are release requirements; intermediate milestones are usable slices, not substitutes for the complete V1. Since 20 November 2026 the phase-two rows are delivered by an editing track that runs beside V1 on a thin foundation ([plan](plan.md#editing-track), [PD-10](decisions.md#pd-10)); the requirements and their acceptance evidence are unchanged.
+This is the implementation baseline for the expanded scope, not a statement that these features already exist. See the [capability inventory](capability-inventory.md) for current status and [architecture](architecture.md) for the proposed design. All V1 rows below are release requirements; intermediate milestones are usable slices, not substitutes for the complete V1. Since 20 November 2026 the phase-two rows are delivered by an editing track that runs beside V1 on a thin foundation ([PD-10](decisions.md#pd-10)); the requirements and their acceptance evidence are unchanged.
 
 ## Product boundaries
 
@@ -174,4 +174,4 @@ These requirements are explicitly outside V1 delivery, but V1 identities, revisi
 
 V1 does not include automatic cross-source identity reconciliation, arbitrary executable plugins uploaded by users, native Archi/Structurizr DSL conversion, billing, unrestricted public sharing, bidirectional source synchronization or collaborative model editing. Adding another connector/backend is possible through an adapter but needs its own qualification; the word “integration” does not promise every vendor API.
 
-Identity provider, actual deployment accounts/regions/domains, pilot repositories/graph IRIs, representative workload, retention and recovery objectives are deployment inputs. They do not block building the requirements-backed foundation with synthetic tenants and fixtures. The [decision register and first backlog](plan.md#decisions-and-inputs) show when each input is needed.
+Identity provider, actual deployment accounts/regions/domains, pilot repositories/graph IRIs, representative workload, retention and recovery objectives are deployment inputs. They do not block building the requirements-backed foundation with synthetic tenants and fixtures.

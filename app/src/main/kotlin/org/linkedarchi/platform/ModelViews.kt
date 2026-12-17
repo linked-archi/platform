@@ -135,7 +135,8 @@ object ModelViews {
     private fun details(model: Model, subject: IRI): MutableMap<String, Any> {
         val allTypes = model.filter(subject, RDF.TYPE, null).objects().filterIsInstance<IRI>().map { it.stringValue() }.sorted()
         val type = allTypes.firstOrNull { it.startsWith(ARCHIMATE) } ?: allTypes.firstOrNull { !it.startsWith(CORE) } ?: allTypes.firstOrNull() ?: ""
-        val sourceId = preferred(model, subject, SKOS.NOTATION, IDENTIFIER)
+        // The identifier its source gave a concept is its dcterms:identifier; a model converted earlier holds it as a skos:notation.
+        val sourceId = preferred(model, subject, IDENTIFIER, SKOS.NOTATION)
         var label = preferred(model, subject, SKOS.PREF_LABEL, RDFS.LABEL)
         if (label.isBlank()) label = if (sourceId.isBlank()) subject.localName else sourceId
         if (label.isBlank()) label = subject.stringValue()

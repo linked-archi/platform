@@ -2,6 +2,7 @@ package org.linkedarchi.platform.hosted
 
 import java.nio.file.Path
 import java.time.Duration
+import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -33,13 +34,28 @@ internal data class WorkspaceDeliverySettings(
 @RequestMapping("/workspace")
 @ConditionalOnProperty(prefix = "linked-archi.workspace-delivery", name = ["archive"])
 @EnableConfigurationProperties(WorkspaceDeliverySettings::class)
-internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySettings, private val registry: HostedModelRegistry) {
+internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySettings, private val registry: HostedModelRegistry,
+                                       backends: HostedModelBackends) {
     init {
         require(validId(settings.tenantId) && validId(settings.modelId)) { "Invalid Workspace landing model." }
     }
 
     private val artifacts = WorkspaceDeliveryArtifacts(settings.archive, settings.sha256, settings.metamodelAssets, settings.metamodelSha256)
     private val launch = checkNotNull(javaClass.getResourceAsStream("/workspace-delivery/launch.js")).use { it.readAllBytes() }
+
+    /**
+     * The earlier bundled sets a version may be pinned to and still be opened with the set this page serves: those
+     * the model codec reads with its installed set, where that set is the page's. The Workspace is told them, since
+     * it opens a version only on the assets of its pin.
+     */
+    private val earlierAssets: List<String> by lazy {
+        try {
+            backends.codec?.describe()?.takeIf { it.installed == artifacts.assetSha256 }?.earlier.orEmpty()
+        } catch (failure: Exception) {
+            log.warn("The model codec did not say which earlier bundled sets it reads.", failure)
+            emptyList()
+        }
+    }
 
     @GetMapping("", "/")
     fun workspace(@RequestParam(name = "tenant", required = false) tenant: String?,
@@ -64,7 +80,8 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
                 <body>
                   <main id="workspace-host" data-tenant="$tenantId" data-model="$modelId"
                     data-build="/workspace/build/${artifacts.buildSha256}/"
-                    data-metamodel="/workspace/metamodel/${artifacts.assetSha256}/">
+                    data-metamodel="/workspace/metamodel/${artifacts.assetSha256}/"
+                    data-earlier-metamodels="${earlierAssets.joinToString(" ")}">
                     <p id="status" role="status">Opening Workspace…</p>
                   </main>
                 </body>
@@ -80,12 +97,13 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
     fun buildFile(@PathVariable sha256: String, @PathVariable entry: String): ResponseEntity<ByteArray> {
         if (sha256 != artifacts.buildSha256) missing()
         val path = entry.removePrefix("/")
-        val editor = path == "la-gram-session/index.html"
-        val mediaType = if (editor) html else mediaTypes[path.substringAfterLast('.', "")] ?: missing()
+        // A page the Workspace frames is HTML under a policy of its own, which lets only this origin frame it.
+        val framed = framedPages[path]
+        val mediaType = if (framed != null) html else buildMediaTypes[path.substringAfterLast('.', "")] ?: missing()
         val bytes = artifacts.buildFile(path) ?: missing()
         val response = ResponseEntity.ok().cacheControl(immutable).contentType(mediaType)
             .header("X-Workspace-Version", artifacts.version)
-        if (editor) response.header("Content-Security-Policy", editorCsp).header("X-Frame-Options", "SAMEORIGIN")
+        if (framed != null) response.header("Content-Security-Policy", framed).header("X-Frame-Options", "SAMEORIGIN")
         else response.header("Content-Security-Policy", pageCsp)
         return response.body(bytes)
     }
@@ -110,6 +128,7 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
         .cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_PLAIN).body(failure.reason.orEmpty())
 
     private companion object {
+        val log = LoggerFactory.getLogger(HostedWorkspaceDelivery::class.java)
         val id = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
         val immutable = CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable()
         val html = MediaType.parseMediaType("text/html; charset=UTF-8")
@@ -122,6 +141,9 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
             "png" to MediaType.IMAGE_PNG, "webp" to MediaType.valueOf("image/webp"),
             "woff2" to MediaType.valueOf("font/woff2"), "txt" to MediaType.TEXT_PLAIN,
         )
+        // The build also holds the licence and notices of the Metamodel Studio's page: its N3 bundle carries none of
+        // its own, so they are answered beside it, as text (PD-21).
+        val buildMediaTypes = mediaTypes + MediaType.parseMediaType("text/plain; charset=UTF-8").let { mapOf("" to it, "md" to it) }
         val pageCsp = listOf(
             "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self'",
             "img-src 'self' data: https:", "connect-src 'self'", "object-src 'none'", "base-uri 'none'",
@@ -129,6 +151,13 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
         ).joinToString("; ")
         val editorCsp = pageCsp.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
             .replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
+        // The Metamodel Studio's page needs no inline script or style and no WebAssembly, and loads only its own files
+        // (PD-21): the policy the Workspace's host guide gives for it.
+        val studioCsp = listOf(
+            "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:", "connect-src 'self'",
+            "object-src 'none'", "base-uri 'none'", "frame-ancestors 'self'",
+        ).joinToString("; ")
+        val framedPages = mapOf("la-gram-session/index.html" to editorCsp, "metamodel-studio/index.html" to studioCsp)
 
         fun validId(value: String) = value.matches(id)
         fun missing(): Nothing = throw ResponseStatusException(HttpStatus.NOT_FOUND)

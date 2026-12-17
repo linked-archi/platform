@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.util.UUID
 import java.util.concurrent.Semaphore
 import org.linkedarchi.platform.RdfStore
+import org.linkedarchi.platform.editing.AdoptedAssetBundle
 import org.linkedarchi.platform.editing.EditingFailure
 import org.linkedarchi.platform.editing.PublishedModelEditor
 import org.slf4j.LoggerFactory
@@ -29,14 +30,14 @@ import tools.jackson.databind.json.JsonMapper
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/models/{modelId}")
 internal class HostedEditingApi(private val registry: HostedModelRegistry, private val writes: HostedModelWrites,
-                                 private val audit: HostedEditingAudit) {
+                                 private val audit: HostedEditingAudit, private val assetBundles: PublishedAssetBundles) {
     private val mutationSlots = Semaphore(2)
 
     @PostMapping("/branches", consumes = ["application/json"])
     fun createBranch(@PathVariable tenantId: String, @PathVariable modelId: String,
                      @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.CREATE_BRANCH, ModelWriteTarget(), request,
-            setOf("name", "fromVersion")) { editor, body ->
+            setOf("name", "fromVersion")) { editor, body, _ ->
             MutationResponse(editor.createBranch(body.text("name"), body.text("fromVersion")))
         }
 
@@ -44,21 +45,60 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun submit(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
                @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.SUBMIT, ModelWriteTarget(branchId = pathId(branchId)), request,
-            setOf("baseVersion", "removed", "added"), setOf("message", "origin")) { editor, body ->
+            setOf("baseVersion", "removed", "added"), setOf("message", "origin", "assetBundle")) { editor, body, mutation ->
             val removed = body.path("removed").part()
             val added = body.path("added").part()
-            if (body.has("message")) body.text("message")
+            val message = if (body.has("message")) body.text("message") else null
             val origin = if (body.has("origin")) body.text("origin") else "workspace"
-            MutationResponse(editor.submit(branchId, body.text("baseVersion"), removed.first, removed.second, added.first, added.second, origin))
+            // A change set that names a metamodel set puts the model on it: one its own workspace published.
+            val adopt = if (body.has("assetBundle")) body.path("assetBundle").adoptedSet() else null
+            if (adopt != null && assetBundles.pin(tenantId, mutation.workspaceId, adopt.id) != adopt.sha256)
+                throw EditingFailure(422, "invalid_change_set", "The workspace of this model has not published that metamodel set.")
+            MutationResponse(editor.submit(branchId, body.text("baseVersion"), removed.first, removed.second, added.first, added.second,
+                origin, message, adopt))
+        }
+
+    @PostMapping("/branches/{branchId}/source-refresh", consumes = ["application/json"])
+    fun refreshSource(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+                      @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.REFRESH_SOURCE, ModelWriteTarget(branchId = pathId(branchId)), request,
+            setOf("expectedHeadVersion", "sourceRevision", "snapshot")) { editor, body, _ ->
+            val (trig, sha256) = body.path("snapshot").part()
+            MutationResponse(editor.refreshSource(branchId, body.text("expectedHeadVersion"), body.text("sourceRevision"), trig, sha256))
         }
 
     @PostMapping("/branches/{branchId}/merges", consumes = ["application/json"])
     fun merge(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
               @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.PREVIEW_MERGE, ModelWriteTarget(branchId = pathId(branchId)), request,
-            setOf("sourceBranchId", "sourceVersion", "expectedHeadVersion")) { editor, body ->
+            setOf("sourceBranchId", "sourceVersion", "expectedHeadVersion")) { editor, body, _ ->
             MutationResponse(editor.previewMerge(branchId, body.text("sourceBranchId"), body.text("expectedHeadVersion"), body.text("sourceVersion")))
         }
+
+    @PostMapping("/branches/{branchId}/git", consumes = ["application/json"])
+    fun ingestGit(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+                  @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.INGEST_GIT, ModelWriteTarget(branchId = pathId(branchId)), request,
+            setOf("expectedHeadVersion", "gitCommit")) { editor, body, _ ->
+            MutationResponse(editor.ingestGit(branchId, body.text("expectedHeadVersion"), body.text("gitCommit")))
+        }
+
+    @PostMapping("/branches/{branchId}/git-publication", consumes = ["application/json"])
+    fun deliverGit(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+                   @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
+        mutate(tenantId, modelId, user, ModelWriteAction.DELIVER_GIT, ModelWriteTarget(branchId = pathId(branchId)), request,
+            setOf("expectedHeadVersion")) { editor, body, _ ->
+            MutationResponse(editor.deliverGit(branchId, body.text("expectedHeadVersion")))
+        }
+
+    @GetMapping("/branches/{branchId}/git")
+    fun gitStatus(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+                  @AuthenticationPrincipal user: OidcUser) = writes.read(tenantId, modelId, user.hostedPrincipal()).gitStatus(branchId)
+
+    @GetMapping("/branches/{branchId}/reviews")
+    fun listReviews(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+                    @AuthenticationPrincipal user: OidcUser) =
+        mapOf("reviews" to writes.read(tenantId, modelId, user.hostedPrincipal()).listReviews(branchId))
 
     @GetMapping("/reviews/{reviewId}")
     fun review(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
@@ -68,7 +108,7 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun resolveMerge(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
                      @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.RESOLVE_MERGE, ModelWriteTarget(reviewId = pathId(reviewId)), request,
-            setOf("expectedHeadVersion", "expectedSourceHeadVersion", "choices")) { editor, body ->
+            setOf("expectedHeadVersion", "expectedSourceHeadVersion", "choices")) { editor, body, _ ->
             MutationResponse(editor.resolveMerge(reviewId, body.text("expectedHeadVersion"),
                 body.text("expectedSourceHeadVersion"), body.path("choices").resolutionChoices()))
         }
@@ -83,49 +123,93 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun publish(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
                 @AuthenticationPrincipal user: OidcUser, request: HttpServletRequest) =
         mutate(tenantId, modelId, user, ModelWriteAction.PUBLISH, ModelWriteTarget(reviewId = pathId(reviewId)), request,
-            setOf("expectedHeadVersion", "candidateSha256")) { editor, body ->
-            val publication = editor.publish(reviewId, body.text("expectedHeadVersion"), body.digest("candidateSha256"))
-            MutationResponse(publication.manifest, publication.branchId, repeated = !publication.created)
+            setOf("expectedHeadVersion", "candidateSha256"), setOf("mode")) { editor, body, mutation ->
+            val direct = body.has("mode")
+            if (direct && body.text("mode") != "direct") invalid()
+            val publication = editor.publish(reviewId, body.text("expectedHeadVersion"), body.digest("candidateSha256"),
+                mutation.operation, direct)
+            MutationResponse(publication.manifest, publication.branchId, repeated = !publication.created,
+                assets = publication.assetDetails)
         }
 
-    private data class MutationResponse(val body: Map<String, Any>, val publishedBranch: String? = null, val repeated: Boolean = false)
+    /**
+     * [assets] is what the audit entry of a publication says of the assets its version pins: the metamodel set it
+     * put the model on, and the bundled set where it is another one than that of the version before.
+     */
+    private data class MutationResponse(val body: Map<String, Any>, val publishedBranch: String? = null, val repeated: Boolean = false,
+                                        val assets: Map<String, String> = emptyMap())
+
+    /** What a mutation is given beside its request: its audit operation and the workspace its model is bound to. */
+    private class Mutation(val operation: UUID, val workspaceId: String)
 
     private fun mutate(tenant: String, model: String, user: OidcUser, action: ModelWriteAction, target: ModelWriteTarget,
                        request: HttpServletRequest, required: Set<String>, optional: Set<String> = emptySet(),
-                       apply: (PublishedModelEditor, JsonNode) -> MutationResponse): ResponseEntity<Map<String, Any>> {
+                       apply: (PublishedModelEditor, JsonNode, Mutation) -> MutationResponse): ResponseEntity<Map<String, Any>> {
         val principal = user.hostedPrincipal()
         val binding = registry.find(tenant, model, principal) ?: missingModel()
         if (!mutationSlots.tryAcquire()) throw EditingFailure(503, "unavailable", "Model editing is busy. Retry shortly.")
         try {
             val operation = UUID.randomUUID()
-            audit.append(operation, tenant, binding, principal, action, "started", target)
+            // Decode before locking, retaining failures so every recognized attempt still has an audit outcome.
+            val input = try { Result.success(readBody(request, required, optional)) }
+                catch (failure: Exception) { Result.failure(failure) }
+            val policy = binding.reviewPolicy.takeIf { action == ModelWriteAction.PUBLISH }
+            val audited = if (policy == null) {
+                // A submission that adopts a metamodel set says which, from its first audit entry on.
+                val adopted = input.getOrNull()?.takeIf { action == ModelWriteAction.SUBMIT }?.path("assetBundle")?.path("id")
+                    ?.takeIf { it.isString }?.stringValue()?.takeIf(publishedBundleId::matches)
+                if (adopted == null) target else target.copy(details = mapOf("assetBundle" to adopted))
+            } else {
+                val body = input.getOrNull()
+                val mode = when {
+                    body == null -> "invalid"
+                    !body.has("mode") -> "review"
+                    body.path("mode").asString("") == "direct" -> "direct"
+                    else -> "invalid"
+                }
+                target.copy(details = mapOf("reviewPolicy" to policy, "mode" to mode))
+            }
+            audit.append(operation, tenant, binding, principal, action, "started", audited)
             val response = try {
-                // Decode the bounded request before acquiring a database lock on this binding.
-                val body = readBody(request, required, optional)
-                writes.perform(tenant, model, principal, binding.workspaceId) { editor -> apply(editor, body) }
+                val body = input.getOrThrow()
+                writes.perform(tenant, model, principal, binding.workspaceId, policy) { editor ->
+                    val result = apply(editor, body, Mutation(operation, binding.workspaceId))
+                    // Recovery uses the same model lock as the live publication and its audit outcome.
+                    if (action == ModelWriteAction.PUBLISH) recordOutcome(operation, tenant, binding, principal, action, audited, result)
+                    result
+                }
             } catch (failure: Exception) {
                 val rejected = failure is EditingFailure && failure.status in 400..499
-                audit.append(operation, tenant, binding, principal, action, if (rejected) "rejected" else "failed", target)
+                audit.append(operation, tenant, binding, principal, action, if (rejected) "rejected" else "failed", audited)
                 throw failure
             }
-            val result = response.body
-            val outcome = when {
-                response.repeated -> "repeated"
-                result["state"] == "blocked" -> "blocked"
-                result["state"] == "conflicted" -> "conflicted"
-                else -> "succeeded"
-            }
-            val resource = when (action) {
-                ModelWriteAction.CREATE_BRANCH -> ModelWriteTarget(branchId = result["id"] as String, versionId = result["headVersion"] as String)
-                ModelWriteAction.PUBLISH -> target.copy(branchId = response.publishedBranch, versionId = result["id"] as String)
-                else -> target.copy(branchId = result["branchId"] as String, reviewId = result["id"] as String,
-                    versionId = result["targetVersion"] as String)
-            }
-            audit.append(operation, tenant, binding, principal, action, outcome, resource)
-            return ResponseEntity.status(201).body(result)
+            if (action != ModelWriteAction.PUBLISH) recordOutcome(operation, tenant, binding, principal, action, audited, response)
+            return ResponseEntity.status(201).body(response.body)
         } finally {
             mutationSlots.release()
         }
+    }
+
+    private fun recordOutcome(operation: UUID, tenant: String, binding: HostedModelBinding, principal: HostedPrincipal,
+                              action: ModelWriteAction, target: ModelWriteTarget, response: MutationResponse) {
+        val result = response.body
+        val outcome = when {
+            response.repeated -> "repeated"
+            result["state"] == "blocked" -> "blocked"
+            result["state"] == "conflicted" -> "conflicted"
+            else -> "succeeded"
+        }
+        val resource = when (action) {
+            ModelWriteAction.CREATE_BRANCH -> ModelWriteTarget(branchId = result["id"] as String, versionId = result["headVersion"] as String)
+            // The publication of an adoption names the set the version now pins, and one made on a newer bundled
+            // set than the version before names both.
+            ModelWriteAction.PUBLISH -> target.copy(branchId = response.publishedBranch, versionId = result["id"] as String,
+                details = target.details + response.assets)
+            ModelWriteAction.DELIVER_GIT -> target.copy(versionId = result["versionId"] as String)
+            else -> target.copy(branchId = result["branchId"] as String, reviewId = result["id"] as String,
+                versionId = result["targetVersion"] as String)
+        }
+        audit.append(operation, tenant, binding, principal, action, outcome, resource)
     }
 
     @ExceptionHandler(EditingFailure::class)
@@ -179,6 +263,11 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
         fun JsonNode.part(): Pair<String, String> {
             if (!isObject || propertyNames().toSet() != setOf("trig", "sha256")) invalid()
             return text("trig") to digest("sha256")
+        }
+        /** A published set, by the identifier and the pin the list of the workspace's sets gives it. */
+        fun JsonNode.adoptedSet(): AdoptedAssetBundle {
+            if (!isObject || propertyNames().toSet() != setOf("id", "sha256")) invalid()
+            return AdoptedAssetBundle(text("id").takeIf(publishedBundleId::matches) ?: invalid(), digest("sha256"))
         }
     }
 }

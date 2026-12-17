@@ -23,7 +23,9 @@ import org.linkedarchi.platform.RdfStore
 
 internal data class MergeResult(val trig: String?, val conflicts: List<Map<String, String>> = emptyList(),
                                 val resolutionGroups: List<MergeResolutionGroup> = emptyList())
-internal data class Validation(val blocked: Boolean, val findings: List<Map<String, String>>, val canonical: String? = null)
+/** [bundledAssets] is the bundled set of the installed kernel the validation ran with, where the codec ran it. */
+internal data class Validation(val blocked: Boolean, val findings: List<Map<String, String>>, val canonical: String? = null,
+                               val bundledAssets: String? = null)
 
 internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = null) {
     private val cli = cli?.toRealPath()
@@ -31,19 +33,30 @@ internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = 
         generateSequence(entry.parent, Path::getParent).take(8).map { it.resolve("assets") }
             .first { Files.isRegularFile(it.resolve("core/core-onto.ttl")) }
     }
-    private val cliBundle = assets?.let { AssetBundle("la-gram-bundled", assetDigest(it)) }
+    private val cliBundle = assets?.let { AssetBundle(BUNDLED_ASSETS_ID, assetDigest(it)) }
     val assetBundle: AssetBundle get() = checkNotNull(cliBundle) { "No la-gram-git asset bundle is configured." }
 
     fun read(trig: String, graphs: Collection<String>): Model = readModelTriG(trig, graphs)
 
     fun write(quads: Collection<Statement>): String = writeModelTriG(quads)
 
-    fun validate(trig: String, definition: ModelDefinition, targetTriG: String? = null): Validation {
-        val canonical = codec ?: return validateWithCli(trig, definition)
+    /**
+     * Validates [trig] against the bundle of [definition]. With [adoption] the edit puts the model of
+     * [targetTriG] on that bundle: the codec holds it to the rule of an adoption. With [reveal] the codec's
+     * reason for refusing the edit is told: whoever puts a model on a set, or on another revision of it,
+     * reads the whole model.
+     */
+    fun validate(trig: String, definition: ModelDefinition, targetTriG: String? = null, adoption: Boolean = false,
+                 reveal: Boolean = adoption): Validation {
+        val canonical = codec ?: run {
+            // The command-line validator reads the assets it was installed with, and no set beside them.
+            if (reveal) throw EditingFailure(422, "invalid_change_set", "This installation has no metamodel sets to adopt.")
+            return validateWithCli(trig, definition)
+        }
         val bundle = definition.assetBundle
-        val result = codecOperation(definition) {
+        val result = codecOperation(definition, reveal = reveal) {
             canonical.convert(trig, "trig", "trig", bundle.id, bundle.sha256, validate = true,
-                reportValidation = true, baseline = targetTriG)
+                reportValidation = true, baseline = targetTriG, adoption = adoption)
         }
         return checkNotNull(result.validation)
     }
@@ -62,15 +75,17 @@ internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = 
         return if (result.conflicts.isEmpty()) MergeResult(result.rdf) else MergeResult(null, result.conflicts, result.resolutionGroups)
     }
 
-    private fun codecOperation(definition: ModelDefinition, action: () -> CanonicalModel): CanonicalModel {
+    private fun codecOperation(definition: ModelDefinition, reveal: Boolean = false, action: () -> CanonicalModel): CanonicalModel {
         val result = try {
             action()
         } catch (failure: EditingFailure) {
             if (failure.code != "invalid_rdf") throw failure
             // A scoped edit must not reveal hidden graph content through the codec's diagnostics.
-            throw EditingFailure(422, "validation_failed", "The edit could not be validated against the pinned model.")
+            throw EditingFailure(422, "validation_failed",
+                failure.message?.takeIf { reveal } ?: "The edit could not be validated against the pinned model.")
         }
-        if (result.definition != definition)
+        // The codec reads a version pinned to an earlier bundled set with the installed one, and says so in its pin.
+        if (result.definition.copy(assetBundle = definition.assetBundle) != definition)
             throw EditingFailure(422, "validation_failed", "An edit must preserve the published model and its graph identities.")
         return result
     }

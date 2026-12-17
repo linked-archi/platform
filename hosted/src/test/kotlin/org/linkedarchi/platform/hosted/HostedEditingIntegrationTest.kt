@@ -154,7 +154,12 @@ class HostedEditingIntegrationTest {
         checkHead(viewer.browser, model.mainPath, model.seed)
         assertArrayEquals(model.seedRdf, viewer.browser.rdf(200, model.rdf(model.seed)))
 
-        val scoped = scopedEditor.post(201, model.changes(model.main), initial)
+        val inbox = "${model.mainPath}/reviews"
+        browser(app).use { it.expect(401, inbox) }
+        outsider.browser.expect(404, inbox)
+        curator.browser.expect(404, inbox.replace("/tenants/$TENANT/", "/tenants/another/"))
+        curator.browser.expect(404, "${model.branches}/unknown/reviews")
+        val scoped = scopedEditor.post(201, model.changes(model.main), initial + ("message" to "Update the Payments name"))
         val scopedReview = scoped.text("id")
         assertEquals(actorId(issuer.issuerUri, "scoped-editor"), scoped.text("authorId"))
         assertEquals("workspace", scoped.text("origin"))
@@ -162,6 +167,18 @@ class HostedEditingIntegrationTest {
         assertTrue(scoped.path("findings").isMissingNode || scoped.path("findings").isEmpty)
         editor.browser.expect(404, model.review(scopedReview))
         outsider.browser.expect(404, model.review(scopedReview))
+        for (actor in listOf(editor, viewer, actors["analyst"])) {
+            assertTrue(actor.browser.expect(200, inbox).path("reviews").isEmpty)
+        }
+        for (actor in listOf(scopedEditor, curator)) {
+            val item = actor.browser.expect(200, inbox).required("reviews").values().single()
+            assertEquals(scopedReview, item.text("id"))
+            assertEquals("ready", item.text("state"))
+            assertEquals("Update the Payments name", item.text("message"))
+            assertEquals(scoped.text("createdAt"), item.text("createdAt"))
+            assertEquals(setOf("id", "state", "branchId", "targetVersion", "origin", "authorId", "message", "createdAt"),
+                item.propertyNames().toSet())
+        }
         val projected = scopedEditor.browser.rdf(200, model.reviewRdf(scopedReview))
         assertFalse(projected.decodeToString().contains("shop-fixture-import"))
         assertEquals(sha(projected), scoped.text("candidateSha256"))
@@ -195,6 +212,11 @@ class HostedEditingIntegrationTest {
         }
         val published = publish(curator, model, ready)
         assertEquals(published.id, admin.post(201, model.publish(ready.text("id")), publishBody(ready)).text("id"))
+        val states = curator.browser.expect(200, inbox).path("reviews").values().associate { it.text("id") to it.text("state") }
+        assertEquals("published", states[scopedReview])
+        assertEquals("published", states[ready.text("id")])
+        assertEquals("stale", states[alternate.text("id")])
+        assertTrue(curator.browser.expect(200, "${model.branches}/$sourceId/reviews").path("reviews").isEmpty)
         assertTrue(published.rdf.decodeToString().contains("client-claimed-publisher"))
         assertTrue(published.rdf.decodeToString().contains("shop-fixture-import"))
         assertFalse(originalCandidate.decodeToString().contains("client-claimed-publisher"))
@@ -219,12 +241,67 @@ class HostedEditingIntegrationTest {
         checkHead(viewer.browser, model.mainPath, published.id)
         checkHead(viewer.browser, "${model.branches}/$sourceId", sourcePublished.id)
         assertScopedVersion(scopedEditor, model, published.id)
+        qualifyOptional(model, actors)
         published
+    }
+
+    private fun qualifyOptional(model: RegisteredModel, actors: BrowserActors) {
+        val admin = actors["admin"]
+        val editor = actors["editor"]
+        val curator = actors["curator"]
+        val scoped = actors["scoped-editor"]
+        val access = "/api/v1/tenants/$TENANT/models/${model.id}/editing-access"
+        val branch = editor.post(201, model.branches, mapOf("name" to "optional-edits", "fromVersion" to model.seed)).text("id")
+        val own = editor.post(201, model.changes(branch), rename(model.seed, "Payments", "Direct edit"))
+        val ownPath = model.publish(own.text("id"))
+        val body = publishBody(own) + ("mode" to "direct")
+        editor.error(403, "review_policy", ownPath, body)
+        changePolicy(admin, model, "four-eyes", "optional")
+        try {
+            val permissions = editor.browser.expect(200, access)
+            assertEquals("optional", permissions.text("reviewPolicy"))
+            assertTrue(permissions.required("directSave").asBoolean())
+            assertFalse(permissions.required("publish").asBoolean())
+            assertFalse(permissions.required("manageReviewPolicy").asBoolean())
+            assertFalse(permissions.required("manageMembers").asBoolean())
+            assertFalse(scoped.browser.expect(200, access).required("directSave").asBoolean())
+            assertTrue(admin.browser.expect(200, access).required("manageReviewPolicy").asBoolean())
+            assertTrue(admin.browser.expect(200, access).required("manageMembers").asBoolean())
+            // Shared report definitions go with reading the whole model: an editor shares, a reviewer manages.
+            fun reports(actor: Actor) = actor.browser.expect(200, access).required("reportDefinitions")
+                .let { listOf(it.required("add").asBoolean(), it.required("manage").asBoolean()) }
+            assertEquals(listOf(true, false), reports(editor))
+            assertEquals(listOf(true, true), reports(curator))
+            assertEquals(listOf(false, false), reports(actors["viewer"]))
+            assertFalse(scoped.browser.expect(200, access).has("reportDefinitions"))
+            actors["viewer"].error(403, "forbidden", ownPath, body)
+            scoped.error(403, "forbidden_graph", ownPath, body)
+            val another = curator.post(201, model.changes(branch), rename(model.seed, "Payments", "Another person's draft"))
+            editor.post(404, model.publish(another.text("id")), publishBody(another) + ("mode" to "direct"))
+            editor.error(403, "forbidden", ownPath, publishBody(own))
+            editor.error(409, "candidate_mismatch", ownPath, body + ("candidateSha256" to ZERO))
+            changePolicy(admin, model, "optional", "self-publish")
+            editor.error(403, "review_policy", ownPath, body)
+            changePolicy(admin, model, "self-publish", "optional")
+            val published = editor.post(201, ownPath, body)
+            val id = published.text("id")
+            assertEquals(id, editor.post(201, ownPath, body).text("id"))
+            checkHead(actors["viewer"].browser, "${model.branches}/$branch", id)
+            assertArrayEquals(editor.browser.rdf(200, model.reviewRdf(own.text("id"))),
+                actors["viewer"].browser.rdf(200, model.rdf(id)))
+            curator.error(409, "head_changed", model.publish(another.text("id")), publishBody(another) + ("mode" to "direct"))
+        } finally { changePolicy(admin, model, "optional", "four-eyes") }
+    }
+
+    private fun changePolicy(admin: Actor, model: RegisteredModel, expected: String, to: String) {
+        admin.browser.expect(200, "/api/v1/tenants/$TENANT/workspaces/${model.workspace}", "PATCH",
+            json.writeValueAsString(mapOf("expectedReviewPolicy" to expected, "reviewPolicy" to to)), admin.csrf)
     }
 
     private fun qualifyStudio(app: ConfigurableApplicationContext, issuer: SyntheticOidcIssuer, model: RegisteredModel,
                               field: String): PublishedVersion =
-        BrowserActors(app, issuer, listOf("curator", "viewer")).use { actors ->
+        BrowserActors(app, issuer, listOf("curator", "viewer", "admin")).use { actors ->
+            val admin = actors["admin"]
             val curator = actors["curator"]
             val viewer = actors["viewer"]
             val old = statement("semantic", "payments", field, "\"Standard\"")
@@ -235,6 +312,11 @@ class HostedEditingIntegrationTest {
             })
             curator.error(422, "validation_failed", model.publish(blocked.text("id")),
                 mapOf("expectedHeadVersion" to model.seed, "candidateSha256" to ZERO))
+            changePolicy(admin, model, "self-publish", "optional")
+            try {
+                curator.error(422, "validation_failed", model.publish(blocked.text("id")),
+                    mapOf("expectedHeadVersion" to model.seed, "candidateSha256" to ZERO, "mode" to "direct"))
+            } finally { changePolicy(admin, model, "optional", "self-publish") }
             checkHead(viewer.browser, model.mainPath, model.seed)
             val candidate = curator.post(201, model.changes(model.main),
                 change(model.seed, old, statement("semantic", "payments", field, "\"Extended\"")))
@@ -254,6 +336,10 @@ class HostedEditingIntegrationTest {
                 "sourceBranchId" to source, "sourceVersion" to sourceVersion.id, "expectedHeadVersion" to published.id,
             ))
             assertEquals("ready", merge.text("state"))
+            changePolicy(admin, model, "self-publish", "optional")
+            try {
+                curator.error(403, "review_policy", model.publish(merge.text("id")), publishBody(merge) + ("mode" to "direct"))
+            } finally { changePolicy(admin, model, "optional", "self-publish") }
             val integrated = publish(curator, model, merge)
             assertTrue(integrated.rdf.decodeToString().contains("Studio Payments"))
             assertTrue(integrated.rdf.decodeToString().contains("\"Extended\""))
@@ -339,12 +425,13 @@ class HostedEditingIntegrationTest {
     private fun audit(db: Connection): List<AuditEvent> =
         db.createStatement().use { statement ->
             statement.executeQuery("""SELECT operation_id, action, outcome, tenant_id, workspace_id, model_id,
-                branch_id, review_id, version_id, actor_issuer, actor_subject FROM audit_events WHERE model_id IS NOT NULL ORDER BY id""")
+                branch_id, review_id, version_id, actor_issuer, actor_subject,
+                details->>'reviewPolicy' AS policy, details->>'mode' AS mode FROM audit_events WHERE model_id IS NOT NULL ORDER BY id""")
                 .use { rows -> buildList {
                     while (rows.next()) add(AuditEvent(rows.getString("operation_id"), rows.getString("action"),
                         rows.getString("outcome"), rows.getString("tenant_id"), rows.getString("workspace_id"),
                         rows.getString("model_id"), rows.getString("branch_id"), rows.getString("review_id"),
-                        rows.getString("version_id"), rows.getString("actor_issuer"), rows.getString("actor_subject")))
+                        rows.getString("version_id"), rows.getString("actor_issuer"), rows.getString("actor_subject"), rows.getString("policy"), rows.getString("mode")))
                 } }
         }
 
@@ -368,6 +455,8 @@ class HostedEditingIntegrationTest {
             assertTrue(trail.any { it.action == "model.change.submit" && it.outcome == "succeeded" && it.review == head.review &&
                 it.actor == if (model.workspace == "reviewed") "editor" else "curator" })
             if (model.workspace == "reviewed") {
+                assertTrue(trail.any { it.action == "model.review.publish" && it.outcome == "succeeded" &&
+                    it.actor == "editor" && it.policy == "optional" && it.mode == "direct" })
                 assertTrue(trail.any { it.action == "model.branch.create" && it.outcome == "succeeded" })
                 assertTrue(trail.any { it.action == "model.merge.preview" && it.outcome == "conflicted" })
                 assertTrue(trail.any { it.action == "model.review.publish" && it.outcome == "repeated" && it.version == head.id && it.actor == "admin" })
@@ -407,7 +496,7 @@ class HostedEditingIntegrationTest {
 
     private data class AuditEvent(val operation: String, val action: String, val outcome: String, val tenant: String, val workspace: String,
                                   val model: String, val branch: String?, val review: String?, val version: String?, val issuer: String,
-                                  val actor: String)
+                                  val actor: String, val policy: String?, val mode: String?)
 
     private companion object {
         const val TENANT = "qualify"

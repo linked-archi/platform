@@ -149,7 +149,7 @@ internal class GitOutbox(root: Path, modelFile: String) {
 
     private fun repositoryPath(key: ModelKey): Path = root.resolve("${sha256("${key.tenantId}/${key.modelId}")}.git")
 
-    private fun repository(key: ModelKey): Path? {
+    fun repository(key: ModelKey): Path? {
         val repo = repositoryPath(key)
         if (!Files.exists(repo, NOFOLLOW_LINKS)) return null
         val markerFile = repo.resolve(MARKER)

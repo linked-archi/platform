@@ -99,12 +99,47 @@ internal class GitEditingStore(root: Path) : EditingStore {
         return EditingRecords.decodeReview(readBlob(repo, oid))
     }
 
+    override fun reviewSummaries(key: ModelKey, branchId: String): List<ReviewSummary> {
+        val repo = repository(key) ?: return emptyList()
+        val refs = runGit(repo, listOf("for-each-ref", "--format=%(refname) %(objectname)", REVIEWS,
+            SUMMARIES), outputLimit = BLOB_LIMIT).checked().lineSequence().filter(String::isNotEmpty)
+            .associate { it.substringBefore(' ') to it.substringAfter(' ') }
+        val indexed = mutableSetOf<String>()
+        val branchSummaries = mutableListOf<String>()
+        val branchPrefix = "$SUMMARIES/${safeId(branchId)}/"
+        for ((ref, oid) in refs) if (ref.startsWith("$SUMMARIES/")) {
+            indexed.add(ref.substringAfterLast('/'))
+            if (ref.startsWith(branchPrefix)) branchSummaries.add(oid)
+        }
+        val summaries = mutableListOf<ReviewSummary>()
+        // cat-file --batch emits one header, the single-line JSON blob and a newline per object.
+        if (branchSummaries.isNotEmpty()) {
+            val result = runGit(repo, listOf("cat-file", "--batch"), utf8(branchSummaries.joinToString("\n", postfix = "\n")),
+                outputLimit = BLOB_LIMIT).checked().lineSequence().iterator()
+            for (oid in branchSummaries) {
+                check(result.next().startsWith("$oid blob ")) { "Missing review summary" }
+                summaries.add(EditingRecords.decodeReviewSummary(result.next()))
+            }
+        }
+        // Pre-index repositories keep all fields, including the candidate, in a single blob.
+        for ((ref, oid) in refs) if (ref.startsWith("$REVIEWS/") && ref.substringAfterLast('/') !in indexed) {
+            val legacy = EditingRecords.decodeReviewSummary(readBlob(repo, oid))
+            if (legacy.branchId == branchId) summaries.add(legacy)
+        }
+        // The branch history is authoritative even if a legacy version index was interrupted.
+        val published = runGit(repo, listOf("log", "--format=%s", "--glob=$BRANCHES/*", "--"),
+            outputLimit = BLOB_LIMIT).checked().lineSequence().toSet()
+        return summaries.map { if ("version version-${it.id}" in published) it.copy(state = "published") else it }
+    }
+
     override fun saveReview(key: ModelKey, review: Review) {
         val repo = repository(key) ?: throw IOException("Editing model does not exist")
         val blob = writeGitBlob(repo, EditingRecords.encodeReview(review))
-        if (!saveImmutableRef(repo, reviewRef(review.id), blob)) {
-            throw IOException("A different review already has this identifier")
-        }
+        val summary = writeGitBlob(repo, EditingRecords.encodeReviewSummary(review))
+        val ref = reviewRef(review.id)
+        val index = "$SUMMARIES/${safeId(review.branchId)}/${safeId(review.id)}"
+        val result = updateGitRefs(repo, listOf("create $ref $blob", "create $index $summary"))
+        if (result.code != 0 && (readGitRef(repo, ref) != blob || readGitRef(repo, index) != summary)) result.checked()
     }
 
     override fun publish(key: ModelKey, branchId: String, expectedHead: String, version: Version): Boolean {
@@ -115,22 +150,16 @@ internal class GitEditingStore(root: Path) : EditingStore {
         val oldHead = readGitRef(repo, branch) ?: return false
         val versionRef = versionRef(version.id)
         if (versionId(repo, oldHead) != expectedHead) return false
+        val indexed = readGitRef(repo, versionRef)
+        if (publishedCommit(repo, version.id, indexed) != null) return false
         val parents = mutableListOf(oldHead)
         version.parents.drop(1).forEach { id ->
             parents += publishedCommit(repo, id) ?: throw IOException("Publication parent is not visible")
         }
-        var prepared = readGitRef(repo, versionRef)
-        if (prepared == null) {
-            val commit = writeVersion(repo, version, parents)
-            prepared = if (saveImmutableRef(repo, versionRef, commit)) commit else readGitRef(repo, versionRef)
-        }
-        val next = checkNotNull(prepared)
-        val saved = EditingRecords.decodeVersion(readTreeBlob(repo, next, VERSION_METADATA), readTreeBlob(repo, next, VERSION_RDF))
-        // A prepared version survives interruption. Only a branch ref makes it public.
-        val legacyPin by lazy { checkNotNull(model(key)).assetBundle }
-        check(saved.copy(reviewerId = version.reviewerId, assetBundle = saved.assetBundle ?: legacyPin) ==
-            version.copy(assetBundle = version.assetBundle ?: legacyPin)) { "Prepared publication differs from its review" }
-        val result = updateGitRefs(repo, listOf("update $branch $next $oldHead"))
+        // A legacy or interrupted index can point to an unpublished attempt. Store this attempt's metadata.
+        val next = writeVersion(repo, version, parents)
+        val indexUpdate = if (indexed == null) "create $versionRef $next" else "update $versionRef $next $indexed"
+        val result = updateGitRefs(repo, listOf(indexUpdate, "update $branch $next $oldHead"))
         if (result.code == 0) return true
         if (readGitRef(repo, branch) != oldHead) return false
         result.checked()
@@ -143,15 +172,15 @@ internal class GitEditingStore(root: Path) : EditingStore {
     private fun repository(key: ModelKey): Path? =
         repositoryPath(key).takeIf { Files.isDirectory(it, NOFOLLOW_LINKS) }
 
-    private fun publishedCommit(repo: Path, id: String): String? {
-        val index = readGitRef(repo, versionRef(id))
+    private fun publishedCommit(repo: Path, id: String, index: String? = readGitRef(repo, versionRef(id))): String? {
+        safeId(id)
         if (index != null) {
             val containing = runGit(repo, listOf(
                 "for-each-ref", "--count=1", "--contains=$index", "--format=%(objectname)", BRANCHES,
             )).checked()
-            return index.takeIf { containing.isNotEmpty() }
+            if (containing.isNotEmpty()) return index
         }
-        // A concurrent reader can briefly see the new branch ref before the index ref.
+        // Branch history is authoritative when an index is missing or still points at an interrupted attempt.
         val history = runGit(repo, listOf(
             "log", "--format=%H", "--max-count=1", "--grep=^version $id$", "--glob=$BRANCHES/*", "--",
         )).checked()
@@ -195,6 +224,8 @@ internal class GitEditingStore(root: Path) : EditingStore {
     private companion object {
         const val PREFIX = "refs/linked-archi"
         const val MODEL_REF = "$PREFIX/model"
+        const val REVIEWS = "$PREFIX/reviews"
+        const val SUMMARIES = "$PREFIX/review-summaries"
         const val BRANCHES = "$PREFIX/branches"
         const val BRANCH_RECORDS = "$PREFIX/branch-records"
         const val VERSION_METADATA = "version.json"
@@ -205,7 +236,7 @@ internal class GitEditingStore(root: Path) : EditingStore {
         fun branchRecordRef(id: String) = "$BRANCH_RECORDS/${safeId(id)}"
         fun branchNameRef(name: String) = "$PREFIX/branch-names/${digest(name)}"
         fun versionRef(id: String) = "$PREFIX/versions/${safeId(id)}"
-        fun reviewRef(id: String) = "$PREFIX/reviews/${safeId(id)}"
+        fun reviewRef(id: String) = "$REVIEWS/${safeId(id)}"
 
         fun safeId(id: String): String {
             require(ID.matches(id)) { "Invalid editing identifier" }
@@ -239,14 +270,15 @@ internal fun gitOid(oid: String): String {
 private const val BLOB_LIMIT = 64 * 1024 * 1024
 private const val OUTPUT_LIMIT = 1024 * 1024
 
-internal fun runGit(repo: Path, args: List<String>, input: ByteArray = byteArrayOf(), outputLimit: Int = OUTPUT_LIMIT): GitResult {
+internal fun runGit(repo: Path, args: List<String>, input: ByteArray = byteArrayOf(), outputLimit: Int = OUTPUT_LIMIT,
+                    sshCommand: String? = null): GitResult {
     require(input.size <= BLOB_LIMIT) { "Editing object exceeds the storage limit" }
     val command = listOf(
         "git", "--no-replace-objects", "--git-dir=$repo",
         "-c", "core.hooksPath=/dev/null", "-c", "core.filesRefLockTimeout=5000",
         "-c", "gc.auto=0", "-c", "maintenance.auto=false",
         "-c", "user.name=Linked.Archi", "-c", "user.email=editing@linked.archi",
-    ) + args
+    ) + (if (sshCommand == null) emptyList() else listOf("-c", "protocol.allow=never", "-c", "protocol.ssh.allow=always")) + args
     val process = ProcessBuilder(command).apply {
         environment().apply {
             keys.removeIf { it.startsWith("GIT_") }
@@ -254,6 +286,10 @@ internal fun runGit(repo: Path, args: List<String>, input: ByteArray = byteArray
             put("GIT_CONFIG_GLOBAL", "/dev/null")
             put("GIT_TERMINAL_PROMPT", "0")
             put("LC_ALL", "C")
+            if (sshCommand != null) {
+                put("GIT_SSH_VARIANT", "ssh")
+                put("GIT_SSH_COMMAND", sshCommand)
+            }
         }
     }.start()
     Executors.newVirtualThreadPerTaskExecutor().use { io ->

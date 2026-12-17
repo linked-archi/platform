@@ -4,15 +4,15 @@ set -eu
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 project_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 workspace_dir=$(CDPATH= cd -- "$script_dir/../../../.." && pwd)
-converter_jar=${CONVERTER_JAR:-"$workspace_dir/tools/converters/linked-archi-converters/converter-archimate/build/libs/archimate2linkedarchi.jar"}
-semantic_assets=${SEMANTIC_ASSETS:-"$workspace_dir/linked-archi-meta"}
+converter_jar=${CONVERTER_JAR:-$(python3 "$script_dir/converter_release.py" --jar archimate)}
+semantic_assets=${SEMANTIC_ASSETS:-"$project_dir/.local/meta-assets"}
 java_bin=${JAVA_BIN:-java}
 output_dir=$(mktemp -d "${TMPDIR:-/tmp}/linked-archi-proof.XXXXXX")
 
 trap 'rm -rf "$output_dir"' EXIT HUP INT TERM
 
 if [ ! -f "$converter_jar" ]; then
-    printf '%s\n' 'Build the ArchiMate converter first or set CONVERTER_JAR.' >&2
+    printf '%s\n' 'Run make converters to fetch the released converters, or set CONVERTER_JAR.' >&2
     exit 1
 fi
 

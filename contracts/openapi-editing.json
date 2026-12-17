@@ -3,7 +3,7 @@
   "info": {
     "title": "Linked.Archi Phase B editing API draft",
     "version": "0.1.0",
-    "description": "Backend-neutral draft for branch-aware editing, immutable model versions and reviewed publication. The hosted service uses an OIDC session with CSRF protection. The loopback qualification service uses bearer credentials. Seed provisioning and Git ingestion have separate integration boundaries."
+    "description": "Backend-neutral draft for branch-aware editing, immutable model versions and reviewed publication. The hosted service uses an OIDC session with CSRF protection. The loopback qualification service uses bearer credentials. Hosted Git routes use repository bindings configured by the operator."
   },
   "servers": [
     {
@@ -25,6 +25,256 @@
     }
   ],
   "paths": {
+    "/workspaces/{workspaceId}": {
+      "parameters": [{"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "operationId": "getHostedWorkspace",
+        "summary": "Read membership and workspace settings",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"description": "Workspace settings and the signed-in member's role.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspaceMembership"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"description": "Workspace is not visible."}
+        }
+      },
+      "patch": {
+        "operationId": "updateHostedWorkspace",
+        "summary": "Change workspace settings as an administrator",
+        "description": "To change the review policy, supply the observed policy in expectedReviewPolicy. The policy applies to all models bound to this workspace. The current policy is locked through publication. A stale settings update changes nothing.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "properties": {
+            "name": {"type": "string", "minLength": 1, "maxLength": 120},
+            "reviewPolicy": {"$ref": "#/components/schemas/ReviewPolicy"},
+            "expectedReviewPolicy": {"$ref": "#/components/schemas/ReviewPolicy"}
+          }, "anyOf": [{"required": ["name"]}, {"required": ["reviewPolicy"]}],
+          "dependentRequired": {"reviewPolicy": ["expectedReviewPolicy"], "expectedReviewPolicy": ["reviewPolicy"]}
+        }}}},
+        "responses": {
+          "200": {"description": "Current workspace settings.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspaceMembership"}}}},
+          "400": {"description": "Invalid settings request."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires workspace administration permission and a valid CSRF token."},
+          "404": {"description": "Workspace is not visible."},
+          "409": {"description": "The stored review policy differs from expectedReviewPolicy."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/members": {
+      "parameters": [{"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "operationId": "listHostedWorkspaceMembers",
+        "summary": "List the workspace's members, their roles and their model grants",
+        "description": "Workspace administrators only. The revision changes with any role, grant, pending invitation or model binding setting in the list, not with a member's sign-in. Send it in If-Match with each change.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/MemberDirectory"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator."},
+          "404": {"description": "Workspace is not visible."}
+        }
+      },
+      "post": {
+        "operationId": "addHostedWorkspaceMember",
+        "summary": "Add an account of the administrator's issuer as a member",
+        "description": "The account is named by the subject its identity provider issues. It needs no earlier sign-in. Its grants are exactly those supplied.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/memberRevision"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "allOf": [{"$ref": "#/components/schemas/MemberSettings"}],
+          "type": "object", "required": ["subject"],
+          "properties": {"subject": {"type": "string", "minLength": 1, "maxLength": 255}}
+        }}}},
+        "responses": {
+          "200": {"$ref": "#/components/responses/MemberDirectory"},
+          "400": {"description": "Invalid member request."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token."},
+          "404": {"description": "Workspace is not visible."},
+          "409": {"description": "The account is already a member."},
+          "412": {"description": "The member list changed since the supplied revision."},
+          "428": {"description": "If-Match is missing."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/members/invitations": {
+      "parameters": [{"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}}],
+      "post": {
+        "operationId": "inviteHostedWorkspaceMember",
+        "summary": "Invite an e-mail address with a role and model grants",
+        "description": "The response carries the invitation's token this once; the platform keeps only its SHA-256. The administrator sends the link {platform root}/invitations/{token}. The invitation is valid for seven days and once. It is accepted by an account whose identity provider reports the address as verified (case is ignored), and that account becomes a member with the role and the grants on the models still bound to the workspace.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/memberRevision"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "allOf": [{"$ref": "#/components/schemas/MemberSettings"}],
+          "type": "object", "required": ["email"],
+          "properties": {"email": {"$ref": "#/components/schemas/EmailAddress"}}
+        }}}},
+        "responses": {
+          "201": {
+            "description": "The member list with the new invitation, and the invitation's token.",
+            "headers": {"ETag": {"schema": {"type": "string"}}},
+            "content": {"application/json": {"schema": {
+              "allOf": [{"$ref": "#/components/schemas/MemberDirectory"}],
+              "type": "object", "required": ["created"],
+              "properties": {"created": {"$ref": "#/components/schemas/CreatedInvitation"}}
+            }}}
+          },
+          "400": {"description": "Invalid invitation request."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token."},
+          "404": {"description": "Workspace is not visible."},
+          "409": {"description": "The address has a pending invitation, or a member signs in with it."},
+          "412": {"description": "The member list changed since the supplied revision."},
+          "428": {"description": "If-Match is missing."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/members/invitations/{invitationId}": {
+      "parameters": [
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "invitationId", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      ],
+      "delete": {
+        "operationId": "revokeHostedWorkspaceInvitation",
+        "summary": "Revoke a pending invitation",
+        "description": "Its link can no longer be used.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/memberRevision"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/MemberDirectory"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token."},
+          "404": {"description": "Workspace or pending invitation is not visible."},
+          "412": {"description": "The member list changed since the supplied revision."},
+          "428": {"description": "If-Match is missing."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/members/{memberId}": {
+      "parameters": [
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "memberId", "required": true, "schema": {"$ref": "#/components/schemas/MemberId"}}
+      ],
+      "put": {
+        "operationId": "updateHostedWorkspaceMember",
+        "summary": "Replace a member's role and model grants",
+        "description": "A model without a grant follows its binding's default. A grant with no read roles denies the model. The change applies to the member's next authorized request.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/memberRevision"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MemberSettings"}}}},
+        "responses": {
+          "200": {"$ref": "#/components/responses/MemberDirectory"},
+          "400": {"description": "Invalid member request."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token."},
+          "404": {"description": "Workspace or member is not visible."},
+          "409": {"description": "The change would leave the workspace without an administrator."},
+          "412": {"description": "The member list changed since the supplied revision."},
+          "428": {"description": "If-Match is missing."}
+        }
+      },
+      "delete": {
+        "operationId": "removeHostedWorkspaceMember",
+        "summary": "Remove a member and their grants on the workspace's models",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/memberRevision"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/MemberDirectory"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token."},
+          "404": {"description": "Workspace or member is not visible."},
+          "409": {"description": "The removal would leave the workspace without an administrator."},
+          "412": {"description": "The member list changed since the supplied revision."},
+          "428": {"description": "If-Match is missing."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/asset-bundles": {
+      "parameters": [{"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "operationId": "listHostedWorkspaceAssetBundles",
+        "summary": "List the metamodel sets the workspace has published",
+        "description": "Any member of the workspace. A published set is a sealed metamodel bundle that a model version can pin beside the bundled assets. The namespace is the address every set of this workspace is under.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"description": "The workspace's sets by address, and the revisions of an address in the order they were published.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublishedAssetBundleList"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"description": "Workspace is not visible (not_found)."}
+        }
+      },
+      "post": {
+        "operationId": "publishHostedWorkspaceAssetBundle",
+        "summary": "Publish a generated metamodel set as an administrator",
+        "description": "Workspace administrators only, on an installation that has a public address, the model codec and its bundle directory. The request carries the Turtle documents an authoring tool generated for one metamodel set, each with the IRI it is read at and its file name, and states with public: true that the documents will be answered to anyone who has their address. Every IRI is under one address of the form {namespace}{extension}/{version}/{document}, with an optional fragment, where namespace is the one the list gives for the workspace. Before anything is stored the platform loads the set through the kernel beside the bundled assets: a set without a metamodel manifest, with a document no manifest names, or whose manifest names a document that is neither in the set nor bundled is refused with the reason. A stored set is not changed. The version in an address is the extension's language version, so a later set under the same address is its next revision: it describes the same metamodels with the same language versions, and keeps every type, field, viewpoint and concept the revision before it defines, as the same kind of term. A changed document declares a new version IRI, under its own address as {document address}/{version}: a version IRI names the bytes published under it for good. A set that removes or renames a term, or changes a language version, is refused with the reason, and is published under another version. The bundle identifier is the SHA-256 of the set's entries, each as IRI, file name and SHA-256 separated by tabs and ended by a line feed, sorted and concatenated: the same set is the same bundle, and sending it again answers 200 with the stored record. Publishing changes no model.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewAssetBundle"}}}},
+        "responses": {
+          "200": {"description": "The workspace published this same set before: the stored record.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublishedAssetBundle"}}}},
+          "201": {"description": "The set is stored and each of its documents is answered at its IRI.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublishedAssetBundle"}}}},
+          "400": {"description": "The request is not a set of documents, is larger than 20 MiB, or does not state that its documents are public (invalid_request)."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token (forbidden)."},
+          "404": {"description": "Workspace is not visible (not_found)."},
+          "422": {"description": "A document's name, size or address is not allowed, the kernel does not load the set as its manifest describes it, or the set does not keep what the latest revision under its address defines (invalid_asset_bundle). The message gives the reason."},
+          "503": {"description": "The installation publishes no sets, another set is being published or was published under the same address meanwhile, or the set could not be checked (unavailable)."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/asset-bundles/{bundleId}": {
+      "parameters": [
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "bundleId", "required": true, "description": "The identifier the workspace's list gives the set.", "schema": {"$ref": "#/components/schemas/Sha256"}}
+      ],
+      "get": {
+        "operationId": "getHostedWorkspaceAssetBundle",
+        "summary": "Read the index of a metamodel set the workspace has published",
+        "description": "Any member of the workspace. Return the index of the set, byte for byte as it is stored. The pin of the set covers these bytes, so a tool that opens a model on the set before any version pins it computes the pin from the answer and refuses a set that differs. A set is read in the workspace that published it.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"description": "The stored index.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AssetBundleIndex"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"description": "The workspace is not visible, or it has published no such set (not_found)."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/asset-bundles/{bundleId}/documents/{sha256}": {
+      "parameters": [
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "bundleId", "required": true, "description": "The identifier the workspace's list gives the set.", "schema": {"$ref": "#/components/schemas/Sha256"}},
+        {"in": "path", "name": "sha256", "required": true, "description": "The SHA-256 the set's index gives the document.", "schema": {"$ref": "#/components/schemas/Sha256"}}
+      ],
+      "get": {
+        "operationId": "getHostedWorkspaceAssetDocument",
+        "summary": "Read one document of a metamodel set the workspace has published",
+        "description": "Any member of the workspace. Return the exact bytes of the document the set's index lists with this SHA-256. A set answers its own documents only.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"description": "The document, whose SHA-256 is the one requested.", "content": {"text/turtle": {"schema": {"type": "string"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"description": "The workspace is not visible, it has published no such set, or the set lists no such document (not_found)."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/asset-bundles/{bundleId}/check": {
+      "parameters": [
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "bundleId", "required": true, "description": "The identifier the workspace's list gives the set.", "schema": {"$ref": "#/components/schemas/Sha256"}}
+      ],
+      "post": {
+        "operationId": "checkHostedWorkspaceAssetBundle",
+        "summary": "Check that the installed kernel loads a stored metamodel set, as an administrator",
+        "description": "Workspace administrators only, on an installation that has the model codec; the list says so as check. The platform loads the set as the database keeps it through the installed kernel, beside its bundled assets, as it does when a version pinned to the set is read. The set loads when the kernel loads every metamodel it describes and computes the pin the set was stored with. After an installation takes a newer kernel, a version on a set that no longer loads fails when it is read: this says so first. The request has no body. Nothing is stored or changed, and the set is checked one request at a time, beside publications.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "responses": {
+          "200": {"description": "What the installed kernel made of the set.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AssetBundleCheck"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token (forbidden)."},
+          "404": {"description": "The workspace is not visible, or it has published no such set (not_found)."},
+          "503": {"description": "The installation has no model codec, another set is being published or checked, or the set could not be checked (unavailable)."}
+        }
+      }
+    },
     "/models/{modelId}/editing-access": {
       "parameters": [{"$ref": "#/components/parameters/modelId"}],
       "get": {
@@ -42,7 +292,36 @@
                   "required": ["propose", "publish"],
                   "properties": {
                     "propose": {"type": "boolean"},
-                    "publish": {"type": "boolean"}
+                    "publish": {"type": "boolean"},
+                    "workspaceId": {"type": "string"},
+                    "reviewPolicy": {"$ref": "#/components/schemas/ReviewPolicy"},
+                    "manageReviewPolicy": {"type": "boolean"},
+                    "manageMembers": {"type": "boolean", "description": "The member can read and change the workspace's members, roles and model grants."},
+                    "directSave": {"type": "boolean", "description": "The member can publish their own Workspace change sets with mode=direct under optional review, subject to the live policy and graph grants."},
+                    "git": {
+                      "type": "object", "required": ["deliver", "submit"], "additionalProperties": false,
+                      "description": "Present when the model has a Git binding. Git holds the complete model, so both abilities need read access to every graph.",
+                      "properties": {
+                        "deliver": {"type": "boolean", "description": "The member can deliver a branch head to its protected Git ref."},
+                        "submit": {"type": "boolean", "description": "The member can submit the working ref's commit for review."}
+                      }
+                    },
+                    "reportDefinitions": {
+                      "type": "object", "required": ["add", "manage"], "additionalProperties": false,
+                      "description": "Present when the member reads every graph of the model, and so its shared report definitions.",
+                      "properties": {
+                        "add": {"type": "boolean", "description": "The member can share a report definition and remove its own."},
+                        "manage": {"type": "boolean", "description": "The member can remove any shared report definition."}
+                      }
+                    },
+                    "assetBundles": {
+                      "type": "object", "required": ["publish", "adopt"], "additionalProperties": false,
+                      "description": "The metamodel sets the workspace has published are listed for its members at /workspaces/{workspaceId}/asset-bundles.",
+                      "properties": {
+                        "publish": {"type": "boolean", "description": "The member can publish a metamodel set for the workspace: an administrator, on an installation that answers the sets at their addresses."},
+                        "adopt": {"type": "boolean", "description": "The member can submit a change set that puts this model on one of the workspace's sets: it reads and writes every graph of the model, on an installation that offers the workspace's sets. Whether the model can still take a set is decided when the change set is submitted."}
+                      }
+                    }
                   },
                   "additionalProperties": false
                 }
@@ -51,6 +330,68 @@
           },
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/models/{modelId}/report-definitions": {
+      "parameters": [{"$ref": "#/components/parameters/modelId"}],
+      "get": {
+        "operationId": "listHostedReportDefinitions",
+        "summary": "List the report definitions shared for the model",
+        "description": "Hosted session only. For a member who reads every graph of the model. A definition is a record the platform keeps and does not interpret: the client that made it reads it. The revision changes with any definition added or removed. Send it in If-Match with each change.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/ReportDefinitionList"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires read access to every graph of the model."},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      },
+      "post": {
+        "operationId": "addHostedReportDefinition",
+        "summary": "Share a report definition",
+        "description": "For an editor, a curator or an administrator. The definition is kept under the signed-in account. A model keeps at most 200 definitions, and one name once whatever its case. A definition is not changed afterwards: remove it and add another.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/reportDefinitionRevision"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewReportDefinition"}}}},
+        "responses": {
+          "201": {
+            "description": "The list with the new definition, and its id.",
+            "headers": {"ETag": {"schema": {"type": "string"}}},
+            "content": {"application/json": {"schema": {
+              "allOf": [{"$ref": "#/components/schemas/ReportDefinitionList"}],
+              "type": "object", "required": ["created"],
+              "properties": {"created": {"type": "string", "format": "uuid"}}
+            }}}
+          },
+          "400": {"description": "Invalid definition (invalid_request)."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires an editor, a curator or an administrator who reads every graph of the model, and a valid CSRF token."},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "A definition has this name (report_definition_exists), or the model has 200 definitions (report_definition_limit)."},
+          "412": {"description": "The list changed since the supplied revision (report_definitions_changed)."},
+          "428": {"description": "If-Match is missing (revision_required)."}
+        }
+      }
+    },
+    "/models/{modelId}/report-definitions/{definitionId}": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"in": "path", "name": "definitionId", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      ],
+      "delete": {
+        "operationId": "removeHostedReportDefinition",
+        "summary": "Remove a shared report definition",
+        "description": "The author removes its own definition while it is an editor, a curator or an administrator. A curator or an administrator removes any.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/reportDefinitionRevision"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/ReportDefinitionList"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "The definition is another account's and the member is no curator or administrator, or the CSRF token is missing."},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "412": {"description": "The list changed since the supplied revision (report_definitions_changed)."},
+          "428": {"description": "If-Match is missing (revision_required)."}
         }
       }
     },
@@ -261,6 +602,165 @@
         }
       }
     },
+    "/models/{modelId}/versions/{versionId}/asset-bundle": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        },
+        {
+          "$ref": "#/components/parameters/versionId"
+        }
+      ],
+      "get": {
+        "operationId": "getHostedVersionAssetBundle",
+        "summary": "Read the index of the metamodel bundle a version pins",
+        "description": "Return the index of the bundle named by the version's asset pin, byte for byte as it is stored. The pin's SHA-256 covers these bytes, so the tool that opens the version computes the pin from the answer and refuses a bundle that differs. An account that reads any graph of the version may read its bundle. A version pinned to the bundled assets has no bundle of its own.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {
+            "description": "The stored index.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetBundleIndex"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "The version is unavailable to the caller, or it is pinned to the bundled assets (not_found)."
+          },
+          "503": {
+            "description": "The stored bundle is missing or is not one the model codec reads (unavailable)."
+          }
+        }
+      }
+    },
+    "/models/{modelId}/versions/{versionId}/asset-bundle/documents/{sha256}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/modelId"
+        },
+        {
+          "$ref": "#/components/parameters/versionId"
+        },
+        {
+          "in": "path",
+          "name": "sha256",
+          "required": true,
+          "description": "The SHA-256 the bundle's index gives the document.",
+          "schema": {
+            "$ref": "#/components/schemas/Sha256"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getHostedVersionAssetDocument",
+        "summary": "Read one document of the metamodel bundle a version pins",
+        "description": "Return the exact bytes of the document the index lists with this SHA-256. The media type follows the file extension of the document's path in the index.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {
+            "description": "The document, whose SHA-256 is the one requested.",
+            "content": {
+              "text/turtle": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/trig": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/n-triples": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/n-quads": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "The version is unavailable to the caller, it is pinned to the bundled assets, or its bundle lists no such document (not_found)."
+          },
+          "503": {
+            "description": "The stored bundle is missing or broken, or the stored document no longer has this SHA-256 (unavailable)."
+          }
+        }
+      }
+    },
+    "/meta/{tenantId}/{workspaceId}/{extension}/{version}/{document}": {
+      "servers": [{"url": "/", "description": "The installation's public origin: these addresses are outside the API."}],
+      "parameters": [
+        {"in": "path", "name": "tenantId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "extension", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"}},
+        {"in": "path", "name": "version", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"}},
+        {"in": "path", "name": "document", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}}
+      ],
+      "get": {
+        "operationId": "getPublishedMetamodelDocument",
+        "summary": "Read a document of a published metamodel set at its IRI",
+        "description": "Open to anyone, with no session, from a page of any origin: a tool that opens a model loads the metamodel the model declares from the IRIs of its documents. The path is the document's IRI on this installation without its fragment, answered as the latest revision of its set has it. The answer is the stored Turtle with an ETag that names its bytes, so a request that sends the tag in If-None-Match is answered 304. HEAD answers the same headers without the document.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The document as it was published.",
+            "headers": {
+              "ETag": {"description": "The SHA-256 of the document, quoted.", "schema": {"type": "string"}},
+              "Access-Control-Allow-Origin": {"description": "Always *.", "schema": {"type": "string", "const": "*"}},
+              "Cache-Control": {"description": "Always no-cache: a stored copy is checked with the tag before it is used.", "schema": {"type": "string", "const": "no-cache"}}
+            },
+            "content": {"text/turtle": {"schema": {"type": "string"}}}
+          },
+          "304": {"description": "The copy named in If-None-Match is the published document."},
+          "404": {"description": "No published set has a document at this address."},
+          "406": {"description": "The request does not accept text/turtle."}
+        }
+      }
+    },
+    "/meta/{tenantId}/{workspaceId}/{extension}/{version}/{document}/{documentVersion}": {
+      "servers": [{"url": "/", "description": "The installation's public origin: these addresses are outside the API."}],
+      "parameters": [
+        {"in": "path", "name": "tenantId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "extension", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"}},
+        {"in": "path", "name": "version", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"}},
+        {"in": "path", "name": "document", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}},
+        {"in": "path", "name": "documentVersion", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"}}
+      ],
+      "get": {
+        "operationId": "getPublishedMetamodelDocumentVersion",
+        "summary": "Read a document of a published metamodel set at its version IRI",
+        "description": "Open to anyone, as the document's own address is. A document declares its version IRI under its own address, and the path is that IRI on this installation without its fragment. It answers the bytes published under the version IRI, whichever revision of the set is the latest, so the version a model was made on, and an owl:priorVersion, stay readable. The headers, the ETag and HEAD are those of the document's address.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The document as it was published under this version.",
+            "headers": {
+              "ETag": {"description": "The SHA-256 of the document, quoted.", "schema": {"type": "string"}},
+              "Access-Control-Allow-Origin": {"description": "Always *.", "schema": {"type": "string", "const": "*"}},
+              "Cache-Control": {"description": "Always no-cache: a stored copy is checked with the tag before it is used.", "schema": {"type": "string", "const": "no-cache"}}
+            },
+            "content": {"text/turtle": {"schema": {"type": "string"}}}
+          },
+          "304": {"description": "The copy named in If-None-Match is the published document."},
+          "404": {"description": "No published revision declared this version IRI."},
+          "406": {"description": "The request does not accept text/turtle."}
+        }
+      }
+    },
     "/models/{modelId}/branches/{branchId}/change-sets": {
       "parameters": [
         {
@@ -274,7 +774,7 @@
         "operationId": "submitChangeSet",
         "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Stage a graph-aware change set for review",
-        "description": "Apply removals, then additions, to a candidate based on the expected branch head. A removal must identify a quad present in the base. The server verifies both RDF part hashes, rejects the entire change when any touched graph is forbidden, records the authenticated proposer, and validates with the pinned asset bundle. Keep authored model provenance in its logical graph and platform audit under server control. A review leaves the branch head in place.",
+        "description": "Apply removals, then additions, to a candidate based on the expected branch head. A removal must identify a quad present in the base. The server verifies both RDF part hashes, rejects the entire change when any touched graph is forbidden, records the authenticated proposer, and validates with the pinned asset bundle. Keep authored model provenance in its logical graph and platform audit under server control. A hosted branch bound to source refresh accepts changes through its refresh route. A review leaves the branch head in place. A hosted change set that names a metamodel set of the model's workspace with assetBundle puts the model on that set, and is the only change that alters which metamodels the model declares. A base version on a set moves to another revision of it, later or earlier, the same way: only the pin changes, and the candidate is validated against that revision. A set the workspace has not published, or a base version on another set than the named one or a revision of it, returns invalid_change_set; a base version that is on the named set returns already_integrated; a candidate that does not declare what an adoption declares returns validation_failed with the reason; a submitter who does not write every graph returns forbidden_graph.",
         "requestBody": {
           "required": true,
           "content": {
@@ -327,6 +827,118 @@
         }
       }
     },
+    "/models/{modelId}/branches/{branchId}/source-refresh": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/branchId"}
+      ],
+      "post": {
+        "operationId": "stageHostedSourceRefresh",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "summary": "Stage a complete source snapshot for review on its bound branch",
+        "description": "Requires an editing-enabled model with a dedicated source branch and a workspace administrator with full graph read and write grants. Compare the checksummed TriG snapshot against the exact source branch head, derive a graph-aware delta, and validate it with the pinned asset bundle. Record the authenticated proposer and the submitted source revision and digest on an import review. Staging leaves all branch heads in place. Publication advances only the source branch. A separate merge review can bring its changes into the edited branch.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/SourceRefreshRequest"}
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Source refresh review created under the workspace's review policy.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Review"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "422": {"$ref": "#/components/responses/Unprocessable"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/models/{modelId}/branches/{branchId}/git": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/branchId"}
+      ],
+      "get": {
+        "operationId": "getHostedGitStatus",
+        "security": [{"oidcSession": []}],
+        "summary": "Read what the bound Git repositories hold for one branch",
+        "description": "Requires a member who could deliver the branch or submit its working commit, with read access to every graph. The service reads the tips of the protected publication ref and of the working ref from the forge at the time of the request. `delivered` says whether the publication ref holds the branch head. `workingState` says whether the working ref holds a commit to submit.",
+        "responses": {
+          "200": {
+            "description": "The branch's Git state.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitBranchStatus"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "operationId": "ingestHostedGitCommit",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "summary": "Stage the bound Git work ref's current commit for review",
+        "description": "Requires an editing-enabled model and an editor, curator or administrator with full graph read and write grants. The requested commit must be the exact tip of the configured working ref, with a single parent equal to the protected delivery of the current platform branch head. The platform records the authenticated proposer, reads the configured TriG blob and validates the candidate against the base version's asset pin. A hosted branch bound to source refresh accepts changes through its refresh route. Staging leaves both branch heads unchanged.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/GitIngress"}
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Git edit review created under the workspace's review policy.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Review"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "422": {"$ref": "#/components/responses/Unprocessable"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/models/{modelId}/branches/{branchId}/git-publication": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/branchId"}
+      ],
+      "post": {
+        "operationId": "deliverHostedGitPublication",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "summary": "Deliver the current published model version to its protected Git ref",
+        "description": "Requires an editing-enabled model and a curator or administrator with full graph read access. The service delivers the exact published TriG, version manifest and parent lineage. The publication ref can only advance by conditional fast-forward, or be created if absent. Repeating delivery while the exact version remains current returns the same commit. The operation leaves the model head unchanged. Where the binding lets the service start working refs, it also sets the working ref to the delivered commit when that ref is absent, holds an earlier delivery or holds a submission already reviewed; a commit not reviewed yet stays. Otherwise the working ref is left to its editors.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/GitDelivery"}
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Delivery verified at the protected Git ref.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitDeliveryReceipt"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "422": {"$ref": "#/components/responses/Unprocessable"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/models/{modelId}/branches/{branchId}/merges": {
       "parameters": [
         {
@@ -340,7 +952,7 @@
         "operationId": "previewMerge",
         "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Create a review for merging two branch versions",
-        "description": "Resolve the common ancestor in the version graph and compare the pinned source with the expected target head using semantic merge rules. Both versions belong to the addressed model, and the source version must be reachable from the source branch. A semantic conflict creates a review in state conflicted. A stale target expectation returns head_changed. An already integrated source returns already_integrated without a new version. Source and target heads remain in place during review.",
+        "description": "Resolve the common ancestor in the version graph and compare the pinned source with the expected target head using semantic merge rules. Both versions belong to the addressed model, and the source version must be reachable from the source branch. A branch bound to hosted source refresh can be a merge source. A semantic conflict creates a review in state conflicted. A stale target expectation returns head_changed. An already integrated source returns already_integrated without a new version. Source and target heads remain in place during review. The target decides the metamodel set: the candidate keeps the target's pin and is validated against it. A source from before the target adopted its set merges, and so does a source on an earlier revision of the target's set. A source on a set the target has not adopted returns merge_conflict, and the set is adopted on the target first; a source on a later revision returns merge_conflict, and the target moves to that revision first.",
         "requestBody": {
           "required": true,
           "content": {
@@ -382,6 +994,28 @@
           "422": {
             "$ref": "#/components/responses/Unprocessable"
           }
+        }
+      }
+    },
+    "/models/{modelId}/branches/{branchId}/reviews": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/branchId"}
+      ],
+      "get": {
+        "operationId": "listReviews",
+        "summary": "List selectable reviews for one model branch",
+        "description": "Returns only reviews the caller may inspect. Current proposals precede published and stale history. Within each group, dated submissions are newest first, followed by legacy undated entries. Select a review by its ID to inspect its details and RDF.",
+        "responses": {
+          "200": {
+            "description": "Visible review summaries from this branch.",
+            "content": {"application/json": {"schema": {
+              "type": "object", "required": ["reviews"], "additionalProperties": false,
+              "properties": {"reviews": {"type": "array", "items": {"$ref": "#/components/schemas/ReviewSummary"}}}
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"}
         }
       }
     },
@@ -500,7 +1134,7 @@
         "operationId": "publishReview",
         "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
         "summary": "Publish the exact reviewed candidate",
-        "description": "Enforce graph authorization and the workspace review policy, including four-eyes review when configured. For a conflicted review, return merge_conflict before checking the candidate digest. Publication requires a ready review, the full candidate digest, and an expected head matching both the reviewed target and the current branch head. A resolved merge also checks its previewed source head before first publication. Advance the target head atomically after persisting the immutable version. Leave other branch heads in place. Record the authenticated publisher in server audit. Repeating a successful publication for the same review and preconditions returns the already-published version.",
+        "description": "Enforce graph authorization and the workspace review policy, including four-eyes review when configured. For a conflicted review, return merge_conflict before checking the candidate digest. Publication requires a ready review, the full candidate digest, and an expected head matching both the reviewed target and the current branch head. A resolved merge also checks its previewed source head before first publication. The hosted source branch binding is checked when publishing a source refresh review or a review targeting the bound branch. Advance the target head atomically after persisting the immutable version. Leave other branch heads in place. Record the authenticated publisher in server audit. Repeating a successful publication for the same review and preconditions returns the already-published version. The published version pins the metamodel set its review records, or else the set of the version it replaces. Publishing a review that records a set requires write access to every graph and returns forbidden_graph without it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -562,6 +1196,16 @@
       }
     },
     "parameters": {
+      "memberRevision": {
+        "name": "If-Match", "in": "header", "required": true,
+        "description": "The quoted revision of the member list the change was prepared against.",
+        "schema": {"type": "string", "pattern": "^\"[a-f0-9]{64}\"$"}
+      },
+      "reportDefinitionRevision": {
+        "name": "If-Match", "in": "header", "required": true,
+        "description": "The quoted revision of the report definition list the change was prepared against.",
+        "schema": {"type": "string", "pattern": "^\"[a-f0-9]{64}\"$"}
+      },
       "modelId": {
         "name": "modelId",
         "in": "path",
@@ -596,6 +1240,16 @@
       }
     },
     "responses": {
+      "MemberDirectory": {
+        "description": "The current member list. Its revision is also the entity tag.",
+        "headers": {"ETag": {"schema": {"type": "string"}}},
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MemberDirectory"}}}
+      },
+      "ReportDefinitionList": {
+        "description": "The model's shared report definitions. The revision is also the entity tag.",
+        "headers": {"ETag": {"schema": {"type": "string"}}},
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReportDefinitionList"}}}
+      },
       "Unauthenticated": {
         "description": "Authentication required (unauthenticated).",
         "content": {
@@ -631,7 +1285,7 @@
         }
       },
       "Conflict": {
-        "description": "Branch name already exists (branch_exists), the target head moved (head_changed), the source is already in the target history (already_integrated), a merge has conflicts (merge_conflict), or the submitted digest differs from the reviewed candidate (candidate_mismatch).",
+        "description": "Branch name already exists (branch_exists), the target head moved (head_changed), the merge source is already in the target history or the refresh has equivalent RDF at the source head (already_integrated), a merge has conflicts (merge_conflict), the submitted digest differs from the reviewed candidate (candidate_mismatch), or the protected Git ref changed or diverged (git_reference_changed).",
         "content": {
           "application/json": {
             "schema": {
@@ -651,6 +1305,14 @@
             "schema": {
               "$ref": "#/components/schemas/Error"
             }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "The service cannot complete the operation at this time (unavailable).",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/Error"}
           }
         }
       }
@@ -695,6 +1357,114 @@
         ],
         "additionalProperties": false
       },
+      "PublishedAssetBundle": {
+        "type": "object",
+        "description": "A metamodel set a workspace published, stored as a sealed bundle. A model version pins it by id and sha256.",
+        "properties": {
+          "id": {"$ref": "#/components/schemas/Sha256", "description": "The bundle identifier: the SHA-256 of the set's entries."},
+          "sha256": {"$ref": "#/components/schemas/Sha256", "description": "The pin a model version carries for this bundle, as the model codec computes it from the stored index. It stays the same when the installation takes a kernel with other bundled assets."},
+          "namespace": {"type": "string", "format": "uri", "description": "The address every document of the set is under. The revisions of a set share it."},
+          "revision": {"type": "integer", "minimum": 1, "description": "The number of this set among those published under its namespace, from 1, in the order they were published."},
+          "documents": {
+            "type": "array", "minItems": 1, "maxItems": 64,
+            "description": "The entries of the bundle's index, ordered by IRI.",
+            "items": {"type": "object", "required": ["iri", "path", "sha256"], "additionalProperties": false, "properties": {
+              "iri": {"type": "string", "format": "iri"},
+              "path": {"type": "string", "description": "The document's file in the bundle: the bundle identifier, a slash and the submitted file name."},
+              "sha256": {"$ref": "#/components/schemas/Sha256"}
+            }}
+          },
+          "metamodels": {
+            "type": "array", "minItems": 1, "maxItems": 16,
+            "description": "The metamodels the kernel loaded from the set.",
+            "items": {"type": "object", "required": ["iri", "name", "version"], "additionalProperties": false, "properties": {
+              "iri": {"type": "string", "format": "iri", "description": "The IRI a model declares to conform to this metamodel."},
+              "name": {"type": "string"},
+              "version": {"type": "string", "description": "The language version the manifest states."}
+            }}
+          },
+          "publishedAt": {"type": "string", "format": "date-time"}
+        },
+        "required": ["id", "sha256", "namespace", "revision", "documents", "metamodels", "publishedAt"],
+        "additionalProperties": false
+      },
+      "PublishedAssetBundleList": {
+        "type": "object",
+        "properties": {
+          "publish": {"type": "boolean", "description": "The member can publish a set for this workspace."},
+          "check": {"type": "boolean", "description": "The member can check the workspace's sets with the installed kernel."},
+          "namespace": {"type": "string", "format": "uri", "description": "The address the sets of this workspace are under. Absent on an installation that has no public address."},
+          "bundles": {"type": "array", "items": {"$ref": "#/components/schemas/PublishedAssetBundle"}}
+        },
+        "required": ["publish", "check", "bundles"],
+        "additionalProperties": false
+      },
+      "AssetBundleCheck": {
+        "type": "object",
+        "description": "Whether the installed kernel loads a stored set.",
+        "properties": {
+          "id": {"$ref": "#/components/schemas/Sha256", "description": "The identifier of the set."},
+          "loads": {"type": "boolean", "description": "The kernel loads every metamodel the set describes and computes the pin the set was stored with."},
+          "reason": {"type": "string", "description": "Why the set does not load: the kernel's reason, or that it computes another pin. Absent when it loads."},
+          "bundledAssetsSha256": {"$ref": "#/components/schemas/Sha256", "description": "The bundled assets of the installed kernel, which the set was loaded beside."}
+        },
+        "required": ["id", "loads", "bundledAssetsSha256"],
+        "additionalProperties": false
+      },
+      "NewAssetBundle": {
+        "type": "object",
+        "properties": {
+          "public": {"const": true, "description": "States that the documents will be answered to anyone who has their address."},
+          "documents": {
+            "type": "array", "minItems": 1, "maxItems": 64,
+            "description": "The documents of one set: at most 8 MiB together.",
+            "items": {"type": "object", "required": ["iri", "name", "content"], "additionalProperties": false, "properties": {
+              "iri": {"type": "string", "format": "iri", "maxLength": 2048, "description": "The IRI the kernel asks for the document at, under the workspace's namespace."},
+              "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,123}\\.ttl$", "description": "The file name its authoring tool gave the document. No two names of a set differ only in case."},
+              "content": {"type": "string", "minLength": 1, "description": "The Turtle of the document: at most 4 MiB as UTF-8."}
+            }}
+          }
+        },
+        "required": ["public", "documents"],
+        "additionalProperties": false
+      },
+      "AssetBundleIndex": {
+        "type": "object",
+        "description": "The index of a sealed metamodel bundle. A bundle's pin is the SHA-256 of four parts joined by a line feed: linked-archi.model-assets/v2, the bundle identifier, the SHA-256 of the index bytes, and the entries, each as IRI, path and SHA-256 separated by tabs and ended by a line feed, sorted and concatenated. The pin does not cover the bundled assets the bundle is loaded beside: a version on a bundle names those as bundledAssetsSha256.",
+        "properties": {
+          "documents": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "properties": {
+                "iri": {
+                  "type": "string",
+                  "format": "iri",
+                  "description": "The IRI at which the kernel asks for the document."
+                },
+                "path": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*\\.([Tt][Tt][Ll]|[Tt][Rr][Ii][Gg]|[Nn][Tt]|[Nn][Qq])$",
+                  "description": "The document's file in the bundle, with no segment that is . or .. and its extension naming the RDF syntax."
+                },
+                "sha256": {
+                  "$ref": "#/components/schemas/Sha256"
+                }
+              },
+              "required": [
+                "iri",
+                "path",
+                "sha256"
+              ]
+            }
+          }
+        },
+        "required": [
+          "documents"
+        ]
+      },
       "AssetBundle": {
         "type": "object",
         "properties": {
@@ -703,7 +1473,7 @@
           },
           "sha256": {
             "$ref": "#/components/schemas/Sha256",
-            "description": "Digest of the pinned metamodel asset bundle."
+            "description": "Digest of the pinned metamodel asset bundle. For la-gram-bundled it is the digest of the bundled assets of the kernel that validated the version. An installation on a later kernel reads such a version with its own bundled assets, and the next version of the branch carries their digest."
           }
         },
         "required": [
@@ -795,6 +1565,10 @@
           "assetBundle": {
             "$ref": "#/components/schemas/AssetBundle"
           },
+          "bundledAssetsSha256": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "For a version on a metamodel bundle of its own: the digest of the bundled assets of the kernel that validated it, which the bundle's pin does not cover. A version on la-gram-bundled names that digest as its pin and has no such member."
+          },
           "graphs": {
             "type": "array",
             "items": {
@@ -812,19 +1586,12 @@
             "description": "True when all model data is visible to the caller. A scoped editor may submit deltas for explicitly writable graphs."
           },
           "gitCommit": {
-            "type": "string",
-            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
-            "anyOf": [
-              {
-                "minLength": 40,
-                "maxLength": 40
-              },
-              {
-                "minLength": 64,
-                "maxLength": 64
-              }
-            ],
+            "$ref": "#/components/schemas/GitCommitId",
             "description": "Full Git object ID for a version originating through Git ingress."
+          },
+          "sourceRefresh": {
+            "$ref": "#/components/schemas/SourceRefreshRecord",
+            "description": "The input snapshot for a version published from a source refresh review. Included only with full model read access. Trace merged refreshes through the version parents."
           }
         },
         "required": [
@@ -858,6 +1625,54 @@
         ],
         "additionalProperties": false
       },
+      "SourceRevision": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
+        "description": "Opaque revision label supplied by the source operator."
+      },
+      "SourceRefreshRequest": {
+        "type": "object",
+        "properties": {
+          "expectedHeadVersion": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Current immutable head of the bound source branch."
+          },
+          "sourceRevision": {"$ref": "#/components/schemas/SourceRevision"},
+          "snapshot": {
+            "type": "object",
+            "properties": {
+              "trig": {
+                "type": "string",
+                "minLength": 1,
+                "contentMediaType": "application/trig",
+                "description": "Complete graph-preserving canonical TriG snapshot with the original logical graph IRIs. Missing quads are treated as removals from the source snapshot."
+              },
+              "sha256": {
+                "$ref": "#/components/schemas/Sha256",
+                "description": "Digest of the exact UTF-8 bytes of the submitted TriG string after JSON decoding."
+              }
+            },
+            "required": ["trig", "sha256"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["expectedHeadVersion", "sourceRevision", "snapshot"],
+        "additionalProperties": false
+      },
+      "SourceRefreshRecord": {
+        "type": "object",
+        "properties": {
+          "revision": {"$ref": "#/components/schemas/SourceRevision"},
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "Digest of the submitted snapshot. The canonical candidate can have a different digest."
+          }
+        },
+        "required": ["revision", "sha256"],
+        "additionalProperties": false
+      },
       "ChangeSet": {
         "type": "object",
         "properties": {
@@ -881,6 +1696,16 @@
               "agent"
             ],
             "description": "Optional tool or workflow label. The hosted workspace route accepts workspace or an omitted label. Git ingress has its own integration path. The authenticated server identity determines the author."
+          },
+          "assetBundle": {
+            "type": "object",
+            "description": "Hosted session only. Names a metamodel set the model's workspace has published, by the identifier and the pin the workspace's list gives it: the change puts the model on that set. The candidate declares the metamodels the base version declares and every metamodel of the set, and no other, and it is validated against the set. The review records the set, and the version published from it pins the set, as the later versions of the branch do until one moves to another revision. The base version is on the bundled assets: a model takes a set once. A base version on a set names another revision of that set instead, later or earlier, published under the same address: the candidate declares what the base version declares, and the revision decides which terms of the set the model uses. The submitter writes every graph of the model.",
+            "properties": {
+              "id": {"$ref": "#/components/schemas/Sha256", "description": "The bundle identifier of the published set."},
+              "sha256": {"$ref": "#/components/schemas/Sha256", "description": "The pin the platform recorded for the set."}
+            },
+            "required": ["id", "sha256"],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -984,6 +1809,24 @@
         "required": ["expectedHeadVersion", "expectedSourceHeadVersion", "choices"],
         "additionalProperties": false
       },
+      "ReviewSummary": {
+        "type": "object",
+        "required": ["id", "branchId", "targetVersion", "state", "authorId", "origin"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/components/schemas/Id"},
+          "branchId": {"$ref": "#/components/schemas/Id"},
+          "targetVersion": {"$ref": "#/components/schemas/Id"},
+          "authorId": {"$ref": "#/components/schemas/Id"},
+          "origin": {"enum": ["workspace", "la-gram", "import", "agent", "merge"]},
+          "createdAt": {"type": "string", "format": "date-time", "description": "Server submission time when recorded."},
+          "message": {"type": "string", "description": "Optional message supplied by the proposer."},
+          "state": {
+            "enum": ["ready", "blocked", "conflicted", "published", "stale"],
+            "description": "Published means the review has a persisted version. Stale means the uncommitted review targets an earlier branch head."
+          }
+        }
+      },
       "Review": {
         "type": "object",
         "properties": {
@@ -1000,6 +1843,8 @@
             "$ref": "#/components/schemas/Id",
             "description": "Server-assigned identity of the authenticated proposer."
           },
+          "createdAt": {"type": "string", "format": "date-time"},
+          "message": {"type": "string"},
           "origin": {
             "enum": [
               "workspace",
@@ -1021,6 +1866,10 @@
             "$ref": "#/components/schemas/Id",
             "description": "Pinned source revision for a merge review."
           },
+          "sourceRefresh": {
+            "$ref": "#/components/schemas/SourceRefreshRecord",
+            "description": "Input snapshot recorded for a source refresh review, visible with full model read access."
+          },
           "state": {
             "enum": [
               "ready",
@@ -1041,6 +1890,7 @@
           },
           "resolution": {"$ref": "#/components/schemas/ResolutionPlan"},
           "resolvedFrom": {"$ref": "#/components/schemas/Id", "description": "Original immutable conflicted review."},
+          "assetBundle": {"$ref": "#/components/schemas/AssetBundle", "description": "The metamodel set, or the revision of it, this change puts the model on, for a change set that named one. The candidate was validated against it, and the version published from this review pins it. Publishing such a review requires write access to every graph."},
           "findings": {
             "type": "array",
             "items": {
@@ -1076,11 +1926,126 @@
           ]
         }
       },
+      "ReviewPolicy": {
+        "type": "string", "enum": ["four-eyes", "self-publish", "optional"],
+        "description": "Four eyes requires another curator or administrator. Self-publish also allows those roles to review their own changes. Optional additionally offers a direct save of an editor's own validated Workspace delta, while normal review requires a separate publisher."
+      },
+      "WorkspaceMembership": {
+        "type": "object", "required": ["id", "name", "role", "reviewPolicy"],
+        "properties": {
+          "id": {"type": "string"}, "name": {"type": "string"},
+          "role": {"type": "string", "enum": ["viewer", "analyst", "editor", "curator", "administrator"]},
+          "reviewPolicy": {"$ref": "#/components/schemas/ReviewPolicy"}
+        }
+      },
+      "WorkspaceRole": {"type": "string", "enum": ["viewer", "analyst", "editor", "curator", "administrator"]},
+      "GraphRoles": {
+        "type": "array", "uniqueItems": true,
+        "items": {"type": "string", "enum": ["model", "semantic", "views", "provenance"]}
+      },
+      "MemberId": {"type": "string", "pattern": "^oidc-[a-f0-9]{64}$"},
+      "EmailAddress": {"type": "string", "minLength": 3, "maxLength": 254, "pattern": "^[^\\s@<>()\\[\\],;:\\\\\"]+@[^\\s@<>()\\[\\],;:\\\\\"]+$"},
+      "MemberInvitation": {
+        "allOf": [{"$ref": "#/components/schemas/MemberSettings"}],
+        "type": "object", "required": ["id", "email", "createdAt", "expiresAt"],
+        "description": "A pending invitation: neither accepted nor revoked, and not expired. Its grants name models still bound to the workspace.",
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "email": {"$ref": "#/components/schemas/EmailAddress"},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "expiresAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "CreatedInvitation": {
+        "type": "object", "required": ["id", "token", "expiresAt"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "token": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "Returned this once. The link is {platform root}/invitations/{token}."},
+          "expiresAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "MemberGrant": {
+        "type": "object", "required": ["modelId", "readRoles", "writeRoles"],
+        "description": "The write roles are among the read roles.",
+        "properties": {
+          "modelId": {"$ref": "#/components/schemas/Id"},
+          "readRoles": {"$ref": "#/components/schemas/GraphRoles"},
+          "writeRoles": {"$ref": "#/components/schemas/GraphRoles"}
+        }
+      },
+      "MemberSettings": {
+        "type": "object", "required": ["role", "grants"],
+        "properties": {
+          "role": {"$ref": "#/components/schemas/WorkspaceRole"},
+          "grants": {"type": "array", "description": "At most one grant per model of the workspace.", "items": {"$ref": "#/components/schemas/MemberGrant"}}
+        }
+      },
+      "MemberDirectory": {
+        "type": "object", "required": ["revision", "models", "members", "invitations"],
+        "properties": {
+          "revision": {"$ref": "#/components/schemas/Sha256"},
+          "models": {"type": "array", "items": {
+            "type": "object", "required": ["id", "editingEnabled", "requireGraphGrants"],
+            "properties": {
+              "id": {"$ref": "#/components/schemas/Id"},
+              "editingEnabled": {"type": "boolean"},
+              "requireGraphGrants": {"type": "boolean", "description": "A member without a grant cannot open the model. Otherwise such a member reads all its graphs."}
+            }
+          }},
+          "members": {"type": "array", "items": {
+            "allOf": [{"$ref": "#/components/schemas/MemberSettings"}],
+            "type": "object", "required": ["id", "issuer", "subject", "self"],
+            "properties": {
+              "id": {"$ref": "#/components/schemas/MemberId"},
+              "issuer": {"type": "string"}, "subject": {"type": "string"},
+              "self": {"type": "boolean", "description": "The signed-in account."},
+              "email": {"$ref": "#/components/schemas/EmailAddress", "description": "The address the identity provider verified at the member's last sign-in. Absent before that sign-in, or when the provider reported no verified address."},
+              "lastSignInAt": {"type": "string", "format": "date-time", "description": "Absent before the member's first sign-in since the platform records it."}
+            }
+          }},
+          "invitations": {"type": "array", "items": {"$ref": "#/components/schemas/MemberInvitation"}}
+        }
+      },
+      "ReportDefinitionContent": {
+        "type": "object", "required": ["kind"], "maxProperties": 64,
+        "description": "What the report is and how it is set up, as the client that shares it writes it: text, whole numbers and truth values, nested at most four deep and at most 16 KiB as JSON. The platform keeps it and does not read into it.",
+        "properties": {"kind": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$", "description": "The kind of report, for example question."}}
+      },
+      "NewReportDefinition": {
+        "type": "object", "required": ["name", "assets", "definition"], "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 120, "description": "Without leading or trailing space or control characters."},
+          "assets": {"$ref": "#/components/schemas/Sha256", "description": "The digest of the metamodel asset set the definition was made with."},
+          "definition": {"$ref": "#/components/schemas/ReportDefinitionContent"}
+        }
+      },
+      "ReportDefinitionList": {
+        "type": "object", "required": ["revision", "definitions"],
+        "properties": {
+          "revision": {"$ref": "#/components/schemas/Sha256"},
+          "definitions": {"type": "array", "maxItems": 200, "items": {
+            "type": "object", "required": ["id", "name", "assets", "definition", "authorId", "own", "createdAt"],
+            "properties": {
+              "id": {"type": "string", "format": "uuid"},
+              "name": {"type": "string", "minLength": 1, "maxLength": 120},
+              "assets": {"$ref": "#/components/schemas/Sha256"},
+              "definition": {"$ref": "#/components/schemas/ReportDefinitionContent"},
+              "authorId": {"$ref": "#/components/schemas/MemberId"},
+              "own": {"type": "boolean", "description": "The signed-in account shared it."},
+              "createdAt": {"type": "string", "format": "date-time"}
+            }
+          }}
+        }
+      },
       "Publish": {
         "type": "object",
         "properties": {
           "expectedHeadVersion": {
             "$ref": "#/components/schemas/Id"
+          },
+          "mode": {
+            "type": "string", "const": "direct",
+            "description": "Hosted OIDC only. Omit for ordinary curator review. A direct save requires optional policy and full read access. Only the authenticated author's own Workspace delta is eligible. Validation, write scope, head, checksum and audit apply in both modes."
           },
           "candidateSha256": {
             "$ref": "#/components/schemas/Sha256"
@@ -1092,6 +2057,83 @@
         ],
         "additionalProperties": false
       },
+      "GitCommitId": {
+        "type": "string",
+        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+        "anyOf": [
+          {"minLength": 40, "maxLength": 40},
+          {"minLength": 64, "maxLength": 64}
+        ],
+        "description": "Exact Git commit object ID."
+      },
+      "GitIngress": {
+        "type": "object",
+        "properties": {
+          "expectedHeadVersion": {"$ref": "#/components/schemas/Id"},
+          "gitCommit": {"$ref": "#/components/schemas/GitCommitId"}
+        },
+        "required": ["expectedHeadVersion", "gitCommit"],
+        "additionalProperties": false
+      },
+      "GitDelivery": {
+        "type": "object",
+        "properties": {
+          "expectedHeadVersion": {"$ref": "#/components/schemas/Id"}
+        },
+        "required": ["expectedHeadVersion"],
+        "additionalProperties": false
+      },
+      "GitDeliveryReceipt": {
+        "type": "object",
+        "properties": {
+          "versionId": {"$ref": "#/components/schemas/Id"},
+          "gitRef": {
+            "type": "string",
+            "pattern": "^refs/heads/published/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "gitCommit": {"$ref": "#/components/schemas/GitCommitId"},
+          "gitRepository": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^ssh://",
+            "description": "Operator-configured SSH URL of the publication repository."
+          },
+          "workingRef": {
+            "type": "string",
+            "pattern": "^refs/heads/work/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "workingRepository": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^ssh://",
+            "description": "Operator-configured SSH URL of the working repository."
+          }
+        },
+        "required": ["versionId", "gitRef", "gitCommit", "gitRepository", "workingRef"],
+        "additionalProperties": false
+      },
+      "GitBranchStatus": {
+        "type": "object",
+        "properties": {
+          "branchId": {"$ref": "#/components/schemas/Id"},
+          "headVersion": {"$ref": "#/components/schemas/Id"},
+          "publicationRepository": {"type": "string", "format": "uri", "pattern": "^ssh://"},
+          "publicationRef": {"type": "string", "pattern": "^refs/heads/published/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"},
+          "publishedCommit": {"$ref": "#/components/schemas/GitCommitId"},
+          "delivered": {"type": "boolean", "description": "The publication ref holds the delivery of the branch head."},
+          "workingRepository": {"type": "string", "format": "uri", "pattern": "^ssh://"},
+          "workingRef": {"type": "string", "pattern": "^refs/heads/work/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"},
+          "workingCommit": {"$ref": "#/components/schemas/GitCommitId"},
+          "startsWorkingRef": {"type": "boolean", "description": "A delivery starts the working ref at the delivered commit, and moves it there from an earlier delivery or a reviewed submission."},
+          "modelFile": {"type": "string", "description": "Path of the model's TriG file in both repositories."},
+          "workingState": {
+            "type": "string", "enum": ["absent", "current", "behind", "ahead"],
+            "description": "absent: no working ref. current: the delivered head, nothing to submit. behind: an earlier delivery or a submission already reviewed. ahead: a commit not reviewed yet."
+          }
+        },
+        "required": ["branchId", "headVersion", "publicationRepository", "publicationRef", "delivered", "workingRepository", "workingRef", "startsWorkingRef", "modelFile", "workingState"],
+        "additionalProperties": false
+      },
       "Error": {
         "type": "object",
         "properties": {
@@ -1101,9 +2143,11 @@
               "forbidden",
               "forbidden_graph",
               "review_policy",
+              "policy_changed",
               "not_found",
               "branch_exists",
               "head_changed",
+              "git_reference_changed",
               "already_integrated",
               "merge_conflict",
               "candidate_mismatch",

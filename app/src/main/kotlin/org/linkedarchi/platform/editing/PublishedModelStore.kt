@@ -2,12 +2,23 @@ package org.linkedarchi.platform.editing
 
 import java.io.StringWriter
 import java.nio.file.Path
+import java.util.UUID
 import org.eclipse.rdf4j.model.Statement
 import org.eclipse.rdf4j.rio.RDFFormat
 import org.eclipse.rdf4j.rio.Rio
 import org.eclipse.rdf4j.rio.helpers.BasicWriterSettings
 
 data class PublishedModelVersion(val manifest: Map<String, Any>, val trig: String)
+
+/**
+ * [adopted] is the identifier of the metamodel set the publication put the model on, when it adopted one.
+ * [bundledAssets] and [previousBundledAssets] are those of the publication (see [PublishedModelPublication]).
+ */
+data class PublishedModelReceipt(val branchId: String, val versionId: String, val adopted: String? = null,
+                                 val bundledAssets: String? = null, val previousBundledAssets: String? = null) {
+    /** What the audit record of the publication says of the assets the version pins. */
+    val assetDetails: Map<String, String> get() = publicationAssetDetails(adopted, bundledAssets, previousBundledAssets)
+}
 
 /** Access to published model artifacts for server callers that already checked workspace and graph authorization. */
 class PublishedModelStore private constructor(private val store: EditingStore) : AutoCloseable {
@@ -28,19 +39,45 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         return scopedVersion(key, definition, version, readRoles)
     }
 
+    /** Match a server audit attempt to the immutable record of a committed review publication. */
+    fun publicationReceipt(tenantId: String, modelId: String, reviewId: String, operationId: UUID,
+                           reviewerId: String): PublishedModelReceipt? {
+        val versionId = "version-$reviewId"
+        if (!editingId.matches(reviewId) || !editingId.matches(versionId) || !editingId.matches(reviewerId)) return null
+        val key = ModelKey(tenantId, modelId)
+        val version = store.version(key, versionId) ?: return null
+        if (version.id != versionId || version.publicationOperationId != operationId || version.reviewerId != reviewerId) return null
+        val review = store.review(key, reviewId) ?: return null
+        if (review.id != reviewId || review.state != "ready" || version.trig != review.candidate ||
+            version.parents != listOfNotNull(review.targetVersion, review.sourceVersion)) return null
+        val definition = store.model(key) ?: return null
+        val target = store.version(key, review.targetVersion) ?: return null
+        val (bundled, previous) = bundledAssetsChange(definition, target, version, review.assetBundle != null)
+        return PublishedModelReceipt(review.branchId, versionId, review.assetBundle?.id, bundled, previous)
+    }
+
     /** The hosted caller supplies authority after checking the live workspace binding and graph grants. */
     fun editor(tenantId: String, modelId: String, actorId: String, readRoles: Set<String>, writeRoles: Set<String>,
-               canEdit: Boolean, canPublish: Boolean, selfPublish: Boolean, codec: CanonicalModelCodec?): PublishedModelEditor {
+               canEdit: Boolean, canPublish: Boolean, selfPublish: Boolean, codec: CanonicalModelCodec?,
+               git: HostedGitBinding? = null, sourceBranchId: String? = null,
+               canRefreshSource: Boolean = false, optionalReview: Boolean = false,
+               revisions: (String) -> SetRevision? = { null }): PublishedModelEditor {
         val key = ModelKey(tenantId, modelId)
         require(editingId.matches(actorId) && readRoles.all { it in graphRoles } && readRoles.containsAll(writeRoles)) {
             "Invalid hosted editing authority."
         }
+        require((sourceBranchId == null || editingId.matches(sourceBranchId)) && (!canRefreshSource || canEdit)) {
+            "Invalid hosted source refresh authority."
+        }
         val privileges = buildSet {
             if (canEdit) add("edit")
             if (canPublish) add("publish")
+            if (git != null && canEdit) add("ingest")
+            if (git != null && canPublish) add("export")
+            if (canRefreshSource) add("refresh-source")
         }
-        val actor = Editor(actorId, tenantId, privileges, readRoles.toSet(), writeRoles.toSet(), WorkspaceReview(selfPublish))
-        return PublishedModelEditor(EditingService(store, EditingRdf(null, codec)), key, actor)
+        val actor = Editor(actorId, tenantId, privileges, readRoles.toSet(), writeRoles.toSet(), WorkspaceReview(selfPublish, sourceBranchId, optionalReview))
+        return PublishedModelEditor(EditingService(store, EditingRdf(null, codec), revisions = revisions), key, actor, git)
     }
 
     fun storageManifest(tenantId: String, modelId: String, versionId: String): Map<String, Any>? {
@@ -60,16 +97,17 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
                 contexts?.getValue(role)?.let { put("context", it) }
             }
         }
-        return mapOf(
-            "schemaVersion" to "linked-archi.model-version-manifest/v1",
-            "modelIri" to definition.modelIri,
-            "modelId" to key.modelId,
-            "versionId" to version.id,
-            "backend" to if (contexts == null) "git" else "rdf4j",
-            "rdfSha256" to sha256(version.trig),
-            "assetBundle" to version.pinnedAssets(definition).json(),
-            "graphs" to graphs,
-        )
+        return buildMap {
+            put("schemaVersion", "linked-archi.model-version-manifest/v1")
+            put("modelIri", definition.modelIri)
+            put("modelId", key.modelId)
+            put("versionId", version.id)
+            put("backend", if (contexts == null) "git" else "rdf4j")
+            put("rdfSha256", sha256(version.trig))
+            put("assetBundle", version.pinnedAssets(definition).json())
+            version.bundledAssetsSha256?.let { put("bundledAssetsSha256", it) }
+            put("graphs", graphs)
+        }
     }
 
     /** Programmatic seed for a trusted administrator or a qualification fixture. */
@@ -86,10 +124,13 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         val key = ModelKey(tenantId, modelId)
         val normalized = codec.convert(input, format, "trig", bundleId, expectedBundleSha256, validate = true)
         verifyModel(normalized.rdf, normalized.definition)
-        return provisionModelSeed(store, key, normalized.definition, normalized.rdf).json(key)
+        return provisionModelSeed(store, key, normalized.definition, normalized.rdf, bundledAssets = normalized.bundledAssets).json(key)
     }
 
-    /** Export the complete immutable version using the asset pin recorded when that version was stored. */
+    /**
+     * Export the complete immutable version using the asset pin recorded when that version was stored. A version
+     * pinned to an earlier bundled set is exported with the installed one.
+     */
     fun turtle(tenantId: String, modelId: String, versionId: String, codec: CanonicalModelCodec): String? {
         if (!editingId.matches(versionId)) return null
         val key = ModelKey(tenantId, modelId)
@@ -97,7 +138,7 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         val version = store.version(key, versionId) ?: return null
         val pin = version.pinnedAssets(definition)
         val exported = codec.convert(version.trig, "trig", "turtle", pin.id, pin.sha256, validate = false)
-        check(exported.definition == definition.copy(assetBundle = pin)) { "Canonical export changed the stored model identity or graph IRIs." }
+        check(exported.definition.copy(assetBundle = pin) == definition.copy(assetBundle = pin)) { "Canonical export changed the stored model identity or graph IRIs." }
         return exported.rdf
     }
 

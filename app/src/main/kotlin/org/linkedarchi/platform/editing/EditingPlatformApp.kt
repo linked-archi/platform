@@ -67,15 +67,16 @@ internal class EditingPlatformApp(
                 }
                 tail.size == 2 && method == "GET" ->
                     sendJson(exchange, 200, service.branch(key, editor, tail[1]).json(key))
+                tail.size == 3 && tail[2] == "reviews" && method == "GET" ->
+                    sendJson(exchange, 200, mapOf("reviews" to service.listReviews(key, editor, tail[1])))
                 tail.size == 3 && tail[2] == "change-sets" && method == "POST" -> {
                     val body = body(exchange, setOf("baseVersion", "removed", "added"), setOf("message", "origin"))
                     val removed = rdfPart(body.path("removed"))
                     val added = rdfPart(body.path("added"))
                     val origin = body.optionalText("origin") ?: "workspace"
                     require(origin in setOf("workspace", "la-gram", "import", "agent"))
-                    body.optionalText("message")
                     val review = service.submit(key, editor, tail[1], body.id("baseVersion"),
-                        removed.first, removed.second, added.first, added.second, origin)
+                        removed.first, removed.second, added.first, added.second, origin, body.optionalText("message"))
                     sendJson(exchange, 201, service.getReview(key, editor, review.id))
                 }
                 tail.size == 3 && tail[2] == "merges" && method == "POST" -> {

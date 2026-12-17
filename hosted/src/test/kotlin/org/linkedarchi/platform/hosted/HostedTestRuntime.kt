@@ -87,6 +87,17 @@ internal class HostedTestBrowser(private val base: URI) : AutoCloseable {
         expect(401, SESSION_PATH)
     }
 
+    /** Opens [path] signed out, follows the platform to sign in as [subject] and returns where sign-in lands. */
+    fun signInThrough(issuer: SyntheticOidcIssuer, subject: String, path: String): URI {
+        val opened = send(base.resolve(path), "GET", headers = mapOf("Accept" to "text/html"))
+        assertEquals(303, opened.statusCode(), opened.body().decodeToString())
+        assertEquals("/oauth2/authorization/platform", redirect(opened).path)
+        issuer.selectUser(subject)
+        val callback = completeLogin(issuer)
+        assertEquals(302, callback.statusCode(), callback.body().decodeToString())
+        return redirect(callback)
+    }
+
     private fun completeLogin(issuer: SyntheticOidcIssuer): HttpResponse<ByteArray> {
         val start = send(base.resolve("/oauth2/authorization/platform"), "GET")
         assertEquals(302, start.statusCode(), start.body().decodeToString())
@@ -116,6 +127,10 @@ internal class HostedTestBrowser(private val base: URI) : AutoCloseable {
         return response
     }
 
+    /** The status [path] answers with, where a test accepts more than one. */
+    fun status(path: String, method: String = "GET", headers: Map<String, String> = emptyMap()): Int =
+        send(base.resolve(path), method, headers = headers).statusCode()
+
     private fun send(
         uri: URI, method: String, body: String? = null, csrf: HostedCsrf? = null, headers: Map<String, String> = emptyMap(),
     ): HttpResponse<ByteArray> {
@@ -124,7 +139,7 @@ internal class HostedTestBrowser(private val base: URI) : AutoCloseable {
         for ((key, value) in headers) if (key != "Accept") request.header(key, value)
         if (csrf != null) request.header(csrf.header, csrf.token)
         val publisher = if (body == null) HttpRequest.BodyPublishers.noBody() else {
-            request.header("Content-Type", "application/json")
+            if ("Content-Type" !in headers) request.header("Content-Type", "application/json")
             HttpRequest.BodyPublishers.ofString(body)
         }
         return client.send(request.method(method, publisher).build(), HttpResponse.BodyHandlers.ofByteArray())

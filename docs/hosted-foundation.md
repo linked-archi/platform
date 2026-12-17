@@ -35,6 +35,11 @@ The listener is on `127.0.0.1`. Serve it through an HTTPS reverse proxy for brow
 `/oauth2/authorization/platform` to sign in. The application session uses an HttpOnly, Secure, SameSite=Lax
 cookie, with a 30-minute idle timeout. Sign in again after an application restart.
 
+The application requests the `openid` and `email` scopes. The identity provider releases the account's
+`email` and `email_verified` claims for `email`: an invitation is accepted with a verified address, and the
+member list shows members by that address. A configuration that sets
+`spring.security.oauth2.client.registration.platform.scope` keeps `email` in it.
+
 The default landing path is `/api/v1/session`. To land in Workspace, [install its pinned package](#serve-a-pinned-workspace-build).
 
 Provision each workspace and its memberships after the migration. For example, an operator can use `psql`
@@ -59,12 +64,22 @@ COMMIT;
 | `GET /api/v1/tenants/{tenantId}/workspaces` | Workspace list restricted to current memberships |
 | `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Workspace metadata and the caller's role, or 404 |
 | `PATCH /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Rename with `{"name":"Architecture"}` as a workspace administrator |
+| `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | As a workspace administrator: the members, their roles, model grants, verified addresses and last sign-in, and pending invitations, with the list's revision |
+| `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | Add an account of the administrator's issuer, with its role and grants |
+| `PUT /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/{memberId}` | Replace a member's role and grants |
+| `DELETE /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/{memberId}` | Remove a member and their grants on the workspace's models |
+| `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/invitations` | Invite an e-mail address with a role and grants; the response carries the link's token once |
+| `DELETE /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/invitations/{invitationId}` | Revoke a pending invitation |
+| `GET /invitations/{token}` | The invitation link: leads through sign-in to the invitation page |
+| `GET /invitations/current` and `POST /invitations/current` | The signed-in invitee's invitation page, and accepting it |
 | `POST /logout` | End the application session |
 
 Protected reads require an authenticated session, and writes require the session's CSRF header and token.
 Memberships are checked on each workspace request using the verified `(issuer, subject)` pair. Workspace
 roles are `viewer`, `analyst`, `editor`, `curator` and `administrator`. A successful rename and its audit
 event commit together. The audit event records actor, tenant, workspace, operation, outcome and time.
+An operator provisions a workspace's first administrator. From then on its administrators
+[manage the members](#manage-members-and-model-access) themselves.
 
 ## Bind published models to workspaces
 
@@ -103,16 +118,35 @@ workspace membership check.
 | Suffix | Accept | Representation |
 | --- | --- | --- |
 | `/rdf` | `application/trig` | Exact stored UTF-8 bytes with the original logical graph IRIs |
-| `/turtle` | `text/turtle` | Canonical la-gram Turtle, serialized using the version's stored asset pin |
+| `/turtle` | `text/turtle` | Canonical la-gram Turtle, serialized using the version's stored asset pin, or the installed bundled assets for a version pinned to [those of an earlier kernel](#take-a-newer-kernel) |
 
 The codec setting enables Turtle export. The bundle directory is needed for sealed extensions. `/turtle`
 returns 503 when the codec or stored bundle pin is unavailable or two exports are already running on the
 service instance. TriG remains available from its store. Reimport Turtle with the original sealed extension
 bundle if the model uses one.
 
+A version that pins a sealed extension bundle also answers that bundle, so that a client can load the
+metamodel the version was validated with. The accounts that read the version read it, including an account
+that reads only some of its graphs.
+
+| Suffix | Content type | Representation |
+| --- | --- | --- |
+| `/asset-bundle` | `application/json` | The bundle's index as stored: the IRI, path and SHA-256 of each document |
+| `/asset-bundle/documents/{sha256}` | The document's RDF type, `text/turtle` for `.ttl` | The document the index lists with that SHA-256 |
+
+The service reads the bundle directory under the codec's rules: plain files inside the directory, no links,
+the same size limits. It answers the index only when the codec would read it, and a document only while its
+bytes have the SHA-256 the index gives. Both routes answer 404 for a version on the default bundle, and the
+second for a digest the index does not list. A bundle that is missing, or that differs from its index,
+answers 503 `unavailable`. The version's pin covers the bundle's identifier, the index and each entry. A
+client recomputes it from the index with the formula given for `AssetBundleIndex` in the
+[Editing API](../contracts/openapi-editing.json) and refuses a bundle that is not the pin. The pin does not
+cover the bundled assets the bundle is loaded beside: the version names those as `bundledAssetsSha256`.
+
 A workspace administrator can inspect `GET /api/v1/tenants/{tenantId}/models/{modelId}/versions/{versionId}/storage-manifest`.
 The [versioned storage manifest](../contracts/schemas/model-version-manifest.schema.json) identifies the model,
-version, RDF checksum and asset pin. It includes a SHA-256 of sorted logical N-Quads for each of the four graph
+version, RDF checksum and asset pin, with `bundledAssetsSha256` for a version on a bundle of its own. It
+includes a SHA-256 of sorted logical N-Quads for each of the four graph
 roles. RDF4J entries also carry the recorded version-specific physical contexts. Git reads the named graphs in
 its immutable TriG blob.
 
@@ -165,10 +199,55 @@ The default `la-gram-bundled` bundle resolves the released ArchiMate 4.0 and 3.2
 For a Studio-authored extension, set `bundleId` and `bundleDirectory` in the operator configuration. Place
 `<bundleId>.json` in that directory with a `documents` array. List each published extension document and
 each extension dependency using its published `iri`, relative `path`, and lowercase `sha256` of the file.
-The codec uses those files together with the bundled base and records a digest that identifies the full asset
-set. `expectedBundleSha256` can enforce a previously recorded pin at import. Give each new asset set a new
-bundle ID and retain the prior index and document bytes for stored versions that use them. Keep the codec
-installation that contains a version's bundled pin available when upgrading the kernel package.
+The codec uses those files together with the bundled base and records a digest that identifies the bundle:
+its identifier, its index and its documents. `expectedBundleSha256` can enforce a previously recorded pin at
+import. Give each new asset set a new bundle ID and retain the prior index and document bytes for stored
+versions that use them.
+
+### Take a newer kernel
+
+The bundled assets are those of the kernel the codec is installed with, identified by the SHA-256 of the list
+of their files. A kernel release that changes one of those files gives them another digest. The codec holds
+the digests of the kernel releases in order and refuses to run on assets that are none of them.
+
+- **A version pinned to earlier bundled assets is read with the installed ones.** That holds for an export,
+  a comparison, a merge and the validation of a change. No stored version is rewritten, and none is made
+  that nobody asked for: the version's manifest keeps the pin it has.
+- **The next version pins the installed assets.** A pin on `la-gram-bundled` records what validated the
+  version. A change validated after the upgrade is published with the installed digest, and a review that
+  was validated before it is published with the earlier one.
+- **A bundle of its own keeps its pin.** The pin covers the bundle alone, so a published set and a supplied
+  extension are the same bundle beside the newer kernel, and are loaded again through it when a version on
+  them is read. A version on a bundle carries the digest of the bundled assets that validated it as
+  `bundledAssetsSha256`.
+- **The audit says when the assets moved.** The record of a publication whose version is on other bundled
+  assets than the version before it names both, as `bundledAssetsSha256` and
+  `previousBundledAssetsSha256`.
+- **An installation does not read a version of a later one.** A version pinned to bundled assets of a
+  later kernel than the installed one is refused with the reason. After the first version is published on
+  the newer kernel, going back to the release before means restoring the registry and the stores from
+  the backup taken before the upgrade. The digest beside a bundle's pin is a record and is not checked
+  when the version is read.
+- **The Workspace page names the earlier digests.** Where the page's assets are those the codec has
+  installed, the page gives Workspace the earlier digests the codec reads with them, and Workspace opens
+  a version pinned to one of them on the page's assets.
+- **An administrator checks the published sets.** A newer kernel may not load a set an earlier one
+  loaded, and a version pinned to such a set fails when it is read. The
+  [check](#check-a-set-with-the-installed-kernel) says which sets load before anyone reads one. Run it
+  right after the upgrade: until a change is published on the newer kernel, the release before can be
+  installed again as it was.
+
+The codec and the Workspace archive of one release are built on the same kernel. Take the registry dump
+and the store backup before the upgrade, as for any release.
+
+Qualify the change from the installed kernel to a later release, on Git and RDF4J. The run stores models,
+a published set, a model on that set and an open review with the checkout's codec. It then serves the same
+registry and stores with a codec built from the same sources on the later kernel, and checks the stored
+set, the stored history, changes, merges in both directions, the audit and the refusal by the earlier codec.
+
+```sh
+make qualify-kernel-upgrade NEXT_KERNEL=<later kernel version> STUDIO_ENGINE=/path/to/metamodel-engine/index.cjs
+```
 
 Run the hosted canonical qualification against Git and RDF4J with the released la-gram Git CLI and Studio engine.
 
@@ -177,6 +256,282 @@ make qualify-canonical-models \
   LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js \
   STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs
 ```
+
+## Publish a metamodel set for a workspace
+
+A workspace administrator publishes the documents of a metamodel set that an authoring tool generated:
+an extension of a bundled metamodel, with its manifest, ontology, shapes, taxonomy and notation. The
+platform stores the set, answers each document at its IRI, and keeps the set as a sealed bundle that a
+model version can pin, like a bundle an operator [supplies](#supply-a-studio-extension). Publishing a set
+changes no model.
+
+In Workspace, the administrator does this under **Administration → Metamodel sets**. The section lists
+the workspace's sets. It reads the chosen Turtle files as the kernel reads a metamodel loaded from files,
+shows the metamodels they declare and the address each document is answered at, and sends them once the
+administrator has confirmed that anyone may read them. Each document goes under the IRI the kernel names
+it by, the IRI of the file's ontology header: for a generated manifest that is the manifest's namespace.
+The requests below are the ones it makes.
+
+Give the installation its public address, beside the codec and the bundle directory of the
+[model stores](#bind-published-models-to-workspaces):
+
+```yaml
+linked-archi:
+  web:
+    public-origin: https://platform.example.org
+```
+
+The value is a scheme and a host, with a port where one is needed, and no path. The sets of a workspace
+are under `<public origin>/meta/<tenant>/<workspace>/`, and every document of one set is under one
+address of this form:
+
+```text
+https://platform.example.org/meta/example/architecture/<extension>/<version>/<document>
+```
+
+`<extension>` is 1 to 63 lower-case letters, digits and hyphens. `<version>` and `<document>` are
+letters, digits, dots, underscores and hyphens. The author generates the set with that address as its
+base, for example `https://platform.example.org/meta/example/architecture/operations/1.0.0/`, which
+makes its ontology `…/operations/1.0.0/onto#`. `<version>` is the extension's language version: the
+[revisions](#publish-a-revision-of-a-set) of one extension share its address.
+
+`GET …/workspaces/{workspaceId}/asset-bundles` lists the workspace's sets for any of its members, with
+the workspace's `namespace` and with `publish`, which says whether the account can publish there. A
+model's `editing-access` response says the same as `assetBundles.publish`, and says as
+`assetBundles.adopt` whether the account can [put that model on a set](#put-a-model-on-a-published-set).
+An administrator publishes a set with the session CSRF header:
+
+```http
+POST /api/v1/tenants/example/workspaces/architecture/asset-bundles
+
+{"public": true, "documents": [
+  {"iri": "https://platform.example.org/meta/example/architecture/operations/1.0.0/onto#",
+   "name": "service-operations-onto.ttl", "content": "@prefix owl: …"},
+  {"iri": "https://platform.example.org/meta/example/architecture/operations/1.0.0/metamodel#ServiceOperations",
+   "name": "service-operations-metamodel.ttl", "content": "@prefix arch: …"}]}
+```
+
+Each document has the IRI the kernel asks for it at, the file name its tool gave it and its Turtle.
+A document is found by its address, the IRI without its fragment: `…/metamodel#` and
+`…/metamodel#ServiceOperations` name the same document. The set's identifier covers the IRI as it was
+sent, so the same files under another spelling are another set.
+`"public": true` states that the documents will be answered to anyone who has their address; a request
+without it is refused with HTTP 400. Before anything is stored, the platform loads the set through the
+kernel, with the bundled assets and without the network:
+
+- every document is Turtle, and a metamodel it describes is under the document's own address;
+- the set has a metamodel manifest, and at most 16;
+- each document a manifest names is in the set or among the bundled assets;
+- a manifest of the set names every other document of the set.
+
+A set that fails one of these, or the limits below, is refused with HTTP 422 `invalid_asset_bundle` and
+the reason. The answer to a stored set is HTTP 201 with its record:
+
+| Field | Holds |
+| --- | --- |
+| `id` | The bundle identifier: the SHA-256 of the set's entries, each as IRI, file name and SHA-256 |
+| `sha256` | The pin a model version carries for the bundle, as the codec computes it |
+| `namespace` | The address every document of the set is under |
+| `revision` | The set's number among the revisions published under its address, from 1 |
+| `documents` | The entries of the bundle's index: `iri`, `path` and `sha256` |
+| `metamodels` | The `iri`, `name` and language `version` of each metamodel the kernel loaded from the set |
+| `publishedAt` | When the set was stored |
+
+- A set has 1 to 64 documents of at most 4 MiB each and 8 MiB together. A file name ends in `.ttl`, has
+  no folder, and is used once in a set whatever its letter case.
+- The same set is the same bundle: sending it again answers HTTP 200 with the stored record.
+- A published set is not changed and not removed. Another set under its address is its
+  [next revision](#publish-a-revision-of-a-set).
+- One set is published or [checked](#check-a-set-with-the-installed-kernel) at a time. Another request
+  in that time is refused with HTTP 503 and can be sent again.
+
+Each publication is recorded as a `workspace.asset-bundle.publish` audit event with the bundle, its pin,
+its address, its revision and the digest of the bundled assets the kernel loaded it beside, in the same
+transaction. To store a model on a published set, name the set's `id` as
+`bundleId` and its `sha256` as `expectedBundleSha256` in the [import](#import-a-canonical-model)
+configuration, with the hosted service's bundle directory as `bundleDirectory`. A model that is stored
+already takes a set [by a change](#put-a-model-on-a-published-set).
+
+### Publish a revision of a set
+
+A set published under an address that has a set already is the next revision of that set: the revisions
+of an address are numbered from 1 in the order they were published, and the list gives them in that
+order. A revision may change labels, forms and notation, and add types, fields, viewpoints and concepts. It
+keeps what the revision before it defines:
+
+- the same metamodels, with the same language versions;
+- every type, field, viewpoint and concept, as the same kind of term: each IRI under the address that a
+  document types as a class, a property, a viewpoint or a SKOS concept (of a taxonomy or a viewpoint
+  catalogue), or that a form names as a field's path;
+- each version IRI on the bytes it names. A document declares its version IRI under its own address, as
+  `<document address>/<version>`, and a changed document declares a new one.
+
+A set that removes or renames a term, changes a language version, or changes a document under a version
+IRI published before, is refused with HTTP 422 `invalid_asset_bundle` and the reason. Such a change is
+another language version of the extension: publish it under another `<version>`. A set sent while
+another set is stored under its address is refused with HTTP 503, and can be sent again.
+
+Publishing a revision changes no model: a version keeps the revision it pins until a change
+[moves it](#move-a-model-to-another-revision).
+
+### Check a set with the installed kernel
+
+A set is loaded through the kernel when it is published, and again each time a version pinned to it is
+read. After the installation [takes a newer kernel](#take-a-newer-kernel), an administrator checks that
+the kernel still loads each set. In Workspace, **Check with this platform's kernel** under
+**Administration → Metamodel sets** checks the listed sets one after the other and shows which load.
+The requests below are the ones it makes.
+
+```http
+POST /api/v1/tenants/example/workspaces/architecture/asset-bundles/{id}/check
+```
+
+The request has no body and carries the session CSRF header. The platform loads the set as the database
+keeps it through the installed kernel, beside the kernel's bundled assets, as it does to read a version
+pinned to the set, and answers HTTP 200:
+
+| Field | Holds |
+| --- | --- |
+| `id` | The set's identifier |
+| `loads` | `true` when the kernel loads every metamodel the set describes and computes the pin the set was stored with |
+| `reason` | Why the set does not load: the kernel's reason, or that it computes another pin, which no version on the set can be read with. Absent when the set loads |
+| `bundledAssetsSha256` | The digest of the bundled assets of the installed kernel, which the set was loaded beside |
+
+- An administrator of the workspace checks its sets on an installation that has the codec: the list
+  says so as `check`. Another member gets HTTP 403, and a set of another workspace HTTP 404.
+- The check stores nothing and changes nothing, and writes no audit record. A set that does not load
+  stays as it was stored, and so does every version pinned to it.
+- One set is checked at a time, and not while a set is being published: a request in that time is
+  refused with HTTP 503 and can be sent again.
+
+### Read a published document
+
+`GET /meta/<tenant>/<workspace>/<extension>/<version>/<document>` is the document's IRI without its
+fragment. It answers the stored Turtle to anyone, without a session and to a page of any origin
+(`Access-Control-Allow-Origin: *`), which is how a modelling tool loads the metamodel a model declares.
+The answer carries the document's SHA-256 as its `ETag` and `Cache-Control: no-cache`, so a reader that
+sends the tag in `If-None-Match` gets HTTP 304. `HEAD` answers the headers alone. A request that accepts
+no `text/turtle` gets HTTP 406, and an address without a published document HTTP 404.
+
+The address answers the latest revision of its set. A document's version IRI without its fragment,
+`/meta/<tenant>/<workspace>/<extension>/<version>/<document>/<document version>`, answers the bytes
+published under it in the same way, whichever revision is the latest: the version a model was made on,
+and a later document's `owl:priorVersion`, stay readable. A document that declares no version IRI, such
+as a generated taxonomy, is answered at its address alone. Nothing else under `/meta/` is open. A proxy
+in front of the application passes `/meta/` to it on the public origin.
+
+### Put a model on a published set
+
+A model takes one of its workspace's sets by a change set that names the set. Nothing else changes
+which metamodels a model declares: publishing a set changes no model, and a change set that names no set
+keeps the declarations of the version it changes.
+
+In Workspace, an administrator finds **Adopt** beside each set under **Administration → Metamodel
+sets**, while the open model is on the bundled assets. It opens the current version of the branch as a
+draft on the set, with the set's metamodels declared. The draft is submitted under **Review changes** like
+any other, and discarding it ends the adoption. The requests below are the ones Workspace makes. The
+platform takes them from any account that drafts and writes every graph of the model.
+
+A member reads a set of the workspace before any version pins it:
+
+| Request | Answers |
+| --- | --- |
+| `GET …/workspaces/{workspaceId}/asset-bundles/{id}` | The set's index as stored, as `application/json` |
+| `GET …/workspaces/{workspaceId}/asset-bundles/{id}/documents/{sha256}` | The document the index lists with that SHA-256, as `text/turtle` |
+
+Both answer any member of the workspace. Anyone else, another workspace's set and a document the set
+does not list get HTTP 404. The tool computes the pin from what it read, as it does for the
+[bundle of a version](#bind-published-models-to-workspaces), and opens the model on the set only when
+that is the pin the workspace's list gives.
+
+The change set carries the set's `id` and `sha256` as `assetBundle`:
+
+```http
+POST /api/v1/tenants/example/models/shop/branches/main/change-sets
+
+{"baseVersion": "version-initial", "origin": "workspace",
+ "removed": {"trig": "", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+ "added": {"trig": "<https://models.example.org/shop/graph/model> { … }", "sha256": "…"},
+ "assetBundle": {"id": "<the set's id>", "sha256": "<the set's sha256>"}}
+```
+
+- The set is one the model's own workspace published, named with the pin the platform recorded for it.
+  Any other is refused with HTTP 422 `invalid_change_set`.
+- The candidate declares the metamodels the base version declares and every metamodel of the set, and
+  no other. It is validated against the set, so the same change may use the set's types and fields. A
+  candidate that declares anything else is refused with HTTP 422 `validation_failed` and the reason.
+- The base version is on the bundled assets, and a model takes a set once. The set the version is on
+  already is refused with HTTP 409 `already_integrated`, and another set with HTTP 422
+  `invalid_change_set`. A version on a set names another revision of it instead, to
+  [move](#move-a-model-to-another-revision).
+- A set decides how every graph of the model is read and checked, so whoever submits or publishes an
+  adoption writes every graph. An account that writes some of them is refused with HTTP 403
+  `forbidden_graph`.
+
+The review carries the set as `assetBundle`, and the workspace's review policy applies to it as to any
+change. The version published from it pins the set, and so does every later version of the branch until
+one moves to another revision: the set's shapes hold for the changes that follow. The submission, the publication and a publication the
+service [recovers](#recover-interrupted-review-publications) are recorded in the audit log with the set
+as `assetBundle` in their details. The record of the publication also names the bundled assets that
+validated the version, as `bundledAssetsSha256`.
+
+A branch that adopted a set merges a branch from before the adoption. A branch whose source is on a set
+it has not adopted is refused with HTTP 409 `merge_conflict`: the set is adopted on that branch first.
+A reviewer's tool has the published version's metamodels loaded, so it shows the terms of the set by
+their IRIs until the adoption is published.
+
+### Move a model to another revision
+
+A version on a set moves to another revision of the same set, later or earlier, by a change set that
+names that revision as `assetBundle`, as an adoption names a set. Only the pin changes: the change may
+be empty, the candidate declares what the base version declares, and no statement is rewritten for the
+move. It is validated against the revision it names, and reviewed, published and recorded in the audit
+log as an adoption is, by an account that writes every graph.
+
+A version uses the terms of the revision it pins and no later one's. A statement that names an IRI under
+the address of one of the set's documents, which none of the revision's documents names, blocks the
+change with a finding that gives the IRI. So a model moves back to an earlier revision once it no longer
+uses what the later one added, and the change that stops using it may be the move itself.
+
+A branch merges a branch on an earlier revision of its set, and the merge keeps the target's revision. A
+source on a later revision than the target's is refused with HTTP 409 `merge_conflict`: the target moves
+to that revision first.
+
+A version on a set is [delivered to Git](#connect-a-hosted-git-repository) like any other:
+`linked-archi-version.json` pins the set, and the model file declares the set's metamodels. The platform
+writes a model with its set loaded, so names in the set's namespaces have the prefixes the set declares.
+A tool that opens the file reads the set at the addresses of its documents, as
+[anyone can](#read-a-published-document), and writes the same file. A commit submitted from the working
+ref is validated against the set the branch's version pins, and the version published from it keeps the
+pin. A tool without the set writes those names in full. The released `la-gram-git` has the bundled
+metamodels alone: its `check` validates such a file without the set, says so, and reports the file as not
+written by la-gram.
+
+### Where the sets are kept
+
+The database is the record of a published set: its documents by SHA-256, the bytes of its index, its
+entries and the version IRIs its documents declare. The database backup covers them. A set published
+before the platform had revisions is revision 1 of its address, and answers at its version IRIs once its
+next revision is published. The bundle directory holds a copy for the codec, the index
+`<id>.json` and the documents in a folder `<id>/`. The service writes the copy when a set is published,
+and writes it again when a version's `asset-bundle` requests or a codec run find that the directory lacks
+a file of it. A new or emptied bundle directory needs no restore.
+
+A file that differs from the record is neither sent nor replaced: the codec and the `asset-bundle`
+requests refuse the bundle as they refuse any sealed bundle that differs from its index. Remove the file,
+or the bundle's folder and index, and the next read writes the stored bytes. The import tool reads the
+directory alone, so import a model on a published set while the directory has its copy. An operator's own
+bundle takes a name that is not 64 lower-case hexadecimal digits.
+
+`make qualify-canonical-models` publishes a set generated by the released Studio engine and checks who
+may publish and list, each refusal, the stored record and its audit event, a later revision and the
+revisions refused for a renamed field, another language version and a document changed under its version
+IRI, the open documents at their addresses and version IRIs, a model stored on the set in Git and RDF4J,
+and the directory written again from the database. It then puts a model on a published set in Git and
+RDF4J: who reads a set and who adopts, each refusal, the reviewed and published version with its pin,
+the set's shapes on the changes that follow, merges in both directions, the audit records and a recovered
+publication. Last, the model moves to the later revision and back, with the field only the later
+revision defines, and merges between branches on either revision.
 
 ## Enable hosted editing
 
@@ -222,6 +577,22 @@ Curators and workspace administrators with full read access can review another e
 need write access to every graph changed by that candidate to publish it. Merge previews need all four
 read and write grants. Workspaces default to `four-eyes`, which requires a separate publisher. A
 `self-publish` workspace permits curators and administrators to publish their own reviewed changes.
+A workspace administrator can also choose `optional` in Workspace settings. An editor can then inspect
+their own draft and choose **Submit to branch** to publish it. The client stages the change set and
+publishes it using `mode: "direct"` with the candidate digest and expected head. **Submit for review**
+leaves the proposal pending for a curator. Merges, source refreshes and Git proposals still require curator review.
+Full read access and write permission for each changed graph are required to publish.
+
+Use `workspaceId` and `manageReviewPolicy` from the model's editing-access response to find the settings.
+`manageMembers` reports whether the account [manages the members](#manage-members-and-model-access).
+`reportDefinitions` is present for an account that reads the model's
+[shared report definitions](#share-report-definitions).
+Read `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}`. An administrator updates it with
+`PATCH`, the session CSRF header, and, for example,
+`{"expectedReviewPolicy":"four-eyes","reviewPolicy":"optional"}`. A stale policy returns HTTP 409.
+Every model in that workspace follows the setting. The policy and publication mode are recorded in
+successful publication audit events, including recovered outcomes.
+
 Publication uses the exact candidate digest and reviewed branch head. A stale head is reported as a
 conflict. A repeated successful publication returns the same immutable version.
 
@@ -229,14 +600,159 @@ Clients may submit and remove model provenance quads within their grants. Those 
 made by the submitting client. The reviewer, author and audit actor come from the verified OIDC session.
 The audit log is stored separately in PostgreSQL and includes the actor, model and applicable branch,
 review and version IDs. It records an attempt before a backend mutation and appends its outcome. A repeat
-publication has its own `repeated` outcome. If a process stops between a backend commit and its outcome
-record, the attempt must be reconciled against backend state. Git and RDF4J commits have their own durable
-boundaries.
+publication has its own `repeated` outcome.
 
 ```sh
 make qualify-hosted-editing \
   LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js \
   STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs
+```
+
+### Manage members and model access
+
+A workspace administrator manages the workspace's members without an operator: in Workspace under
+**Administration → Members and access**, or through the members requests of the
+[Editing API](../contracts/openapi-editing.json). The model's `editing-access` response reports
+`manageMembers` to the accounts that can.
+
+`GET …/workspaces/{workspaceId}/members` returns every member with the issuer and subject, the
+workspace role and one grant for each model the member has a grant on. It also lists the workspace's
+models with `editingEnabled` and `requireGraphGrants`, so that the effect of a missing grant can be
+read from the response: a member without a grant reads all graphs of a model that does not require
+grants, and cannot open one that does. A grant with no read roles denies the model in either case.
+
+The response carries a `revision`, also sent as the entity tag. Each change sends it in `If-Match`,
+with the session CSRF header:
+
+```http
+PUT /api/v1/tenants/example/workspaces/architecture/members/oidc-…
+If-Match: "<revision>"
+
+{"role": "curator", "grants": [{"modelId": "shop",
+  "readRoles": ["model", "semantic", "views", "provenance"],
+  "writeRoles": ["model", "semantic", "views"]}]}
+```
+
+`POST` takes the same body with `subject`, the subject the identity provider issues for the account.
+The new member has the administrator's issuer and needs no earlier sign-in. `PUT` replaces the role
+and all of the member's grants on the workspace's models together. `DELETE` removes the membership
+and those grants. Each change answers with the list as it is afterwards.
+
+A change against an earlier revision is refused with HTTP 412 and changes nothing; a change without
+`If-Match` with HTTP 428. A workspace keeps at least one administrator: removing or demoting the last
+one is refused with HTTP 409. A change waits for a write in progress on the workspace's models and
+applies to the member's next request. Each change and its member, previous role, new role and grants are
+recorded as a `workspace.member.add`, `workspace.member.update` or `workspace.member.remove` audit
+event in the same transaction.
+
+#### Invite by e-mail address
+
+An administrator can invite an address instead of naming a subject. `POST …/members/invitations` takes
+`email` with the role and grants, sent with `If-Match` and the CSRF header like the other changes. It
+answers HTTP 201 with the list and, this once, the invitation's token:
+
+```http
+POST /api/v1/tenants/example/workspaces/architecture/members/invitations
+If-Match: "<revision>"
+
+{"email": "ada@example.org", "role": "editor", "grants": [{"modelId": "shop",
+  "readRoles": ["model", "semantic", "views", "provenance"],
+  "writeRoles": ["model", "semantic", "views", "provenance"]}]}
+```
+
+The administrator sends the link `/invitations/{token}` on the application's origin. Workspace shows it
+ready to copy. The platform sends no e-mail and keeps only the token's SHA-256. An invitation is valid
+once, for seven days. `DELETE …/members/invitations/{invitationId}` revokes it. The list's `invitations`
+holds the pending ones. An address has at most one; an address a member signs in with is refused with
+HTTP 409.
+
+The link opens without a session and leads to the identity provider's sign-in, then to a page that names
+the workspace and the role, with *Accept the invitation*. Accepting makes the signed-in account a member
+when the provider reports the invited address as verified for it, ignoring letter case. The member gets
+the invitation's role and its grants on the models still bound to the workspace. Where the platform serves
+Workspace, the member lands there on the first model it can open; otherwise, or when no model is open to
+it yet, the page confirms the membership. An account with another address, or with an address the
+provider has not verified, is refused, and the page names neither the workspace nor the role. That browser
+stays signed in with the refused account and the details of its sign-in, so the page asks the invitee to
+open the link in a new private window and sign in there. The platform serves these pages without script,
+under a policy that allows its own stylesheet and form only. An account that is already a member is told
+so, and the invitation stays pending until revoked.
+
+At each sign-in of a member, the platform records the address the provider verified, or none, and the
+time. The list shows them as `email` and `lastSignInAt`; a sign-in does not change the list's revision.
+Removing a member from its last workspace clears both, and an account that belongs to no workspace is
+not recorded. Invitations are recorded as `workspace.invitation.create`, `workspace.invitation.revoke`
+and `workspace.invitation.accept` audit events, which name the invitation and not its address.
+
+Enabling editing on a model, requiring grants on it and binding it to a workspace remain operator
+settings.
+
+### Share report definitions
+
+The members of a workspace share report definitions for a model: in Workspace under **Reports → Shared
+reports**, or through the report-definition requests of the [Editing API](../contracts/openapi-editing.json).
+A definition is a name, the SHA-256 digest of the metamodel asset set it was made with, and a JSON object
+with the `kind` of report and its settings. The platform keeps the object as it is and stores no result:
+a run is reproducible from the definition, the version and the asset pin.
+
+| Account | May |
+|---|---|
+| Reads all four graphs of the model | list the definitions |
+| Also an editor, curator or administrator of the workspace | add a definition, and remove one it added |
+| Also a curator or administrator | remove any definition |
+
+The model's `editing-access` response says the last two as `reportDefinitions.add` and
+`reportDefinitions.manage`. It has no `reportDefinitions` for an account limited to some of the model's
+graphs, which gets HTTP 403 from these requests.
+
+`GET …/models/{modelId}/report-definitions` returns the definitions in name order with a `revision`,
+also sent as the entity tag. Each lists its `id`, `name`, `assets`, `definition`, `createdAt`, an opaque
+`authorId` and `own`, which is true for the account's own. Each change sends the revision in `If-Match`,
+with the session CSRF header, and answers with the list as it is afterwards:
+
+```http
+POST /api/v1/tenants/example/models/shop/report-definitions
+If-Match: "<revision>"
+
+{"name": "Elements in no view", "assets": "<sha256>",
+  "definition": {"kind": "question", "iri": "https://example.org/questions#unviewed",
+    "bindings": {}, "tableOnly": false}}
+```
+
+`POST` answers HTTP 201 with the new definition's id as `created`. `DELETE …/report-definitions/{id}`
+removes one. A definition is not changed in place: to change one, remove it and add the settings again.
+
+- A name has 1 to 120 characters, no surrounding space and no control character, and is used once for a
+  model, whatever its letter case. A second one is refused with HTTP 409 `report_definition_exists`.
+- A definition is an object of text, whole numbers, truth values and nested objects or arrays up to four
+  levels, with a `kind` of lower-case letters, digits and hyphens, and at most 16 KiB.
+- A model keeps at most 200 definitions. One more is refused with HTTP 409 `report_definition_limit`.
+- A change against an earlier revision is refused with HTTP 412 and changes nothing; a change without
+  `If-Match` with HTTP 428.
+
+Each change is recorded as a `model.report-definition.add` or `model.report-definition.remove` audit event
+with the definition's id and name, in the same transaction. Removing a model's binding removes its
+definitions.
+
+### Recover interrupted review publications
+
+Git and RDF4J persist the server-generated operation ID with each new hosted review version. If the
+backend commits and PostgreSQL loses the outcome, Platform checks pending attempts automatically when
+it starts and in periodic batches. Recovery appends one `recovered` audit event when the immutable
+version matches the original attempt and reviewer. The event carries the original verified actor and
+the published branch and version. This works after the branch has advanced again. Recovery only reads
+model storage.
+
+Attempts without matching evidence stay pending, including those from older versions that did not store
+an operation ID. A recorded request failure can still get a `recovered` event if the backend later shows
+that it committed. Clients can retry with the same review, digest and expected head to obtain the original
+version if publication succeeded. SSH delivery has a separate [retry procedure](branch-interoperability.md#publish-reviewed-versions-to-git).
+
+Run the interruption qualification against disposable PostgreSQL, Git and RDF4J with Java 25, Node.js
+and Docker running.
+
+```sh
+make qualify-publication-recovery
 ```
 
 ### Resolve a hosted merge conflict
@@ -251,6 +767,151 @@ parents and advances the target only. If either head has moved, preview the merg
 require branch edits can be addressed on the branch before a new preview.
 Run the [Workspace sign-in qualification](#qualify-workspace-sign-in) to exercise the resolution flow
 through the hosted API and Review screen.
+
+### Refresh an imported source through review
+
+An editing-enabled model can use a dedicated branch for imported source versions. A model without a
+source branch binding uses the existing platform-owned workflow. Read-only bindings stay read-only.
+
+After enabling hosted editing, use `POST /api/v1/tenants/{tenantId}/models/{modelId}/branches` to
+create a branch named `imported-source`. Set `fromVersion` to the immutable canonical seed that
+represents the initial source snapshot. Keep the existing edited branch as your merge target. Set
+`source_branch_id` to the returned branch `id` as the operator.
+
+```sql
+UPDATE hosted_model_bindings
+SET source_branch_id = :'source_branch_id'
+WHERE tenant_id = 'example' AND model_id = 'shop';
+```
+
+Give the workspace administrator who proposes source refreshes explicit read and write grants for
+`model`, `semantic`, `views` and `provenance`. Use the administrator's OIDC session and the CSRF
+header and token from `GET /api/v1/session`.
+
+1. Read the bound source branch's current head. It must be the canonical seed or a previously
+   published source refresh. Post to
+   `/api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/source-refresh`.
+   Set `expectedHeadVersion` to that head and `sourceRevision` to the source's revision label, such as a
+   commit ID or run ID. Send `snapshot.trig` as the complete canonical TriG snapshot from that revision and
+   `snapshot.sha256` as the checksum of its exact UTF-8 bytes.
+2. The service derives the added and removed quads against the current source head and validates
+   the candidate against the pinned metamodel. A quad absent from the submitted snapshot counts as
+   a removal from the source branch. Check that the input is complete before submitting it. Staging
+   creates an `import` review and leaves all branch heads in place. A stale head returns
+   `head_changed`. Equivalent RDF at the current source head returns `already_integrated`.
+3. Use the existing review and publish endpoints with the exact candidate digest and reviewed head.
+   The workspace review policy applies. With the default four-eyes policy, a separate authorized
+   curator or administrator publishes the review. Publication advances only the source branch.
+   Its immutable version records the prior source version as parent. Readers with full model access
+   can see `sourceRefresh.revision` and `sourceRefresh.sha256` on the source review and version. The
+   submitted digest identifies the input file. Canonical serialization can give the published
+   snapshot a different digest.
+4. Preview a merge on the edited branch, using the bound source branch ID and its published version
+   as the source, and the edited branch's current head as the expected target. Review that merge
+   before publishing. Compatible source changes and approved edits are retained together. An
+   overlapping change appears as a conflict in the review. The earlier approved source version
+   remains in the history and serves as the base for a subsequent refresh.
+
+Ordinary change-set submissions, Git ingress and merge reviews targeting the bound source branch
+are refused. This also applies to publishing an ordinary edit review created before the binding
+was set. The hosted route accepts snapshots supplied by an authorized operator. Connector acquisition
+and scheduling are not built yet.
+
+With Java 25, Node.js and Docker running, exercise source refresh and reviewed merge on both model
+stores with `make qualify-source-refresh`.
+
+## Connect a hosted Git repository
+
+Bind a platform-owned model after [enabling hosted editing](#enable-hosted-editing). The hosted
+service uses the same Git binding with either the Git or RDF4J model store. Configure one binding per
+model and use explicit SSH URLs. Use repositories with the SHA-1 object format for this adapter.
+Register the trusted forge host keys in the service's known-hosts file and grant the service's SSH
+identity access to the bound repositories.
+
+```yaml
+linked-archi:
+  git:
+    outbox-root: /var/lib/linked-archi/git-delivery
+    model-file: model.trig
+    known-hosts: /etc/linked-archi/git-known-hosts
+    repositories:
+      - tenant-id: example
+        model-id: shop
+        work-url: ssh://git@git.example.org/architecture/shop-work.git
+        publication-url: ssh://git@git.example.org/architecture/shop-published.git
+        identity-file: /etc/linked-archi/keys/shop-git
+        start-working-refs: true
+```
+
+Keep the outbox persistent and writable by the service account. It stores the immutable mapping from
+platform versions to their delivery commits. Keep it separate from the authoritative model store and
+include it in backup and restore. Keep the private key readable by the service account.
+
+A branch named `main` uses `refs/heads/work/main` for editor submissions and
+`refs/heads/published/main` for reviewed delivery. Git access covers the complete RDF model and
+its history. Admit only complete-model readers to the Git repositories. Grant editors write access
+to the working refs and reserve publication writes for the service identity. Use separate private
+repositories to enforce these permissions with repository ACLs. If a single repository holds both
+roles, enforce distinct working and publication ref permissions on the forge. Protect publication
+refs against deletion and non-fast-forward updates. Verify the configured permissions with the
+intended service and editor identities before enabling a live binding.
+
+`start-working-refs` is optional and off unless set. With it, each delivery also starts the branch's
+working ref at the delivered commit, so an editor opens the working branch without preparing it in a
+Git client. A later delivery moves the working ref forward when it holds an earlier delivery or a
+submission the platform has reviewed. A working ref with a commit that has not been submitted stays
+as it is. Grant the service identity write access to the working refs for this option. Without it,
+the service identity reads the working repository and editors create the working ref themselves.
+
+Workspace shows the binding on its Review screen for a model that has one. *Publish to Git* delivers
+the open branch's current version, and *Submit Git changes for review* submits the commit on its
+working branch. The panel names the repository, the working branch and the model file to open in a
+modeller. *New branch*, in the bar above the screens, starts a branch at the open version. These
+controls call the routes below.
+
+Use the OIDC session and the CSRF header returned by `GET /api/v1/session` for both requests below.
+The branch API supplies the opaque branch ID and its current `headVersion`.
+
+1. A curator or administrator with full graph read grants calls
+   `POST /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/git-publication` with
+   `{"expectedHeadVersion":"version-…"}`. The receipt gives the exact commit ID, publication
+   repository and ref, plus the working ref to push to. The commit contains the exact stored TriG
+   and `linked-archi-version.json`, with Git parents corresponding to the platform version's
+   parents. Delivery can be retried for the same current head and reuses the same commit.
+   `GET /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/git` reports what the two
+   refs hold: whether the current head is delivered, and whether the working ref is `absent`,
+   `current` (at the delivery), `behind` (at an earlier delivery or a reviewed submission) or `ahead`
+   (a commit to submit). A member who may deliver or submit, with full graph read grants, can read it.
+2. The editor starts from that delivered commit, saves the model in la-gram, and pushes a single
+   child commit containing the updated TriG to the bound working ref. For a later edit, start
+   from its newly delivered base. If the working ref still points to a previously reviewed
+   submission, the next delivery moves it where the binding sets `start-working-refs`. Otherwise
+   its owner can recreate it from that base or replace it with an explicit lease against the
+   reviewed working commit, as permitted by the forge.
+3. An editor, curator or administrator with all four graph read and write grants calls
+   `POST /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/git` with
+   `{"expectedHeadVersion":"version-…","gitCommit":"<full-working-tip-oid>"}`. Platform checks
+   that the supplied commit is the current working tip and has exactly one parent, the current
+   branch's protected delivery. The codec validates the candidate using the pinned metamodel and
+   creates a review with origin `la-gram`. The OIDC principal identifies the submitter in the
+   platform audit. The Git commit ID preserves its source lineage.
+4. Publish the review through the existing review API and policy. Deliver the new branch head
+   separately when it should be available on the protected Git ref.
+
+If the platform head moves, open the current head and prepare the change against its protected
+delivery. If the protected Git ref diverges, fix the binding or reconcile the remote ref before
+retrying. The service uses a conditional fast-forward for delivery. It leaves the working ref in
+place unless the binding sets `start-working-refs`, and then replaces only the commit it read. The
+API derives the repository and ref from the operator binding and hosted branch.
+
+Run the hosted Git qualification with Java 25, Node.js, Docker and the released la-gram Git CLI.
+The runner uses disposable Git repositories with separate SSH identities and exercises the binding
+on both model stores.
+
+```sh
+make qualify-hosted-git \
+  LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
+```
 
 ## Qualify Workspace sign-in
 
@@ -293,15 +954,29 @@ linked-archi:
 Proxy `/workspace/`, `/api/`, `/oauth2/` and the OIDC callback to the hosted service on the same
 HTTPS origin. Sign in at `/oauth2/authorization/platform`. Workspace opens the configured model.
 An authenticated link such as `/workspace/?tenant=example&model=another-model` opens another model
-when the account has access and its model version uses the installed bundle.
+when the account has access and its model version uses the installed bundle, or a sealed extension
+bundle of it that the service can read.
 
-The service checks both pins at startup. It serves the verified client modules, workers, WebAssembly
-and staged la-gram editor under `/workspace/build/<archive-sha256>/`. The model's bundled public
+The service checks both pins at startup, and refuses a build without the two pages Workspace frames:
+la-gram's editing session (`la-gram-session/index.html`) and the Metamodel Studio's page
+(`metamodel-studio/index.html`). It serves the verified client modules, workers, WebAssembly and both
+pages under `/workspace/build/<archive-sha256>/`. Each page has a content security policy of its own
+and may be framed by the same origin only. The studio's licence and notices are served beside it as
+text, since its bundled N3 library carries none of its own. The model's bundled public
 catalogue and its checksum manifest are under `/workspace/metamodel/<bundle-sha256>/`. These
 checksummed static paths can be fetched without a session. The page and all model data use the
 authenticated session and current grants. Workspace still checks the metamodel manifest against
-each opened model version. An unavailable pin produces an opening error. This installation serves
-one bundled kernel asset set and tracks versioned organisation extensions under F05.
+each opened model version. An unavailable pin produces an opening error. The page serves one
+bundled kernel asset set, and names the earlier ones a version may be pinned to and still open on it
+([a newer kernel](#take-a-newer-kernel)). For a version that pins a sealed extension bundle, Workspace reads the
+bundle's index and documents from the version's `asset-bundle` routes with the session, recomputes
+the pin and opens the model only when it is the version's. An administrator publishes an
+organisation's generated set under **Administration → Metamodel sets**
+([the requests](#publish-a-metamodel-set-for-a-workspace)), and
+[puts a model on a published set](#put-a-model-on-a-published-set) from the same section. There, a
+Workspace build that has the Metamodel Studio's page opens it to make a new extension, or the next
+revision of a set from the documents the workspace keeps. The documents the studio hands over are
+published as chosen files are ([PD-21](decisions.md#pd-21)).
 
 To qualify the same bytes intended for deployment, pass the archive and its pin directly. The
 Workspace checkout supplies the browser test dependencies and the installed kernel assets.
@@ -316,3 +991,75 @@ make qualify-workspace-delivery \
 A pre-release candidate can be built in a clean Workspace checkout with `npm ci`, `npm run build`
 and `npm pack --ignore-scripts`. Record the checkout commit and the archive SHA-256 for the
 qualification. Repeat it with the published archive before promoting a release.
+
+Add `STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs` to include a model
+on a Studio-authored extension. The run then generates the extension with the released engine, seals
+its documents in a bundle directory and imports a model that declares it into both stores. Workspace
+opens that model from the same page: it reads the bundle from the version's `asset-bundle` routes,
+shows the extension's type, field group and field on the fact sheet, reports the required field as a
+violation when its value is removed, and submits another value. The platform validates the change
+against the extension, a curator's Review names the field and both values, and the published version
+keeps the pin. A viewer's refresh shows the new value.
+
+With the engine, the run also generates the extension under the address the installation has for the
+workspace's sets, and starts the server with that public origin. An administrator opens **Administration
+→ Metamodel sets**. Files without a manifest are told as declaring no metamodel, and nothing is offered to
+send. A set without its shapes is sent and refused, with the platform's reason on the screen. The complete
+set is published after the administrator confirms that anyone may read it. The same files again answer the
+stored set, and other documents for its address are refused. Each document is then read at its address
+without a session. After a restart the set is listed for a viewer, with one audit record.
+
+The run then puts a model of each store on the published set. The administrator opens a model that is on
+the bundled assets and uses **Adopt**. Workspace reads the set from the workspace's routes, computes its
+pin and opens a draft that declares the set's metamodel; the branch is unchanged until the draft is
+submitted. The change set submitted under **Review changes** names the set, and the review says that the
+change puts the model on it. A curator publishes it. The administrator's Workspace then opens the new
+version on the set, and the section marks the set as the open version's and offers the model no other.
+The model then has what the set adds. The administrator makes an element of the type the set adds, which
+Inventory offers under the set's name for it; the draft has a violation until the element has the field
+the set requires. That change names no set. The curator's review shows the element under the set's type
+and field, and the version published from it keeps the pin. A viewer who opens the model then reads the
+set for its head and sees the element as the set describes it. After a restart the adopting version pins
+the set and declares its metamodel, the version before it keeps the bundled assets, and the head, on the
+same pin, has the element. The submission and the publication of the adoption are each recorded once
+with the set, and those of the change after it without one.
+
+Last, the administrator makes sets in the Metamodel Studio's own page, which the service serves from the
+Workspace build ([PD-21](decisions.md#pd-21)). **Edit next revision** opens the set's latest revision there,
+read from the workspace's routes. Unchanged, the studio hands nothing over. With the documents' next version
+it does, and the section says which revision they become before the administrator confirms and publishes
+them. A new extension of ArchiMate 4.0 with one type is made in the studio and published at an address of
+its own. Each set loads with the installed kernel, and anyone reads the studio's documents at their
+addresses and version IRIs. An extension that is discarded sends nothing. The run checks the page's own
+policy and its bytes. After a restart, the sets made in the studio are listed with their documents, and
+each publication has one audit record.
+
+### Qualify the packaged hosted server
+
+Build the hosted JAR with `./gradlew :hosted:bootJar` from the selected Platform commit. For a staging
+bundle, include the operator import JAR from `:app:shadowJar`, the built model codec with its manifest
+and lockfile, and the published Workspace archive. Record the Platform commit and the checksums of the
+bundle and the files inside it.
+
+Unpack the bundle, verify its checksums and install the codec dependencies with
+`npm --prefix "$preview_dir/model-codec" ci --omit=dev`. Set `preview_dir` to the unpacked bundle
+directory and `workspace_sha256` to the release archive's recorded SHA-256. Run the existing
+Workspace browser qualification against the executable JAR and the codec from that installation.
+
+```sh
+make qualify-workspace-delivery \
+  WORKSPACE_CHECKOUT=../linked-archi-workspace \
+  WORKSPACE_PACKAGE="$preview_dir/workspace/linked.archi-workspace-<version>.tgz" \
+  WORKSPACE_SHA256="$workspace_sha256" \
+  HOSTED_JAR="$preview_dir/linked-archi-hosted.jar" \
+  MODEL_CODEC="$preview_dir/model-codec/dist/model-codec.cjs"
+```
+
+The check launches the JAR as a child process with a loopback test issuer and disposable PostgreSQL,
+Git and RDF4J. Chromium opens the pinned Workspace archive and publishes reviewed RDF: a renamed
+element, a spreadsheet import, a diagram created from Inventory rows and a diagram edit from the
+staged la-gram editor. The curator's Review shows the imported values, the new diagram and the moved
+shape. A viewer's refresh shows the new names and the new diagram. An editor then shares a report
+definition, the viewer runs it on the published version, and a curator removes it. A new process reads
+the same versions and audit entries after restart. Run the deployed sign-in and native la-gram
+checks on the [intended forge and staging origin](branch-interoperability.md#run-the-two-tool-scenario-against-forge-test-repositories).

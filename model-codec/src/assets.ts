@@ -9,13 +9,27 @@ import {
 } from '@linked.archi/kernel/metamodel-manager/bundled-assets.js';
 
 export const DEFAULT_BUNDLE = 'la-gram-bundled';
-const DEFAULT_BUNDLE_SHA = '5bfcc619375bf871a1c9c29c2a6e0181b34d359b76dc91cc669af3bc1d4a2062';
+/**
+ * The bundled sets of the kernel releases, oldest first, each by the SHA-256 of the list of its files. The
+ * installed kernel has one of them. A version pinned to one before it is read with the installed set: the pin
+ * of a bundled set records what validated the version when it was made. A pin to one after it is refused,
+ * since this installation is then older than the one that wrote the version.
+ */
+const BUNDLED_SETS = [
+  '5bfcc619375bf871a1c9c29c2a6e0181b34d359b76dc91cc669af3bc1d4a2062', // kernel 0.1.8
+  '2f9f86bb218dcc6dfae12d19df20c072c76e00c6a6baa36ce5e46250fa4abfb2', // kernel 0.1.9 and 0.1.10
+  '19054dda64d2e8853209eed7e36d7727b9464d8e326026086a5ee3161c1f6e6c', // kernel 0.1.11
+  'e112ce5c172e45cc4e89c7a41ad8f7c5336efbd2343510e7e79c8d23db41199a', // kernel 0.1.12
+];
 export const SHA256 = /^[a-f0-9]{64}$/;
 export const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const safeSegment = /^[A-Za-z0-9._-]+$/;
 const ASSET_BYTES = 16 * 1024 * 1024;
 
 export class InputError extends Error {}
+
+/** The documents of a sealed bundle, by the address each is read from. */
+export type SealedDocuments = ReadonlyMap<string, AssetDocument>;
 
 export function requireInput(condition: unknown, message: string): asserts condition {
   if (!condition) throw new InputError(message);
@@ -49,8 +63,20 @@ function readBundledFiles(root: string) {
   if (!lstatSync(root).isDirectory()) throw new Error('The installed kernel assets directory is unavailable.');
   walk(root, '');
   const index = [...files.keys()].sort().map(path => `${path}\t${sha256(files.get(path)!)}\n`).join('');
-  if (sha256(index) !== DEFAULT_BUNDLE_SHA) throw new Error('The installed kernel assets do not match the released bundle.');
-  return files;
+  const digest = sha256(index);
+  const position = BUNDLED_SETS.indexOf(digest);
+  if (position < 0) throw new Error('The installed kernel assets do not match a released bundle.');
+  return { files, digest, earlier: BUNDLED_SETS.slice(0, position) };
+}
+
+function installedAssets() {
+  return readBundledFiles(join(dirname(require.resolve('@linked.archi/kernel/package.json')), 'assets'));
+}
+
+/** The bundled set of the installed kernel, and the earlier ones a version may be pinned to. */
+export function bundledSets() {
+  const { digest, earlier } = installedAssets();
+  return { bundledAssetsSha256: digest, earlierBundledAssetsSha256: earlier };
 }
 
 function readSealedFile(root: string, relative: string, limit: number): Buffer {
@@ -118,17 +144,27 @@ function readExtension(bundleId: string, directory: string) {
     });
     hashes.push(`${entry.iri}\t${entry.path}\t${entry.sha256}\n`);
   }
-  const digest = sha256(['linked-archi.model-assets/v1', bundleId, DEFAULT_BUNDLE_SHA, sha256(index),
-    hashes.sort().join('')].join('\n'));
+  // A set is identified by what it holds. The bundled set it is loaded beside is recorded with each version
+  // on it, and is no part of this digest: a kernel release leaves a published set its identifier.
+  const digest = sha256(['linked-archi.model-assets/v2', bundleId, sha256(index), hashes.sort().join('')].join('\n'));
   return { documents, digest };
 }
 
+/**
+ * Opens the assets of a run: the installed bundled set and, for a set of its own, its sealed documents.
+ * [expected] is the pin a stored version names. The answer's pin is the one the run was made with: for the
+ * bundled set the installed one, also where [expected] is an earlier one.
+ */
 export function openAssetBundle(bundleId: string, directory?: string, expected?: string) {
-  const base = readBundledFiles(join(dirname(require.resolve('@linked.archi/kernel/package.json')), 'assets'));
+  const { files: base, digest: bundled, earlier } = installedAssets();
   requireInput(bundleId === DEFAULT_BUNDLE || directory, 'A sealed metamodel bundle directory is required.');
   const extension = bundleId === DEFAULT_BUNDLE ? undefined : readExtension(bundleId, directory!);
-  const digest = extension?.digest ?? DEFAULT_BUNDLE_SHA;
-  requireInput(!expected || digest === expected, 'The metamodel bundle differs from its stored SHA-256 pin.');
+  const digest = extension?.digest ?? bundled;
+  if (expected && expected !== digest) {
+    requireInput(extension || !BUNDLED_SETS.includes(expected) || earlier.includes(expected),
+      'The version is pinned to a later bundled metamodel set than the installed one.');
+    requireInput(!extension && earlier.includes(expected), 'The metamodel bundle differs from its stored SHA-256 pin.');
+  }
   const source: AssetSource = {
     kind: 'chain',
     async fetch(documentIri) {
@@ -143,5 +179,5 @@ export function openAssetBundle(bundleId: string, directory?: string, expected?:
         origin: 'bundled', location: path, role: asset?.role };
     },
   };
-  return { source, pin: { id: bundleId, sha256: digest } };
+  return { source, pin: { id: bundleId, sha256: digest }, bundled, documents: extension?.documents };
 }

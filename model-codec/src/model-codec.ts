@@ -4,6 +4,7 @@ import type { Quad, Term } from '@rdfjs/types';
 import {
   formatInfo, ModelIO, parseModelText, partitionGraphs,
 } from '@linked.archi/kernel/import-export/model-io.js';
+import { dereferenceUrl } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
 import { BUNDLED_ASSETS, DEFAULT_METAMODEL, getBundledMetamodel } from '@linked.archi/kernel/metamodel-manager/bundled-assets.js';
 import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamodel-loader.js';
 import { readPermittedPermissions } from '@linked.archi/kernel/model-manager/direct-permissions.js';
@@ -18,7 +19,8 @@ import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
 import { ValidationEngine } from '@linked.archi/kernel/rdf-engine/validation-engine.js';
 import { MAX_MERGE_CHOICE_GROUPS, mergeModel, type MergeChoice } from './merge.js';
 import {
-  BUNDLE_ID, DEFAULT_BUNDLE, InputError, SHA256, decodeUtf8, isRecord, openAssetBundle, requireInput,
+  BUNDLE_ID, DEFAULT_BUNDLE, InputError, SHA256, bundledSets, decodeUtf8, isRecord, openAssetBundle, requireInput,
+  type SealedDocuments,
 } from './assets.js';
 
 type Format = 'turtle' | 'trig';
@@ -26,6 +28,8 @@ const MAX_RDF_BYTES = 64 * 1024 * 1024;
 const MAX_QUADS = 500_000;
 const absoluteIri = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s]*$/u;
 const requiredCore = new Set(['coreOntology', 'coreVisOntology', 'coreShapes']);
+const ARCH_METAMODEL = NAMESPACES.arch + 'Metamodel';
+const MAX_SET_METAMODELS = 16;
 
 interface Request {
   input: string;
@@ -38,7 +42,21 @@ interface Request {
   validate: boolean;
   reportValidation: boolean;
   baseline?: string;
+  /** The edit puts the model on the named bundle: it adds the metamodels the bundle describes to those of the baseline. */
+  adoption: boolean;
   merge?: { base: string; source: string; choices?: Readonly<Record<string, MergeChoice>> };
+}
+
+/** A sealed bundle to check before it is stored, with no model. */
+interface Inspection {
+  inspect: true;
+  bundleId: string;
+  bundleDirectory: string;
+}
+
+/** Which bundled set this installation has, and which earlier ones it reads a version of. */
+interface Description {
+  describe: true;
 }
 
 function readInputFile(path: string, limit: number, description: string): string {
@@ -55,7 +73,7 @@ function readInputFile(path: string, limit: number, description: string): string
   return decodeUtf8(bytes, description);
 }
 
-function readRequest(path: string): Request {
+function readRequest(path: string): Request | Inspection | Description {
   let value: unknown;
   try {
     value = JSON.parse(readInputFile(path, 64 * 1024, 'The codec request'));
@@ -64,8 +82,19 @@ function readRequest(path: string): Request {
     throw new InputError('The codec request is not valid JSON.');
   }
   requireInput(isRecord(value), 'The codec request must be a JSON object.');
+  if (value.describe !== undefined) {
+    requireInput(value.describe === true && Object.keys(value).length === 1, 'A description takes no other member.');
+    return { describe: true };
+  }
+  if (value.inspect !== undefined) {
+    const { inspect, bundleId: id, bundleDirectory: directory, ...other } = value;
+    requireInput(inspect === true && typeof id === 'string' && BUNDLE_ID.test(id) && id !== DEFAULT_BUNDLE &&
+      typeof directory === 'string' && Object.keys(other).length === 0,
+      'An inspection names a sealed metamodel bundle and its directory.');
+    return { inspect: true, bundleId: id, bundleDirectory: directory };
+  }
   const { input, output, inputFormat, outputFormat, bundleId = DEFAULT_BUNDLE, bundleDirectory, expectedBundleSha256,
-    validate, reportValidation = false, baseline, merge } = value;
+    validate, reportValidation = false, baseline, adoption = false, merge } = value;
   requireInput(typeof input === 'string' && input.length > 0 && typeof output === 'string' && output.length > 0 &&
     resolve(input) !== resolve(output), 'Distinct codec input and output file paths are required.');
   requireInput((inputFormat === 'turtle' || inputFormat === 'trig') && (outputFormat === 'turtle' || outputFormat === 'trig'),
@@ -77,6 +106,8 @@ function readRequest(path: string): Request {
     (!reportValidation || (validate && inputFormat === 'trig' && outputFormat === 'trig')) &&
     (baseline == null || (typeof baseline === 'string' && reportValidation)),
     'The metamodel bundle or validation option is invalid.');
+  requireInput(typeof adoption === 'boolean' && (!adoption || (typeof baseline === 'string' && bundleId !== DEFAULT_BUNDLE)),
+    'An adoption names a sealed metamodel bundle and the version it changes.');
   requireInput(merge == null || (isRecord(merge) && typeof merge.base === 'string' && typeof merge.source === 'string' &&
     inputFormat === 'trig' && outputFormat === 'trig' && !validate && baseline == null),
     'A model merge requires three TriG inputs.');
@@ -90,6 +121,7 @@ function readRequest(path: string): Request {
   }
   return { input, output, inputFormat, outputFormat, bundleId, bundleDirectory: bundleDirectory ?? undefined,
     expectedBundleSha256: expectedBundleSha256 ?? undefined, validate, reportValidation, baseline: baseline ?? undefined,
+    adoption,
     merge: merge == null ? undefined : { base: merge.base, source: merge.source,
       choices: choices as Readonly<Record<string, MergeChoice>> | undefined } };
 }
@@ -157,11 +189,43 @@ function declaredMetamodels(quads: readonly Quad[], modelIri: string): Set<strin
   return declared;
 }
 
+/** A bundled metamodel is one metamodel under each IRI that names it. */
+const metamodelIdentity = (iri: string) => getBundledMetamodel(iri)?.metamodelIri ?? iri;
+
 function sameMetamodels(left: Set<string>, right: Set<string>): boolean {
-  const identity = (iri: string) => getBundledMetamodel(iri)?.metamodelIri ?? iri;
-  const expected = new Set([...left].map(identity));
-  const actual = new Set([...right].map(identity));
+  const expected = new Set([...left].map(metamodelIdentity));
+  const actual = new Set([...right].map(metamodelIdentity));
   return expected.size === actual.size && [...expected].every(iri => actual.has(iri));
+}
+
+/** Whether every metamodel of [part] is one of [whole]. */
+function withinMetamodels(part: Set<string>, whole: Set<string>): boolean {
+  const known = new Set([...whole].map(metamodelIdentity));
+  return [...part].every(iri => known.has(metamodelIdentity(iri)));
+}
+
+/**
+ * The metamodels the documents of a sealed set describe: the subjects typed `arch:Metamodel`, each in the
+ * document its own IRI is read from.
+ */
+function describedMetamodels(documents: SealedDocuments): Set<string> {
+  const parser = new N3TtlParser();
+  const manifests = new Set<string>();
+  for (const [key, document] of documents) {
+    requireInput(document.format === 'text/turtle', `The metamodel document ${document.location} is not a Turtle document.`);
+    const parsed = parser.parse(document.text);
+    requireInput(parsed.ok, `The metamodel document ${document.location} is not valid Turtle.`);
+    requireInput(parsed.quads.length <= MAX_QUADS, 'The RDF statement limit was exceeded.');
+    for (const quad of parsed.quads) {
+      if (quad.predicate.value !== IRI.rdfType || quad.object.value !== ARCH_METAMODEL) continue;
+      requireInput(quad.subject.termType === 'NamedNode' && dereferenceUrl(quad.subject.value) === key,
+        `The metamodel document ${document.location} describes a metamodel under another address.`);
+      manifests.add(quad.subject.value);
+    }
+  }
+  requireInput(manifests.size > 0, 'The set has no metamodel manifest.');
+  requireInput(manifests.size <= MAX_SET_METAMODELS, `A set describes at most ${MAX_SET_METAMODELS} metamodels.`);
+  return manifests;
 }
 
 function checkMergedGraphs(merged: readonly Quad[], parents: readonly Quad[][]) {
@@ -177,7 +241,59 @@ function checkMergedGraphs(merged: readonly Quad[], parents: readonly Quad[][]) 
   }
 }
 
-function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<string>, report: boolean) {
+/** A blocking finding about a term of the model, in the form the validation report gives its findings. */
+interface TermFinding { readonly message: string; readonly focusNode: string }
+
+/**
+ * The terms of a sealed set that the model names and the pinned documents do not. A set answers for its own
+ * addresses: an IRI whose address is that of one of its documents is a term of the set, defined when one of its
+ * documents names it (a form names a field by its path alone). So a model on an earlier revision of a set does
+ * not use a type or a field that only a later revision defines.
+ */
+function undefinedTerms(model: readonly Quad[], documents: SealedDocuments): TermFinding[] {
+  let named: Set<string> | undefined;
+  const namedBySet = () => {
+    if (!named) {
+      named = new Set<string>();
+      const add = (term: Term): void => {
+        if (term.termType === 'Quad') [term.subject, term.predicate, term.object].forEach(add);
+        else if (term.termType === 'NamedNode') named!.add(term.value);
+      };
+      for (const document of documents.values()) {
+        let quads: Quad[];
+        try {
+          quads = parseModelText(document.text, document.format);
+        } catch {
+          throw new InputError(`The metamodel document ${document.location} could not be read.`);
+        }
+        for (const quad of quads) [quad.subject, quad.predicate, quad.object].forEach(add);
+      }
+    }
+    return named;
+  };
+  const found = new Map<string, string>();
+  const visit = (term: Term, focus: string): void => {
+    if (term.termType === 'Quad') {
+      visit(term.subject, focus);
+      visit(term.predicate, focus);
+      visit(term.object, focus);
+      return;
+    }
+    if (term.termType !== 'NamedNode' || found.has(term.value)) return;
+    if (documents.has(dereferenceUrl(term.value)) && !namedBySet().has(term.value)) found.set(term.value, focus);
+  };
+  for (const quad of model) {
+    visit(quad.subject, quad.subject.value);
+    visit(quad.predicate, quad.subject.value);
+    visit(quad.object, quad.subject.value);
+  }
+  return [...found].sort(([a], [b]) => a.localeCompare(b)).map(([iri, focusNode]) => ({
+    message: `The metamodel set this version is pinned to does not define ${iri}.`, focusNode,
+  }));
+}
+
+function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<string>, report: boolean,
+  terms: readonly TermFinding[] = []) {
   const model = io.modelQuads();
   // An edit supplies data to validate. Only sealed documents supply rules and
   // relationship tables. ModelIO keeps the input model in the default graph.
@@ -210,11 +326,16 @@ function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<
     result.sourceShape && result.sourceConstraintComponent === NAMESPACES.sh + 'SPARQLConstraintComponent';
   const failure = results.find(result => !result.sourceShape || (result.severity === 'Violation' && !advisory(result)));
   if (!report) {
+    if (terms.length) throw new InputError(`Model validation failed: ${terms[0]!.message}`);
     if (failure) throw new InputError(`Model validation failed: ${failure.message}`);
     return undefined;
   }
+  // A term the pinned set does not define blocks the change as a violation does.
+  const termFindings = terms.slice(0, 10).map(({ message, focusNode }) => ({
+    severity: 'Violation', message: message.slice(0, 1024), ...(focusNode.length <= 2048 && { focusNode }),
+  }));
   // Keep the blocking finding visible even if the bounded report omits later results.
-  const findings = [failure, ...results.slice(0, 40).filter(result => result !== failure)].flatMap(result => {
+  const findings = [...termFindings, ...[failure, ...results.slice(0, 40).filter(result => result !== failure)].flatMap(result => {
     if (!result) return [];
     return [{
       severity: result.severity,
@@ -224,19 +345,61 @@ function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<
       ...(result.sourceShape && result.sourceShape.length <= 2048 && { sourceShape: result.sourceShape }),
       ...(advisory(result) && { advisory: 'true' }),
     }];
-  });
+  })];
   let bytes = 0;
-  return { blocked: failure !== undefined, findings: findings.filter(finding => {
+  return { blocked: failure !== undefined || termFindings.length > 0, findings: findings.filter(finding => {
     bytes += Buffer.byteLength(JSON.stringify(finding), 'utf8') + 1;
     return bytes <= 40 * 1024;
   }) };
+}
+
+function loadCore(core: Partial<Record<string, string[]>>): void {
+  for (const asset of BUNDLED_ASSETS) {
+    if (requiredCore.has(asset.role)) requireInput(core[asset.role]?.includes(asset.ontologyIri),
+      'The pinned bundle could not load a required core document.');
+  }
+}
+
+/**
+ * Checks a sealed metamodel set before it is stored. The kernel is the contract of a generated set: every
+ * metamodel a document of the set describes loads through the kernel, with the bundled assets beside it,
+ * and every document of the set is one of those a manifest names. Answers the pin a version would carry.
+ */
+async function inspect(request: Inspection) {
+  const { source, pin, bundled, documents } = openAssetBundle(request.bundleId, request.bundleDirectory);
+  requireInput(documents, 'An inspection requires a sealed metamodel bundle.');
+  const manifests = describedMetamodels(documents);
+
+  const rdfStore = await OxigraphRdfStore.create();
+  try {
+    const loader = new N3MetamodelLoader(new N3TtlParser(), new ObservableRdfStore(rdfStore), source);
+    loadCore(await loader.loadCoreAssets());
+    const named = new Set<string>();
+    const metamodels = [];
+    for (const iri of [...manifests].sort()) {
+      const loaded = await loader.loadMetamodelByIri(iri).catch(() => {
+        throw new InputError(`The set could not load its metamodel ${iri}.`);
+      });
+      requireInput(loaded.metamodelIri === iri, `The manifest of ${iri} describes a different metamodel.`);
+      const failed = loaded.assets.find(asset => asset.outcome === 'error' || asset.outcome === 'unavailable');
+      requireInput(!failed, `The metamodel ${iri} names a document that could not be loaded: ${failed?.documentIri}.`);
+      named.add(dereferenceUrl(iri));
+      for (const asset of loaded.assets) named.add(dereferenceUrl(asset.documentIri));
+      metamodels.push({ iri, name: loaded.info.name.slice(0, 200), version: loaded.info.version.slice(0, 64) });
+    }
+    const unnamed = [...documents].find(([key]) => !named.has(key));
+    requireInput(!unnamed, `No metamodel of the set names the document ${unnamed?.[1].location}.`);
+    return { assetBundle: pin, bundledAssetsSha256: bundled, metamodels };
+  } finally {
+    rdfStore.dispose();
+  }
 }
 
 async function convert(request: Request) {
   const text = readInputFile(request.input, MAX_RDF_BYTES, 'The model');
   const input = parse(text, request.inputFormat);
   const modelIri = identify(input);
-  const { source, pin } = openAssetBundle(request.bundleId, request.bundleDirectory, request.expectedBundleSha256);
+  const { source, pin, bundled, documents } = openAssetBundle(request.bundleId, request.bundleDirectory, request.expectedBundleSha256);
   const rdfStore = await OxigraphRdfStore.create();
   try {
     const store = new ObservableRdfStore(rdfStore);
@@ -251,15 +414,24 @@ async function convert(request: Request) {
 
     const loader = new N3MetamodelLoader(new N3TtlParser(), store, source);
     const core = await loader.loadCoreAssets();
-    for (const asset of BUNDLED_ASSETS) {
-      if (requiredCore.has(asset.role)) requireInput(core[asset.role]?.includes(asset.ontologyIri),
-        'The pinned bundle could not load a required core document.');
-    }
+    loadCore(core);
     const declared = declaredMetamodels(input, modelIri);
     if (request.baseline) {
       const baseline = parse(readInputFile(request.baseline, MAX_RDF_BYTES, 'The edit baseline'), 'trig');
-      requireInput(identify(baseline) === modelIri && sameMetamodels(declaredMetamodels(baseline, modelIri), declared),
-        'An edit must keep the published model and its declared metamodel.');
+      const before = identify(baseline) === modelIri ? declaredMetamodels(baseline, modelIri) : undefined;
+      if (request.adoption) {
+        // An adoption is the one edit that changes what a model declares: it adds the metamodels of the set
+        // it names, all of them, to those the version declares. The loop below loads each from that set.
+        requireInput(before && documents, 'An adoption must keep the published model and name a sealed metamodel bundle.');
+        const adopted = describedMetamodels(documents);
+        requireInput(![...adopted].some(iri => withinMetamodels(new Set([iri]), before)),
+          'The model declares a metamodel of this set already.');
+        requireInput(sameMetamodels(new Set([...before, ...adopted]), declared),
+          'An adoption declares the metamodels the version declares and every metamodel of the set, and no other.');
+      } else {
+        requireInput(before && sameMetamodels(before, declared),
+          'An edit must keep the published model and its declared metamodel.');
+      }
     }
     const shapeGraphs = new Set(core.coreShapes ?? []);
     for (const iri of declared) {
@@ -283,8 +455,9 @@ async function convert(request: Request) {
       const readParent = (path: string) => {
         const text = readInputFile(path, MAX_RDF_BYTES, 'A merge revision');
         const quads = parse(text, 'trig');
-        requireInput(identify(quads) === modelIri && sameMetamodels(declaredMetamodels(quads, modelIri), declared),
-          'Merging requires the same model and declared metamodel.');
+        // The target decides the metamodels. A revision from before the target adopted a set declares fewer.
+        requireInput(identify(quads) === modelIri && withinMetamodels(declaredMetamodels(quads, modelIri), declared),
+          'Merging requires the same model and no metamodel the target does not declare.');
         io.load(text, formatInfo('trig').mediaType);
         const canonical = parse(io.serialize(modelIri, { format: 'trig' }), 'trig');
         sameQuads(quads, canonical, true, 'A merge revision would change by canonical serialization.');
@@ -298,7 +471,8 @@ async function convert(request: Request) {
       const shapes = [...shapeGraphs].flatMap(graph => store.getQuads(null, null, null, nn(graph)));
       const merged = mergeModel(base, input, source, store, shapes, request.merge.choices);
       if (merged.conflicts.length) {
-        return { modelIri, assetBundle: pin, graphs, conflicts: merged.conflicts, resolutionGroups: merged.resolutionGroups };
+        return { modelIri, assetBundle: pin, bundledAssetsSha256: bundled, graphs, conflicts: merged.conflicts,
+          resolutionGroups: merged.resolutionGroups };
       }
       const mergedTriples = parse(merged.text, 'ntriples');
       requireInput(identify(mergedTriples) === modelIri &&
@@ -309,13 +483,15 @@ async function convert(request: Request) {
       sameQuads(mergedTriples, normalized, false, 'Canonical serialization would change the merged RDF terms.');
       checkMergedGraphs(normalized, [base, input, source]);
     }
-    const validation = request.validate ? checkValidation(store, io, shapeGraphs, request.reportValidation) : undefined;
+    // A model on a set of its own uses the terms of the revision it is pinned to, and no later one's.
+    const terms = request.validate && documents ? undefinedTerms(normalized, documents) : [];
+    const validation = request.validate ? checkValidation(store, io, shapeGraphs, request.reportValidation, terms) : undefined;
 
     const output = request.outputFormat === 'trig' ? trig : io.serialize(modelIri, { format: 'turtle' });
     if (request.outputFormat === 'turtle') sameQuads(normalized, parse(output, 'turtle'), false, 'Turtle serialization would change RDF terms.');
     requireInput(Buffer.byteLength(output, 'utf8') <= MAX_RDF_BYTES, 'The canonical RDF exceeds the size limit.');
     writeFileSync(request.output, output, { encoding: 'utf8', flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW });
-    return { modelIri, assetBundle: pin, graphs, ...(validation && { validation }) };
+    return { modelIri, assetBundle: pin, bundledAssetsSha256: bundled, graphs, ...(validation && { validation }) };
   } finally {
     rdfStore.dispose();
   }
@@ -323,7 +499,9 @@ async function convert(request: Request) {
 
 async function main() {
   requireInput(process.argv.length === 3, 'Pass the path to one codec request JSON file.');
-  const result = await convert(readRequest(process.argv[2]!));
+  const request = readRequest(process.argv[2]!);
+  const result = 'describe' in request ? bundledSets()
+    : 'inspect' in request ? await inspect(request) : await convert(request);
   process.stdout.write(JSON.stringify(result) + '\n');
 }
 

@@ -42,7 +42,7 @@ In Vue, open **Relationship graph** for a ready import. Search updates the graph
 
 Startup checks Docker with a 15-second timeout, packages locked converter binaries into the app image and refreshes semantic assets from the configured source into a read-only mounted bundle. Override the app port with `PLATFORM_PORT=18083 make up`. RDF4J's separate endpoint defaults to port 18080; `RDF4J_PORT=18081 make up` changes only that port. Its `/size` endpoint is a statement count, not the upload page. Both services bind to loopback; this prototype has no sign-in and is intended for trusted test models.
 
-Semantic assets are dynamic. After updating the local `linked-archi-meta` checkout, run `make refresh-semantic-assets`; use `SEMANTIC_ASSETS=/path/to/linked-archi-meta make refresh-semantic-assets` for another source. New imports use the refreshed ontologies/shapes without an app rebuild or restart, and retain their exact files and hashes. Existing imports keep their original validation evidence. Run `make up` once when upgrading to this implementation to install the mount and updated app. See [semantic refresh](docs/local-development.md#refresh-semantic-assets) for the scope and remaining connector work.
+Semantic assets are dynamic. Meta is written in its module repositories, checked out beside `meta-index` in the workspace's `meta/` folder; `make meta-assets` has `meta-index` assemble them into `.local/meta-assets`, every file at its published path. After a change to Meta, run `make meta-assets refresh-semantic-assets`; use `SEMANTIC_ASSETS=/path/to/tree make refresh-semantic-assets` for another directory with that layout. New imports use the refreshed ontologies/shapes without an app rebuild or restart, and retain their exact files and hashes. Existing imports keep their original validation evidence. Run `make up` once when upgrading to this implementation to install the mount and updated app. See [semantic refresh](docs/local-development.md#refresh-semantic-assets) for the scope and remaining connector work.
 
 Check the complete upload/conversion workflow in a separate disposable project:
 
@@ -56,7 +56,7 @@ Run the isolated HTTP/NativeStore verification with Java 25, a built converter J
 make verify
 ```
 
-The completed run preserved 151 canonical statements plus seven probe/state statements across seven named graphs and cleaned up its disposable containers and volumes. The development repository remained healthy and unchanged.
+The run preserves the converter's 157 canonical statements plus 37 synthetic/state statements across 13 contexts, and removes its disposable containers and volumes. It does not touch the development repository.
 
 Stop the development service while retaining its data with `make stop`. The first builds download the checksum-pinned RDF4J WAR and digest-pinned Tomcat/JDK images, plus Ubuntu packages for `curl` and certificates. See [local development](docs/local-development.md) for prerequisites, overrides, proof stages and retained evidence.
 
@@ -86,7 +86,6 @@ This creates an isolated documentation environment under `.local/docs-venv` on f
 - [Converter qualification](docs/converter-qualification.md): `make qualify-converters`, supported Structurizr/Backstage/LeanIX subsets, retained mapping findings and integration gates.
 - [Requirements baseline](docs/requirements.md): full V1 scope, phase-two boundary and testable acceptance criteria.
 - [Capability inventory](docs/capability-inventory.md): what exists across the workspace, supported formats, reusable components and integration gaps.
-- [Implementation plan](docs/plan.md): dependency milestones, requirement coverage, first 20 work packages and deployment inputs.
 - [Architecture](docs/architecture.md): modules, tenants, URLs, data model, graph manifests, execution and MCP integration.
 - [Vue workspace and modules](docs/ui-modules.md): reference inspection, reusable package contracts, open-source boundaries and UI implementation sequence.
 - [Publishing npm packages](docs/npm-releases.md) lists package owners, release order and how to verify the published archives.
@@ -127,19 +126,20 @@ RDF4J 6 documents RDF 1.2 triple terms and SPARQL 1.2 support. The verified serv
 
 ## Run the converter and MemoryStore proof
 
-Requires Java 25 and a freshly built ArchiMate converter JAR. From this project directory:
+Requires Java 25 and the released ArchiMate converter. From this project directory:
 
 ```sh
+make converters meta-assets
 JAVA_BIN=/path/to/java25/bin/java sh scripts/verify-converter.sh
 ```
 
-The script resolves the sibling repositories in this workspace. Override `CONVERTER_JAR` and `SEMANTIC_ASSETS` for another layout. It uses temporary files and cleans them up. The synthetic fixture contains four capabilities, a capability with two parents, a disconnected application component and one diagram. See [discovery evidence](docs/discovery.md) for verified results and remaining limits.
+`make converters` fetches the JARs of the converters' release the platform pins into `.local/converters/`, checked against the release's checksums, and `make meta-assets` assembles Meta into `.local/meta-assets`. Override `CONVERTER_JAR` and `SEMANTIC_ASSETS` for another build or layout. It uses temporary files and cleans them up. The synthetic fixture contains four capabilities, a capability with two parents, a disconnected application component and one diagram. See [discovery evidence](docs/discovery.md) for verified results and remaining limits.
 
 ## Decisions needed
 
 The implementation can start with synthetic tenants and fixtures. The first work is to pin component revisions, qualify RDF/rule compatibility and commit the API/manifest/package contracts, then build the tenant and durable-publication foundation.
 
-Actual identity provider, pilot sources/graph IRIs, deployment accounts/regions/domains, workload, retention and recovery objectives are needed at the gates listed in the [decision register](docs/plan.md#decisions-and-inputs). Credentials belong in deployment secret storage. This planning baseline does not make the full platform implemented or deployed.
+Actual identity provider, pilot sources/graph IRIs, deployment accounts/regions/domains, workload, retention and recovery objectives are deployment inputs, needed before the environment they concern is qualified. Credentials belong in deployment secret storage. This planning baseline does not make the full platform implemented or deployed.
 
 ## JVM build (Gradle + Kotlin)
 
