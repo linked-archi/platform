@@ -330,7 +330,8 @@ function checkValidation(store: ObservableRdfStore, io: ModelIO, graphIris: Set<
     if (failure) throw new InputError(`Model validation failed: ${failure.message}`);
     return undefined;
   }
-  // A term the pinned set does not define blocks the change as a violation does.
+  // A term the pinned set does not define blocks the change as a violation does. The server reads at most ten such
+  // findings and 41 results (CanonicalModelCodec): a change to these bounds changes it too.
   const termFindings = terms.slice(0, 10).map(({ message, focusNode }) => ({
     severity: 'Violation', message: message.slice(0, 1024), ...(focusNode.length <= 2048 && { focusNode }),
   }));

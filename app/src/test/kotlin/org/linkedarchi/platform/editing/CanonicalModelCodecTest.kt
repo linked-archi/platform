@@ -1,0 +1,67 @@
+package org.linkedarchi.platform.editing
+
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable
+import org.junit.jupiter.api.io.TempDir
+
+// Starts the node program, which the pinned build image does not have: make verify-api-contracts sets the variable.
+@DisabledIfEnvironmentVariable(named = "LINKED_ARCHI_TEST_WITHOUT_NODE", matches = "1")
+class CanonicalModelCodecTest {
+    @TempDir
+    lateinit var root: Path
+
+    @Test
+    fun `a validation report with as many findings as the codec gives is read`() {
+        // The codec reports at most ten terms the pinned set does not define, and 41 SHACL results.
+        val validation = checkNotNull(validate(terms = 10, results = 41).validation)
+        assertTrue(validation.blocked)
+        assertEquals(51, validation.findings.size)
+        assertEquals(10, validation.findings.count { it.getValue("message").contains("does not define") })
+    }
+
+    @Test
+    fun `a validation report with more findings than the codec gives is refused`() {
+        val failure = assertThrows(IOException::class.java) { validate(terms = 10, results = 42) }
+        assertEquals("The model codec returned an invalid validation report.", failure.message)
+    }
+
+    /** Converts a model with a stand-in codec, which answers with the given findings. */
+    private fun validate(terms: Int, results: Int): CanonicalModel {
+        val entry = Files.writeString(root.resolve("codec.mjs"), standIn(terms, results))
+        return CanonicalModelCodec(entry).convert(MODEL, "trig", "trig", BUNDLED_ASSETS_ID, null,
+            validate = true, reportValidation = true)
+    }
+
+    private companion object {
+        const val MODEL =
+            "<https://example.test/shop/graphs/model> { <https://example.test/shop> <urn:kind> <urn:Model> . }\n"
+
+        /** Copies the model, and answers as the codec does on the bundled set, with a blocked validation. */
+        fun standIn(terms: Int, results: Int) = """
+            import { readFileSync, writeFileSync } from 'node:fs';
+            const request = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+            writeFileSync(request.output, readFileSync(request.input));
+            const term = index => 'https://example.test/terms/' + index;
+            const findings = [
+              ...Array.from({ length: $terms }, (_, index) => ({ severity: 'Violation', focusNode: term(index),
+                message: 'The metamodel set this version is pinned to does not define ' + term(index) + '.' })),
+              ...Array.from({ length: $results }, (_, index) => ({ severity: 'Violation', message: 'Less than 1 values',
+                focusNode: 'https://example.test/elements/' + index,
+                resultPath: 'http://www.w3.org/2004/02/skos/core#prefLabel',
+                sourceShape: 'https://example.test/shapes/named' })),
+            ];
+            const digest = '0'.repeat(64);
+            const graphs = Object.fromEntries(['model', 'semantic', 'views', 'provenance']
+              .map(role => [role, 'https://example.test/shop/graphs/' + role]));
+            process.stdout.write(JSON.stringify({ assetBundle: { id: request.bundleId, sha256: digest },
+              bundledAssetsSha256: digest, modelIri: 'https://example.test/shop', graphs,
+              validation: { blocked: true, findings } }));
+        """.trimIndent()
+    }
+}
