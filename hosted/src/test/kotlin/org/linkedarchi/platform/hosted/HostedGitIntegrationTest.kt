@@ -351,25 +351,29 @@ class HostedGitIntegrationTest {
     }
 
     /**
-     * What the released la-gram-git makes of the delivered file of a model on a published set. It has the bundled
-     * metamodels and reads no other: it checks the file without the set, and says so. A tool that has the set
-     * writes the set's namespaces with the prefixes the set declares; la-gram-git writes them in full, so it
-     * reports the file as not written by la-gram, and finds nothing else in it. Rewritten by it, the file differs
-     * in those prefixes alone and passes its check.
+     * What la-gram-git makes of the delivered file of a model on a published set, given no metamodels besides its
+     * bundled ones: it checks the file without the set, and says so. A tool that has the set writes the set's
+     * namespaces with the prefixes the set declares; la-gram-git writes them in full, so it reports the file as not
+     * written by la-gram, with the set it lacks as the likely reason, and finds nothing else in it. Rewritten by it,
+     * the file differs in those prefixes alone and passes its check.
      */
     private fun checkAdoptedFile(provider: GitProvider, checkout: Path, adoption: JsonNode) {
         val cli = envPath("LA_GRAM_GIT_CLI").toString()
         val file = checkout.resolve(MODEL_FILE)
         val delivered = Files.readString(file)
+        val metamodel = adoption.text("metamodel")
         val prefix = Regex("""^@prefix ([A-Za-z][\w-]*): <(${Regex.escape(adoption.text("namespace"))}[^>]*)>\.$""")
         val declared = delivered.lines().mapIndexedNotNull { index, line -> prefix.find(line)?.let { index + 1 to it.destructured } }
         assertTrue(declared.isNotEmpty(), "The delivered file names the set's namespace by the prefix the set declares")
 
         val report = provider.command(checkout, listOf("node", cli, "check", MODEL_FILE), successful = false).decodeToString()
         val failures = report.lines().filter { it.startsWith("    ") }.map { it.trim() }
-        assertEquals(listOf("not as la-gram writes it (from line ${declared.first().first}): `la-gram-git fix $MODEL_FILE` rewrites it"),
+        // The wording of la-gram-git on the codec's kernel, la-gram's main until its release on it (PD-22). The
+        // released 0.1.2 gave the finding without its reason.
+        assertEquals(listOf("not as la-gram writes it (from line ${declared.first().first}), likely because la-gram-git does not " +
+            "have $metamodel: give its documents with --metamodels <folder>; `la-gram-git fix $MODEL_FILE` writes its names in full"),
             failures, report)
-        assertTrue(report.contains("validated without ${adoption.text("metamodel")}: la-gram-git does not have it"), report)
+        assertTrue(report.contains("validated without $metamodel: la-gram-git does not have it"), report)
 
         provider.command(checkout, listOf("node", cli, "fix", MODEL_FILE))
         var expected = delivered.lines().filterNot { prefix.matches(it) }.joinToString("\n")

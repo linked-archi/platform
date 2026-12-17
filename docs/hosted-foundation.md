@@ -150,7 +150,9 @@ includes a SHA-256 of sorted logical N-Quads for each of the four graph
 roles. RDF4J entries also carry the recorded version-specific physical contexts. Git reads the named graphs in
 its immutable TriG blob.
 
-Qualify these routes against both stores with the published CLI and disposable databases.
+Qualify these routes against both stores with disposable databases and a `la-gram-git` on the kernel the codec
+pins, since the run checks the asset pin of the versions the CLI stores. That is the published CLI once la-gram
+releases it on kernel `0.1.12`, and a build of la-gram's `main` until then ([PD-22](decisions.md#pd-22)).
 
 ```sh
 make qualify-hosted-models \
@@ -160,7 +162,7 @@ make qualify-hosted-models \
 ## Import a canonical model
 
 Build the codec from the platform checkout with Node.js 22 or later. Keep its `node_modules` beside `dist`
-when placing it on the operator or hosted service machine. The package lock pins `@linked.archi/kernel@0.1.8`
+when placing it on the operator or hosted service machine. The package lock pins `@linked.archi/kernel@0.1.12`
 and the RDF runtime. The service account needs Node on its `PATH`.
 
 ```sh
