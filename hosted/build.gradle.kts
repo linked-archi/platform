@@ -26,10 +26,14 @@ dependencies {
 
 tasks.bootJar { archiveFileName.set("linked-archi-hosted.jar") }
 
-tasks.test { useJUnitPlatform {
-    excludeTags("hosted-models", "hosted-canonical-models", "hosted-editing", "hosted-git", "workspace-oidc",
-        "source-refresh", "publication-recovery", "kernel-upgrade")
-} }
+tasks.test {
+    // The route check reads the editing contract (OPS-08): a change to it runs the tests again.
+    inputs.file(rootProject.file("contracts/openapi-editing.json")).withPathSensitivity(PathSensitivity.RELATIVE)
+    useJUnitPlatform {
+        excludeTags("hosted-models", "hosted-canonical-models", "hosted-editing", "hosted-git", "workspace-oidc",
+            "source-refresh", "publication-recovery", "kernel-upgrade")
+    }
+}
 
 mapOf("testModelReads" to "hosted-models", "testCanonicalModels" to "hosted-canonical-models",
     "testEditing" to "hosted-editing", "testHostedGit" to "hosted-git", "testWorkspaceOidc" to "workspace-oidc",

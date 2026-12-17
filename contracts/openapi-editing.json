@@ -25,6 +25,24 @@
     }
   ],
   "paths": {
+    "/workspaces": {
+      "get": {
+        "operationId": "listHostedWorkspaces",
+        "summary": "List the workspaces the signed-in account belongs to in the tenant",
+        "description": "Each with the account's role and the workspace's review policy. A tenant that does not exist is answered as one where the account belongs to no workspace: with an empty list.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {
+            "description": "The account's workspaces in the tenant.",
+            "content": {"application/json": {"schema": {
+              "type": "object", "required": ["workspaces"],
+              "properties": {"workspaces": {"type": "array", "items": {"$ref": "#/components/schemas/WorkspaceMembership"}}}
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"}
+        }
+      }
+    },
     "/workspaces/{workspaceId}": {
       "parameters": [{"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}}],
       "get": {
@@ -57,6 +75,28 @@
           "403": {"description": "Requires workspace administration permission and a valid CSRF token."},
           "404": {"description": "Workspace is not visible."},
           "409": {"description": "The stored review policy differs from expectedReviewPolicy."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/models": {
+      "parameters": [{"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "operationId": "listWorkspaceModels",
+        "summary": "List the models of a workspace the account can read",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {
+            "description": "The models bound to the workspace that the account's grants let it read.",
+            "content": {"application/json": {"schema": {
+              "type": "object", "required": ["models"],
+              "properties": {"models": {"type": "array", "items": {
+                "type": "object", "required": ["id", "workspaceId", "modelIri"],
+                "properties": {"id": {"type": "string"}, "workspaceId": {"type": "string"}, "modelIri": {"type": "string", "format": "iri"}}
+              }}}
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"}
         }
       }
     },
@@ -602,6 +642,37 @@
         }
       }
     },
+    "/models/{modelId}/versions/{versionId}/turtle": {
+      "parameters": [{"$ref": "#/components/parameters/modelId"}, {"$ref": "#/components/parameters/versionId"}],
+      "get": {
+        "operationId": "getVersionTurtle",
+        "summary": "Export a version as Turtle",
+        "description": "The version written by the model codec as one Turtle document, which has no named graphs. It needs read access to every graph of the model. Two exports run at a time; another is answered 503 and may be retried.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"description": "The version as Turtle.", "content": {"text/turtle": {"schema": {"type": "string"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/models/{modelId}/versions/{versionId}/storage-manifest": {
+      "parameters": [{"$ref": "#/components/parameters/modelId"}, {"$ref": "#/components/parameters/versionId"}],
+      "get": {
+        "operationId": "getVersionStorageManifest",
+        "summary": "Read how a version is stored",
+        "description": "For a workspace administrator with read access to every graph of the model.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"description": "The version's storage manifest.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StorageManifest"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
     "/models/{modelId}/versions/{versionId}/asset-bundle": {
       "parameters": [
         {
@@ -758,6 +829,46 @@
           "304": {"description": "The copy named in If-None-Match is the published document."},
           "404": {"description": "No published revision declared this version IRI."},
           "406": {"description": "The request does not accept text/turtle."}
+        }
+      }
+    },
+    "/api/v1/session": {
+      "servers": [{"url": "/", "description": "The installation's public origin: these addresses are outside the API."}],
+      "get": {
+        "operationId": "getSession",
+        "summary": "Read the signed-in account and the session's CSRF token",
+        "description": "A page reads it after sign-in: the account by its issuer and subject, as the member directory names members, and the CSRF token that every write of the session sends in the header csrfHeader names.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"description": "The session's account and CSRF token.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Session"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"}
+        }
+      }
+    },
+    "/logout": {
+      "servers": [{"url": "/", "description": "The installation's public origin: these addresses are outside the API."}],
+      "post": {
+        "operationId": "signOut",
+        "summary": "End the session",
+        "description": "Answered by the security filters, not by a controller. It needs the session's CSRF token, which a session that has ended no longer has.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "responses": {
+          "204": {"description": "The session has ended."},
+          "403": {"description": "The request has no valid CSRF token of the session."}
+        }
+      }
+    },
+    "/health": {
+      "servers": [{"url": "/", "description": "The installation's public origin: these addresses are outside the API."}],
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Whether the service answers",
+        "description": "Open, with no session: for the reverse proxy and the operator's checks.",
+        "security": [],
+        "responses": {
+          "200": {"description": "The service answers.", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["status"], "properties": {"status": {"type": "string", "const": "ok"}}
+          }}}}
         }
       }
     },
@@ -1318,6 +1429,32 @@
       }
     },
     "schemas": {
+      "Session": {
+        "type": "object", "required": ["issuer", "subject", "csrfToken", "csrfHeader"],
+        "properties": {
+          "issuer": {"type": "string", "description": "The OIDC issuer that signed the account in."},
+          "subject": {"type": "string", "description": "The account's subject at that issuer."},
+          "csrfToken": {"type": "string"},
+          "csrfHeader": {"type": "string", "description": "The header in which a write sends csrfToken."}
+        }
+      },
+      "ValidationFinding": {
+        "type": "object", "required": ["severity", "message"],
+        "description": "A finding of the server's validation of a change, such as a SHACL result or a term the pinned metamodel set does not define. Only severity and message are always given: a focus node, path or shape longer than its limit is left out.",
+        "properties": {
+          "severity": {"type": "string", "enum": ["Violation", "Warning", "Info"]},
+          "message": {"type": "string"},
+          "focusNode": {"type": "string", "maxLength": 2048, "description": "What the finding is about, as the validation gives it: a resource's IRI, a blank node's identifier or a literal's value."},
+          "resultPath": {"type": "string", "maxLength": 2048, "description": "The property's IRI; a path of several steps is given by the identifier of the blank node that writes it."},
+          "sourceShape": {"type": "string", "maxLength": 2048, "description": "The shape the finding comes from; an inline shape by its blank node's identifier."},
+          "advisory": {"type": "string", "const": "true", "description": "Present on a finding that does not block the change even as a violation, such as a SHACL-SPARQL rule's."}
+        }
+      },
+      "StorageManifest": {
+        "type": "object", "required": ["schemaVersion", "modelId", "modelIri", "versionId", "backend", "rdfSha256", "assetBundle", "graphs"],
+        "description": "A model version manifest, as contracts/schemas/model-version-manifest.schema.json describes it: the backend that stores the version, its four logical graphs with the digest of each, and its asset pin.",
+        "additionalProperties": true
+      },
       "Id": {
         "type": "string",
         "minLength": 1,
@@ -1894,7 +2031,7 @@
           "findings": {
             "type": "array",
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/ValidationFinding"
             },
             "description": "Server validation findings visible to the caller."
           }
