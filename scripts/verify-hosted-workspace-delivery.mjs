@@ -181,6 +181,73 @@ async function qualifyInvitation(browser, admin, model, membersPath) {
   return { invitation: listed.created.id, member: joined.id };
 }
 
+/**
+ * An administrator gives a program a key in Administration (TEN-04, PD-23). The key is shown once, reads the model
+ * it is granted and changes nothing as a viewer's; revoked, it is refused. The service principal is then removed.
+ */
+async function qualifyServicePrincipal(admin, model, principalsPath) {
+  const principal = 'Delivery check';
+  const keyField = admin.workspace.getByRole('textbox', { name: 'Key', exact: true });
+  const program = (key, path, init = {}) => fetch(config.baseUrl + path, {
+    ...init, headers: { Authorization: `Bearer ${key}`, ...init.headers }, redirect: 'error', signal: AbortSignal.timeout(10_000),
+  });
+  await admin.workspace.getByRole('heading', { name: 'Service principals', exact: true }).waitFor();
+  assert.equal((await json(admin, principalsPath)).servicePrincipals.some(item => item.name === principal), false);
+
+  await button(admin, 'New service principal').click();
+  await admin.workspace.getByRole('textbox', { name: 'Name', exact: true }).fill(principal);
+  await admin.workspace.getByRole('combobox', { name: 'Role', exact: true }).selectOption('viewer');
+  await admin.workspace.getByRole('combobox', { name: `Access to ${model.id}`, exact: true }).selectOption('read');
+  await admin.workspace.getByRole('combobox', { name: 'Key lifetime', exact: true }).selectOption('30');
+  const listed = await clickApi(admin, button(admin, 'Create and issue a key'), principalsPath, 'POST', 201);
+  const { servicePrincipalId, keyId, key } = listed.created;
+  assert.match(key, /^lask_[A-Za-z0-9_-]{43}$/);
+  const created = listed.servicePrincipals.find(item => item.id === servicePrincipalId);
+  assert.equal(created.name, principal);
+  assert.equal(created.role, 'viewer');
+  assert.deepEqual(created.keys.map(item => [item.id, item.hint]), [[keyId, `lask_…${key.slice(-4)}`]]);
+
+  // Shown once, to copy, and in no later list.
+  await admin.workspace.getByRole('heading', { name: `Key for ${principal}`, exact: true }).waitFor();
+  assert.equal(await keyField.inputValue(), key);
+  const row = admin.workspace.getByRole('row').filter({ has: admin.page.getByText(principal, { exact: true }) });
+  await row.getByText(`${model.id} Reads the model. Can: read and export it.`).waitFor();
+  await row.getByText('Not used yet', { exact: true }).waitFor();
+  await button(admin, 'Copy key').click();
+  await admin.workspace.getByText('Key copied.', { exact: true }).waitFor();
+  assert.equal(await admin.page.evaluate(() => navigator.clipboard.readText()), key);
+  await button(admin, 'Done').click();
+  await keyField.waitFor({ state: 'detached' });
+  assert.equal(JSON.stringify(await json(admin, principalsPath)).includes(key), false);
+
+  // The program reads the model with its key alone, the exact bytes of the version, and may not change it.
+  const version = `${admin.modelPath}/versions/${model.version}`;
+  const read = await program(key, version + '/rdf', { headers: { Accept: 'application/trig' } });
+  assert.equal(read.status, 200);
+  assert.equal(sha256(Buffer.from(await read.arrayBuffer())), model.sha256);
+  const write = await program(key, admin.modelPath + '/branches', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'program', fromVersion: model.version }),
+  });
+  assert.equal(write.status, 403);
+  const reloaded = await clickApi(admin, button(admin, 'Reload service principals'), principalsPath, 'GET', 200);
+  assert(reloaded.servicePrincipals.find(item => item.id === servicePrincipalId).keys[0].lastUsedAt, 'The key use is recorded');
+  await row.getByText(/^Last used /).waitFor();
+
+  // A revoked key is refused at once.
+  await button(admin, `Revoke key lask_…${key.slice(-4)} of ${principal}`).click();
+  const revoked = await clickApi(admin, button(admin, 'Revoke key'), `${principalsPath}/${servicePrincipalId}/keys/${keyId}`, 'DELETE', 200);
+  assert.deepEqual(revoked.servicePrincipals.find(item => item.id === servicePrincipalId).keys, []);
+  const refused = await program(key, version + '/rdf', { headers: { Accept: 'application/trig' } });
+  assert.equal(refused.status, 401);
+  assert.equal(refused.headers.get('www-authenticate'), 'Bearer error="invalid_token"');
+
+  // Leave the workspace as it was for the next backend.
+  await button(admin, `Remove ${principal}`).click();
+  const removed = await clickApi(admin, button(admin, 'Remove and revoke its keys'), `${principalsPath}/${servicePrincipalId}`, 'DELETE', 200);
+  assert.equal(removed.servicePrincipals.some(item => item.id === servicePrincipalId), false);
+  return { servicePrincipal: servicePrincipalId, key: keyId };
+}
+
 async function qualifyOptionalReview(browser, model, editor, viewer, defaultModel) {
   const admin = await openWorkspace(browser, model, 'admin', defaultModel);
   try {
@@ -238,8 +305,9 @@ async function qualifyOptionalReview(browser, model, editor, viewer, defaultMode
     await editor.inventory.click();
     await qualifyMembers(admin, editor, viewer, model, policyPath + '/members');
     const invitation = await qualifyInvitation(browser, admin, model, policyPath + '/members');
+    const servicePrincipal = await qualifyServicePrincipal(admin, model, policyPath + '/service-principals');
     assert.deepEqual(admin.errors, []);
-    return invitation;
+    return { invitation, servicePrincipal };
   } finally { await admin.context.close(); }
 }
 
@@ -883,7 +951,7 @@ async function qualify(browser, backend, model) {
     assert.equal(denied.status(), 403, 'A write without the session CSRF token is refused');
 
     const renamed = 'Payments pinned Workspace qualification';
-    const invitation = await qualifyOptionalReview(browser, model, editor, viewer, defaultModel);
+    const { invitation, servicePrincipal } = await qualifyOptionalReview(browser, model, editor, viewer, defaultModel);
     await rename(editor, 'Payments', renamed);
     const workspaceChecks = file => import(pathToFileURL(join(config.workspaceRoot, 'scripts', file)).href);
     const diagramChecks = await workspaceChecks('review-diagram-checks.mjs');
@@ -957,8 +1025,9 @@ async function qualify(browser, backend, model) {
     const sharedReport = { id: listed[0].id, name: listed[0].name };
     for (const actor of [editor, curator, viewer]) assert.deepEqual(actor.errors, []);
     console.log(`PASS ${backend} Workspace ${config.package.version} package ${config.package.sha256}, OIDC, pinned WASM and metamodel, staged editor, ` +
-      'members, invitation, reviewed import, created diagram, reports per version, shared report definition, exact publication and reload');
-    return { reviewId: review.id, versionId: published.id, invitation, draftTools, sharedReport };
+      'members, invitation, service principal key, reviewed import, created diagram, reports per version, shared report definition, ' +
+      'exact publication and reload');
+    return { reviewId: review.id, versionId: published.id, invitation, servicePrincipal, draftTools, sharedReport };
   } finally {
     for (const actor of [editor, curator, viewer]) await actor.context.close();
   }
