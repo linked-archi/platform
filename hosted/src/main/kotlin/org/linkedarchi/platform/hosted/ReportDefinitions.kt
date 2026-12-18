@@ -118,7 +118,7 @@ class ReportDefinitions(private val jdbc: JdbcClient, private val models: Hosted
             VALUES (:tenantId, :workspaceId, :modelId, :issuer, :subject, :action, 'succeeded', CAST(:details AS jsonb))
         """.trimIndent()).param("tenantId", tenantId).param("workspaceId", binding.workspaceId).param("modelId", binding.id)
             .param("issuer", actor.issuer).param("subject", actor.subject)
-            .param("action", action).param("details", Json.encode(details)).update()
+            .param("action", action).param("details", Json.encode(auditDetails(details))).update()
     }
 
     private companion object {

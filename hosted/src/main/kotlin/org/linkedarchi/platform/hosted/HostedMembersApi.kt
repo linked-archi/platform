@@ -3,8 +3,6 @@ package org.linkedarchi.platform.hosted
 import org.springframework.http.CacheControl
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
-import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
@@ -21,50 +19,48 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members")
 internal class HostedMembersApi(private val members: WorkspaceMembers) {
     @GetMapping
-    fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, @AuthenticationPrincipal user: OidcUser) =
-        user.hostedPrincipal().let { respond(members.directory(tenantId, workspaceId, it), it) }
+    fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, principal: HostedPrincipal) =
+        respond(members.directory(tenantId, workspaceId, principal), principal)
 
     @PostMapping
-    fun add(@PathVariable tenantId: String, @PathVariable workspaceId: String, @AuthenticationPrincipal user: OidcUser,
-            @RequestHeader("If-Match", required = false) match: String?, @RequestBody request: MemberRequest) =
-        user.hostedPrincipal().let {
-            val subject = request.subject?.takeIf { value ->
-                value.isNotEmpty() && value == value.trim() && value.length <= 255 && value.none(Char::isISOControl)
-            } ?: invalid("Supply the account's subject as the identity provider issues it.")
-            respond(members.add(tenantId, workspaceId, it, revision(match), subject, settings(request)), it)
-        }
+    fun add(@PathVariable tenantId: String, @PathVariable workspaceId: String, principal: HostedPrincipal,
+            @RequestHeader("If-Match", required = false) match: String?, @RequestBody request: MemberRequest): ResponseEntity<Map<String, Any?>> {
+        val subject = request.subject?.takeIf { value ->
+            value.isNotEmpty() && value == value.trim() && value.length <= 255 && value.none(Char::isISOControl)
+        } ?: invalid("Supply the account's subject as the identity provider issues it.")
+        return respond(members.add(tenantId, workspaceId, principal, revision(match), subject, settings(request)), principal)
+    }
 
     @PutMapping("/{memberId}")
     fun update(@PathVariable tenantId: String, @PathVariable workspaceId: String, @PathVariable memberId: String,
-               @AuthenticationPrincipal user: OidcUser, @RequestHeader("If-Match", required = false) match: String?,
-               @RequestBody request: MemberRequest) = user.hostedPrincipal().let {
+               principal: HostedPrincipal, @RequestHeader("If-Match", required = false) match: String?,
+               @RequestBody request: MemberRequest): ResponseEntity<Map<String, Any?>> {
         if (request.subject != null) invalid("A member's account cannot be changed. Remove the member and add the other account.")
-        respond(members.update(tenantId, workspaceId, it, revision(match), memberId, settings(request)), it)
+        return respond(members.update(tenantId, workspaceId, principal, revision(match), memberId, settings(request)), principal)
     }
 
     @DeleteMapping("/{memberId}")
     fun remove(@PathVariable tenantId: String, @PathVariable workspaceId: String, @PathVariable memberId: String,
-               @AuthenticationPrincipal user: OidcUser, @RequestHeader("If-Match", required = false) match: String?) =
-        user.hostedPrincipal().let { respond(members.remove(tenantId, workspaceId, it, revision(match), memberId), it) }
+               principal: HostedPrincipal, @RequestHeader("If-Match", required = false) match: String?) =
+        respond(members.remove(tenantId, workspaceId, principal, revision(match), memberId), principal)
 
     /** The response carries the invitation's token this once; the administrator sends the link to the invitee. */
     @PostMapping("/invitations")
-    fun invite(@PathVariable tenantId: String, @PathVariable workspaceId: String, @AuthenticationPrincipal user: OidcUser,
-               @RequestHeader("If-Match", required = false) match: String?, @RequestBody request: InvitationRequest) =
-        user.hostedPrincipal().let {
-            val email = emailAddress(request.email)?.takeIf { value -> value == request.email }
-                ?: invalid("Supply one e-mail address, as the invitee's identity provider verifies it.")
-            val (directory, created) = members.invite(tenantId, workspaceId, it, revision(match), email,
-                settings(MemberRequest(role = request.role, grants = request.grants)))
-            ResponseEntity.status(201).eTag("\"${directory.revision}\"").cacheControl(CacheControl.noStore()).body(
-                directory.json(it) + ("created" to linkedMapOf("id" to created.id, "token" to created.token,
-                    "expiresAt" to created.expiresAt.toString())))
-        }
+    fun invite(@PathVariable tenantId: String, @PathVariable workspaceId: String, principal: HostedPrincipal,
+               @RequestHeader("If-Match", required = false) match: String?, @RequestBody request: InvitationRequest): ResponseEntity<Map<String, Any?>> {
+        val email = emailAddress(request.email)?.takeIf { value -> value == request.email }
+            ?: invalid("Supply one e-mail address, as the invitee's identity provider verifies it.")
+        val (directory, created) = members.invite(tenantId, workspaceId, principal, revision(match), email,
+            settings(MemberRequest(role = request.role, grants = request.grants)))
+        return ResponseEntity.status(201).eTag("\"${directory.revision}\"").cacheControl(CacheControl.noStore()).body(
+            directory.json(principal) + ("created" to linkedMapOf("id" to created.id, "token" to created.token,
+                "expiresAt" to created.expiresAt.toString())))
+    }
 
     @DeleteMapping("/invitations/{invitationId}")
     fun revoke(@PathVariable tenantId: String, @PathVariable workspaceId: String, @PathVariable invitationId: String,
-               @AuthenticationPrincipal user: OidcUser, @RequestHeader("If-Match", required = false) match: String?) =
-        user.hostedPrincipal().let { respond(members.revokeInvitation(tenantId, workspaceId, it, revision(match), invitationId), it) }
+               principal: HostedPrincipal, @RequestHeader("If-Match", required = false) match: String?) =
+        respond(members.revokeInvitation(tenantId, workspaceId, principal, revision(match), invitationId), principal)
 
     @ExceptionHandler(MemberFailure::class)
     fun failure(failure: MemberFailure): ResponseEntity<Map<String, String>> =
@@ -86,24 +82,29 @@ internal class HostedMembersApi(private val members: WorkspaceMembers) {
 
         fun settings(request: MemberRequest): MemberSettings {
             val role = request.role?.takeIf { it in workspaceRoles } ?: invalid("Supply one of the workspace roles.")
-            val grants = (request.grants ?: invalid("Supply the member's model grants, or an empty list.")).map { grant ->
-                val read = graphRoles(grant.readRoles)
-                val write = graphRoles(grant.writeRoles)
-                if (grant.modelId == null || !read.containsAll(write))
-                    invalid("Each grant names a model, the graphs read and, among those, the graphs written.")
-                MemberGrant(grant.modelId, read, write)
-            }
-            if (grants.map { it.modelId }.toSet().size != grants.size) invalid("Supply at most one grant per model.")
-            return MemberSettings(role, grants)
-        }
-
-        fun graphRoles(roles: List<String?>?): Set<String> {
-            val named = roles?.filterNotNull()?.toSet()
-            if (roles == null || named == null || named.size != roles.size || !hostedGraphRoles.containsAll(named))
-                invalid("Graph roles are model, semantic, views and provenance, each at most once.")
-            return named
+            return MemberSettings(role, memberGrants(request.grants))
         }
     }
+}
+
+/** The model grants a request gives a member or a service principal: at most one per model, each valid. */
+internal fun memberGrants(requests: List<GrantRequest>?): List<MemberGrant> {
+    fun invalid(message: String): Nothing = throw MemberFailure(400, "invalid_request", message)
+    fun graphRoles(roles: List<String?>?): Set<String> {
+        val named = roles?.filterNotNull()?.toSet()
+        if (roles == null || named == null || named.size != roles.size || !hostedGraphRoles.containsAll(named))
+            invalid("Graph roles are model, semantic, views and provenance, each at most once.")
+        return named
+    }
+    val grants = (requests ?: invalid("Supply the model grants, or an empty list.")).map { grant ->
+        val read = graphRoles(grant.readRoles)
+        val write = graphRoles(grant.writeRoles)
+        if (grant.modelId == null || !read.containsAll(write))
+            invalid("Each grant names a model, the graphs read and, among those, the graphs written.")
+        MemberGrant(grant.modelId, read, write)
+    }
+    if (grants.map { it.modelId }.toSet().size != grants.size) invalid("Supply at most one grant per model.")
+    return grants
 }
 
 internal data class MemberRequest(val subject: String? = null, val role: String? = null, val grants: List<GrantRequest>? = null)

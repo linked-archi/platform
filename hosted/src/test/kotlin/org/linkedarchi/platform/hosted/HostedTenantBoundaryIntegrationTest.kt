@@ -37,12 +37,14 @@ import tools.jackson.databind.node.ObjectNode
  *
  * Two tenants have two workspaces each. Each workspace has its members, a model bound with their graph grants, a
  * metamodel set its administrator published (PD-16), and what the administrator made through the API: a branch, a
- * change set (PD-08), a report definition and an invitation. Both tenants have a workspace `architecture` with a model
- * `shop`, so only the tenant in the route tells them apart, and one account is a member of a workspace in each.
+ * change set (PD-08), a report definition, an invitation, and a service principal with a key (PD-23). Both tenants have
+ * a workspace `architecture` with a model `shop`, so only the tenant in the route tells them apart, and one account is
+ * a member of a workspace in each.
  *
  * A member who names another workspace's resources, in its own tenant or the other one, is answered as for resources
- * that do not exist, and the request changes no table and no stored file. The models are stored through the
- * platform's own store and read by a stand-in codec, so the suite needs neither the kernel nor la-gram.
+ * that do not exist, and so is a request made with another workspace's key; neither changes a table or a stored file.
+ * The models are stored through the platform's own store and read by a stand-in codec, so the suite needs neither the
+ * kernel nor la-gram.
  */
 class HostedTenantBoundaryIntegrationTest {
     @TempDir
@@ -73,14 +75,17 @@ class HostedTenantBoundaryIntegrationTest {
                                 issuer.allowRedirect(origin(app).port)
                                 val actors = (SCOPES.map { it.administrator } + SWITCHER).associateWith { browsers.signIn(app, issuer, it) }
                                 db(postgres).use { connection ->
-                                    val targets = SCOPES.associateWith {
+                                    val prepared = SCOPES.associateWith {
                                         prepare(it, actors.getValue(it.administrator), postgres, issuer.issuerUri, codec, gitRoot, bundles)
                                     }
+                                    val targets = prepared.mapValues { it.value.first }
+                                    val keys = prepared.mapValues { (scope, made) -> browsers.withKey(app, scope, made.second) }
                                     checkLists(actors.values, targets)
                                     checkHome(actors, targets)
 
                                     val stored = Stored.of(connection, stores)
                                     checkForeign(actors, targets)
+                                    checkKeys(keys, targets)
                                     assertEquals(stored, Stored.of(connection, stores), "A refused request changed what the platform keeps")
                                     checkGuesses(actors, targets, connection)
                                     assertEquals(stored.without(AUDIT), Stored.of(connection, stores).without(AUDIT),
@@ -111,7 +116,8 @@ class HostedTenantBoundaryIntegrationTest {
     /**
      * Each account lists, in each tenant, the workspaces it belongs to there with its role in each, and in each of them
      * that workspace's model, sets, report definitions and branches only; an administrator also its members,
-     * invitations and reviews. A tenant where it belongs to no workspace lists none, as an unknown tenant does (TEN-01).
+     * invitations, service principals and reviews. A tenant where it belongs to no workspace lists none, as an unknown
+     * tenant does (TEN-01).
      */
     private fun checkLists(actors: Collection<Actor>, targets: Map<Scope, Target>) {
         val mismatches = Mismatches()
@@ -137,6 +143,8 @@ class HostedTenantBoundaryIntegrationTest {
                 val directory = actor.send(200, "${scope.workspacePath}/members")
                 mismatches.expect(scope.members.keys, ids(directory, "members", "subject").toSet()) { "members $where" }
                 mismatches.expect(listOf(target.invitation), ids(directory, "invitations")) { "invitations $where" }
+                mismatches.expect(listOf(target.servicePrincipal), ids(actor.send(200, "${scope.workspacePath}/service-principals"),
+                    "servicePrincipals")) { "service principals $where" }
                 mismatches.expect(listOf(target.review), ids(actor.send(200, "${scope.modelPath}/branches/${target.branch}/reviews"), "reviews")) {
                     "reviews $where"
                 }
@@ -170,7 +178,8 @@ class HostedTenantBoundaryIntegrationTest {
      * A member who names another workspace's resources by their identifiers, in its own tenant or the other one, gets
      * the answer it gets for unknown identifiers in that workspace, and for a tenant, workspace and model that do not
      * exist: nothing tells it what exists there (TEN-01). Forwarded headers and a caller's tenant claims change nothing:
-     * the tenant in the route is checked against the session's account (TEN-07).
+     * the tenant in the route is checked against the session's account (TEN-07). A bearer token that claims an
+     * administrator of the tenant is no key of the platform's: it is refused, whatever session the browser has.
      */
     private fun checkForeign(actors: Map<String, Actor>, targets: Map<Scope, Target>) {
         val mismatches = Mismatches()
@@ -182,16 +191,51 @@ class HostedTenantBoundaryIntegrationTest {
                 mismatches.expect(404, answer.status) { "$where is refused" }
                 mismatches.expect(actor.answer(probe, foreign.missing()), answer) { "$where, as for unknown resources" }
                 mismatches.expect(actor.answer(probe, foreign.nowhere()), answer) { "$where, as in an unknown tenant" }
-                mismatches.expect(answer, actor.answer(probe, foreign, claims(foreign))) { "$where, with forwarded and tenant headers" }
+                mismatches.expect(answer, actor.answer(probe, foreign, forwarded(foreign))) { "$where, with forwarded and tenant headers" }
+                val forged = actor.answer(probe, foreign, forwarded(foreign) + ("Authorization" to "Bearer ${forged(foreign)}"))
+                mismatches.expect(401 to "invalid_token", forged.status to forged.code) { "$where, with a forged bearer token" }
             }
         }
         mismatches.assertNone("Members are refused other workspaces' resources")
     }
 
     /**
+     * A service principal's key reaches its own workspace only (TEN-07, PD-23). It lists that workspace, with the
+     * service principal's role, and any other tenant is unknown to it, as one that does not exist. A request with it
+     * that names another workspace's resources, in its own tenant or the other one, gets the answer it gets for unknown
+     * identifiers in that workspace, and for a workspace and a model that do not exist there; forwarded headers and
+     * tenant claims change nothing.
+     */
+    private fun checkKeys(keys: Map<Scope, Actor>, targets: Map<Scope, Target>) {
+        val mismatches = Mismatches()
+        for ((scope, key) in keys) {
+            val listed = key.send(200, "/api/v1/tenants/${scope.tenant}/workspaces").required("workspaces").values()
+            mismatches.expect(listOf(scope.workspace to "editor"), listed.map { it.text("id") to it.text("role") }) {
+                "the workspaces the key of ${scope.workspacePath} lists"
+            }
+            val elsewhere = (TENANTS + UNKNOWN_TENANT - scope.tenant).map { key.answer("/api/v1/tenants/$it/workspaces") }
+            mismatches.expect(listOf(404), elsewhere.map { it.status }.distinct()) { "the key of ${scope.workspacePath} in other tenants" }
+            mismatches.expect(1, elsewhere.distinct().size) { "the key of ${scope.workspacePath}: other tenants answer alike: $elsewhere" }
+            for ((other, foreign) in targets) {
+                if (other == scope) continue
+                for (probe in PROBES) {
+                    val where = "the key of ${scope.workspacePath}: ${probe.describe(foreign)}"
+                    val answer = key.answer(probe, foreign)
+                    mismatches.expect(404, answer.status) { "$where is refused" }
+                    mismatches.expect(key.answer(probe, foreign.missing()), answer) { "$where, as for unknown resources" }
+                    mismatches.expect(key.answer(probe, foreign.absent()), answer) { "$where, as in an unknown workspace" }
+                    mismatches.expect(404, key.answer(probe, foreign.nowhere()).status) { "$where, in an unknown tenant" }
+                    mismatches.expect(answer, key.answer(probe, foreign, forwarded(foreign))) { "$where, with forwarded and tenant headers" }
+                }
+            }
+        }
+        mismatches.assertNone("Keys are refused other workspaces' resources")
+    }
+
+    /**
      * An administrator who names, under its own workspace or model, a resource of another workspace: a branch, a version,
-     * a review, a set or one of its documents, a member, an invitation, a report definition, or the model in a grant.
-     * Each is answered as an unknown identifier is there, and changes nothing. The editing API records every attempt
+     * a review, a set or one of its documents, a member, an invitation, a report definition, a service principal or its
+     * key, or the model in a grant. Each is answered as an unknown identifier is there, and changes nothing. The editing API records every attempt
      * on the member's own model, rejected ones included (PD-18): a guess leaves the entries an unknown identifier
      * leaves, in the member's own workspace, and none in the other.
      */
@@ -272,10 +316,11 @@ class HostedTenantBoundaryIntegrationTest {
     /**
      * Gives [scope] what its members make, the way they make it: the administrator publishes a metamodel set (PD-16), an
      * operator stores the model on it and binds it with each member's graph grants, and the administrator then creates
-     * a branch, submits a change set (PD-08), shares a report definition and invites an address.
+     * a branch, submits a change set (PD-08), shares a report definition, invites an address and creates a service
+     * principal, an editor of the model (PD-23). With the target goes the service principal's key.
      */
     private fun prepare(scope: Scope, admin: Actor, postgres: PostgreSQLContainer, issuer: String, codec: PassThroughCodec,
-                        gitRoot: Path, bundles: Path): Target {
+                        gitRoot: Path, bundles: Path): Pair<Target, String> {
         val set = admin.send(201, "${scope.workspacePath}/asset-bundles", "POST", publication(scope.tenant, scope.workspace, "boundary"))
         val (main, seed) = PublishedModelStore.git(gitRoot).use { store ->
             val branch = store.provisionNormalized(scope.tenant, scope.model, model(scope), "trig", CanonicalModelCodec(codec.entry, bundles),
@@ -291,6 +336,10 @@ class HostedTenantBoundaryIntegrationTest {
         val directory = admin.send(201, "${scope.workspacePath}/members/invitations", "POST",
             encode(mapOf("email" to "${scope.tenant}.${scope.workspace}@example.test", "role" to "viewer", "grants" to emptyList<Any>())),
             admin.send(200, "${scope.workspacePath}/members").text("revision"))
+        val robot = admin.send(201, "${scope.workspacePath}/service-principals", "POST",
+            encode(mapOf("name" to "Boundary robot", "role" to "editor", "grants" to listOf(grant(scope.model, write = true)))),
+            admin.send(200, "${scope.workspacePath}/service-principals").text("revision"))
+        val created = robot.required("created")
         return Target(
             tenant = scope.tenant, workspace = scope.workspace, model = scope.model,
             main = main, branch = branch, version = seed, review = review.text("id"), candidate = review.text("candidateSha256"),
@@ -298,7 +347,8 @@ class HostedTenantBoundaryIntegrationTest {
             definition = reports.text("created"), invitation = directory.required("created").text("id"),
             member = directory.required("members").values().single { it.text("subject") == admin.subject }.text("id"),
             grant = scope.model, members = directory.text("revision"), definitions = reports.text("revision"),
-        )
+            servicePrincipal = created.text("servicePrincipalId"), key = created.text("keyId"), servicePrincipals = robot.text("revision"),
+        ) to created.text("key")
     }
 
     /**
@@ -361,13 +411,15 @@ class HostedTenantBoundaryIntegrationTest {
 
     /**
      * What a request names: a workspace and its model, resources of theirs, and the revisions a write sends in If-Match.
-     * [grant] is the model a member's grant names. A member who guesses sends what the workspace's own members send.
+     * [grant] is the model a member's grant names, and [key] the id of a service principal's key. A member who guesses
+     * sends what the workspace's own members send.
      */
     private data class Target(
         val tenant: String, val workspace: String, val model: String,
         val main: String, val branch: String, val version: String, val review: String, val candidate: String,
         val bundle: String, val pin: String, val document: String, val definition: String, val invitation: String,
         val member: String, val grant: String, val members: String, val definitions: String,
+        val servicePrincipal: String, val key: String, val servicePrincipals: String,
     ) {
         val workspacePath get() = "/api/v1/tenants/$tenant/workspaces/$workspace"
         val modelPath get() = "/api/v1/tenants/$tenant/models/$model"
@@ -375,10 +427,14 @@ class HostedTenantBoundaryIntegrationTest {
         /** The same requests in this workspace, for resources that do not exist. */
         fun missing() = copy(main = "branch-$ABSENT", branch = "branch-$ABSENT", version = "version-$ABSENT",
             review = "review-$ABSENT", candidate = "c".repeat(64), bundle = "a".repeat(64), pin = "b".repeat(64),
-            document = "d".repeat(64), definition = ABSENT, invitation = ABSENT, member = "oidc-" + "e".repeat(64), grant = "absent")
+            document = "d".repeat(64), definition = ABSENT, invitation = ABSENT, member = "oidc-" + "e".repeat(64), grant = "absent",
+            servicePrincipal = ABSENT, key = ABSENT)
+
+        /** The same requests in this tenant, in a workspace and a model that do not exist. */
+        fun absent() = copy(workspace = "atlas", model = "absent")
 
         /** The same requests in a tenant, a workspace and a model that do not exist. */
-        fun nowhere() = copy(tenant = UNKNOWN_TENANT, workspace = "atlas", model = "absent")
+        fun nowhere() = absent().copy(tenant = UNKNOWN_TENANT)
     }
 
     /** What a request names below a workspace or a model, taken from another target into one. */
@@ -393,6 +449,8 @@ class HostedTenantBoundaryIntegrationTest {
         INVITATION({ into, from -> into.copy(invitation = from.invitation) }),
         MEMBER({ into, from -> into.copy(member = from.member) }),
         GRANT({ into, from -> into.copy(grant = from.grant) }),
+        SERVICE_PRINCIPAL({ into, from -> into.copy(servicePrincipal = from.servicePrincipal) }),
+        KEY({ into, from -> into.copy(key = from.key) }),
     }
 
     /**
@@ -409,6 +467,9 @@ class HostedTenantBoundaryIntegrationTest {
 
     /** What a request was answered: its status, media type and body, without the time and path a framework error adds. */
     private data class Answer(val status: Int, val type: String?, val body: String) {
+        /** The code of an error the API answers in JSON. */
+        val code: String? get() = runCatching { json.readTree(body).path("code").stringValue() }.getOrNull()
+
         companion object {
             fun of(response: HttpResponse<ByteArray>): Answer {
                 val type = response.headers().firstValue("Content-Type").orElse(null)
@@ -420,23 +481,31 @@ class HostedTenantBoundaryIntegrationTest {
         }
     }
 
-    /** A signed-in account: its browser and its session's CSRF token. */
-    private class Actor(val subject: String, val browser: HostedTestBrowser, val csrf: HostedCsrf) {
+    /**
+     * A signed-in account, with its browser and its session's CSRF token; or a program, with a service principal's
+     * [key] and no session, which sends no CSRF token (PD-23).
+     */
+    private class Actor(val subject: String, val browser: HostedTestBrowser, val csrf: HostedCsrf?, val key: String? = null) {
+        private val authorization = key?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
+
         /** A request as a page of the account sends it: a write with the session's CSRF token and the revision it read. */
         fun send(status: Int, path: String, method: String = "GET", body: String? = null, ifMatch: String? = null): JsonNode {
-            val headers = ifMatch?.let { mapOf("If-Match" to "\"$it\"") }.orEmpty()
-            val response = browser.expectResponse(status, path, method, body, csrf.takeIf { method != "GET" }, headers)
+            val headers = authorization + ifMatch?.let { mapOf("If-Match" to "\"$it\"") }.orEmpty()
+            val response = browser.expectResponse(status, path, method, body, csrf?.takeIf { method != "GET" }, headers)
             return json.readTree(response.body())
         }
 
+        fun answer(path: String): Answer = Answer.of(browser.response(path, headers = authorization))
+
         fun answer(probe: Probe, target: Target, headers: Map<String, String> = emptyMap()): Answer {
-            val sent = buildMap<String, String> {
+            val sent = buildMap {
+                putAll(authorization)
                 probe.accept?.let { put("Accept", it) }
                 probe.ifMatch?.let { put("If-Match", "\"${it(target)}\"") }
                 putAll(headers)
             }
             return Answer.of(browser.response(probe.path(target), probe.method, probe.body?.invoke(target),
-                csrf.takeIf { probe.method != "GET" }, sent))
+                csrf?.takeIf { probe.method != "GET" }, sent))
         }
     }
 
@@ -446,6 +515,10 @@ class HostedTenantBoundaryIntegrationTest {
 
         fun signIn(app: ConfigurableApplicationContext, issuer: SyntheticOidcIssuer, subject: String): Actor =
             browser(app).also(opened::add).let { Actor(subject, it, it.login(issuer, subject)) }
+
+        /** A program with the key of the service principal of [scope]: a client that never signed in. */
+        fun withKey(app: ConfigurableApplicationContext, scope: Scope, key: String): Actor =
+            Actor("key of ${scope.tenant}/${scope.workspace}", anonymous(app), null, key)
 
         fun anonymous(app: ConfigurableApplicationContext): HostedTestBrowser = browser(app).also(opened::add)
 
@@ -479,7 +552,10 @@ class HostedTenantBoundaryIntegrationTest {
             assertTrue(found.isEmpty(), "$check: ${found.size} mismatches\n" + found.take(40).joinToString("\n"))
     }
 
-    /** What the platform keeps: every table's rows, and every file of the model store, the Git outbox and the set directory. */
+    /**
+     * What the platform keeps: every table's rows, and every file of the model store, the Git outbox and the set
+     * directory. The minute a key was last used is left out: each request with the key records it, refused or not.
+     */
     private data class Stored(val tables: Map<String, String>, val files: Map<String, String>) {
         fun without(table: String) = copy(tables = tables - table)
 
@@ -491,9 +567,10 @@ class HostedTenantBoundaryIntegrationTest {
                     }
                 }
                 return Stored(tables.associateWith { table ->
+                    val row = if (table == "service_keys") "(to_jsonb(t) - 'last_used_at')::text" else "CAST(t AS text)"
                     connection.createStatement().use { statement ->
                         statement.executeQuery("""
-                            SELECT count(*) || ' ' || coalesce(md5(string_agg(CAST(t AS text), E'\n' ORDER BY CAST(t AS text))), '')
+                            SELECT count(*) || ' ' || coalesce(md5(string_agg($row, E'\n' ORDER BY $row)), '')
                               FROM public."$table" t
                         """.trimIndent()).use { rows -> rows.next(); rows.getString(1) }
                     }
@@ -509,57 +586,6 @@ class HostedTenantBoundaryIntegrationTest {
     private data class AuditEntry(val id: Long, val tenant: String, val workspace: String, val model: String?, val subject: String,
                                   val action: String, val outcome: String) {
         val shape get() = listOf(tenant, workspace, model, subject, action, outcome)
-    }
-
-    /**
-     * A model codec that keeps a model as it is given: it answers the model and graph IRIs it finds and pins a sealed
-     * set by its index, as the platform's codec does, and finds nothing to report. The routes that need a codec run
-     * with it; what the kernel makes of a model is not what this suite checks.
-     */
-    private class PassThroughCodec(folder: Path) {
-        val entry: Path = folder.resolve("model-codec.cjs").also { Files.writeString(it, SCRIPT) }
-
-        private companion object {
-            val SCRIPT = """
-                'use strict';
-                const fs = require('node:fs');
-                const path = require('node:path');
-                const crypto = require('node:crypto');
-                const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-                const BUNDLED = sha256('pass-through bundled assets');
-                const ROLES = ['model', 'semantic', 'views', 'provenance'];
-
-                // A sealed set is pinned by its index, once every document has the SHA-256 the index gives it.
-                function pin(directory, bundleId) {
-                  if (bundleId === 'la-gram-bundled') return BUNDLED;
-                  const index = fs.readFileSync(path.join(directory, bundleId + '.json'));
-                  for (const document of JSON.parse(index.toString('utf8')).documents) {
-                    if (sha256(fs.readFileSync(path.join(directory, document.path))) !== document.sha256)
-                      throw new Error('A sealed metamodel document failed its SHA-256 check.');
-                  }
-                  return sha256('pass-through\n' + bundleId + '\n' + sha256(index));
-                }
-
-                function answer(request) {
-                  if (request.describe) return { bundledAssetsSha256: BUNDLED, earlierBundledAssetsSha256: [] };
-                  const assetBundle = { id: request.bundleId, sha256: pin(request.bundleDirectory, request.bundleId) };
-                  if (request.inspect) {
-                    const index = JSON.parse(fs.readFileSync(path.join(request.bundleDirectory, request.bundleId + '.json'), 'utf8'));
-                    return { assetBundle, bundledAssetsSha256: BUNDLED,
-                      metamodels: [{ iri: index.documents[0].iri, name: 'Boundary', version: '1.0' }] };
-                  }
-                  const input = fs.readFileSync(request.input, 'utf8');
-                  const namespace = /<([^<>\s]*\/)graph\/model>/.exec(input)[1];
-                  fs.writeFileSync(request.output, input);
-                  const converted = { assetBundle, bundledAssetsSha256: BUNDLED, modelIri: namespace + 'model',
-                    graphs: Object.fromEntries(ROLES.map(role => [role, namespace + 'graph/' + role])) };
-                  if (request.reportValidation) converted.validation = { blocked: false, findings: [] };
-                  return converted;
-                }
-
-                process.stdout.write(JSON.stringify(answer(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')))));
-            """.trimIndent() + "\n"
-        }
     }
 
     private companion object {
@@ -597,7 +623,8 @@ class HostedTenantBoundaryIntegrationTest {
         val GUESSED_AFTER = GUESSED.replace("\"Guessed\"", "\"Guessed again\"")
 
         /** A request of each route of each hosted family: workspaces and models, versions and their exports, members and
-         * invitations, report definitions, metamodel sets and their documents, Git, and editing. */
+         * invitations, service principals and their keys, report definitions, metamodel sets and their documents, Git,
+         * and editing. */
         val PROBES: List<Probe> = listOf(
             Probe("GET", 200, emptySet()) { it.workspacePath },
             Probe("PATCH", null, emptySet(), body = { encode(mapOf("name" to "Renamed by a guess")) }) { it.workspacePath },
@@ -628,6 +655,23 @@ class HostedTenantBoundaryIntegrationTest {
             }) { "${it.workspacePath}/members/invitations" },
             Probe("DELETE", null, setOf(Leaf.INVITATION), ifMatch = { it.members }) {
                 "${it.workspacePath}/members/invitations/${it.invitation}"
+            },
+
+            Probe("GET", 200, emptySet()) { "${it.workspacePath}/service-principals" },
+            Probe("POST", null, setOf(Leaf.GRANT), ifMatch = { it.servicePrincipals }, body = {
+                encode(mapOf("name" to "Guessed robot", "role" to "viewer", "grants" to listOf(grant(it.grant))))
+            }) { "${it.workspacePath}/service-principals" },
+            Probe("PUT", null, setOf(Leaf.SERVICE_PRINCIPAL), ifMatch = { it.servicePrincipals }, body = {
+                encode(mapOf("name" to "Renamed robot", "role" to "viewer", "grants" to emptyList<Any>()))
+            }) { "${it.workspacePath}/service-principals/${it.servicePrincipal}" },
+            Probe("DELETE", null, setOf(Leaf.SERVICE_PRINCIPAL), ifMatch = { it.servicePrincipals }) {
+                "${it.workspacePath}/service-principals/${it.servicePrincipal}"
+            },
+            Probe("POST", null, setOf(Leaf.SERVICE_PRINCIPAL), ifMatch = { it.servicePrincipals }) {
+                "${it.workspacePath}/service-principals/${it.servicePrincipal}/keys"
+            },
+            Probe("DELETE", null, setOf(Leaf.SERVICE_PRINCIPAL, Leaf.KEY), ifMatch = { it.servicePrincipals }) {
+                "${it.workspacePath}/service-principals/${it.servicePrincipal}/keys/${it.key}"
             },
 
             Probe("GET", 200, emptySet()) { "${it.modelPath}/report-definitions" },
@@ -692,8 +736,10 @@ class HostedTenantBoundaryIntegrationTest {
         fun change(base: String, removed: String, added: String, extra: Map<String, Any> = emptyMap()) =
             encode(mapOf("baseVersion" to base, "removed" to part(removed), "added" to part(added)) + extra)
 
-        fun grant(model: String) = mapOf("modelId" to model, "readRoles" to listOf("model", "semantic", "views", "provenance"),
-            "writeRoles" to emptyList<String>())
+        fun grant(model: String, write: Boolean = false): Map<String, Any> {
+            val graphs = listOf("model", "semantic", "views", "provenance")
+            return mapOf("modelId" to model, "readRoles" to graphs, "writeRoles" to if (write) graphs else emptyList())
+        }
 
         fun report(name: String) = encode(mapOf("name" to name, "assets" to "0".repeat(64), "definition" to mapOf("kind" to "element-list")))
 
@@ -718,17 +764,19 @@ class HostedTenantBoundaryIntegrationTest {
             return change(base, label("Payments"), label("Reviewed payments"))
         }
 
-        /** What a proxy, or a caller, could add to a request to name the target's tenant and an administrator of it (TEN-07). */
-        fun claims(target: Target): Map<String, String> {
+        /** What a proxy, or a caller, could add to a request to name the target's tenant and workspace (TEN-07). */
+        fun forwarded(target: Target): Map<String, String> = mapOf(
+            "X-Forwarded-For" to "203.0.113.7", "X-Forwarded-Host" to "platform.boundary.example.org", "X-Forwarded-Proto" to "https",
+            "X-Forwarded-Prefix" to "/api/v1/tenants/${target.tenant}",
+            "Forwarded" to "for=203.0.113.7;host=platform.boundary.example.org;proto=https",
+            "X-Tenant-Id" to target.tenant, "X-Workspace-Id" to target.workspace,
+        )
+
+        /** An unsigned token a caller could make, claiming an administrator of the target's workspace (TEN-07). */
+        fun forged(target: Target): String {
             fun segment(value: Map<String, Any>) = Base64.getUrlEncoder().withoutPadding().encodeToString(json.writeValueAsBytes(value))
-            val token = segment(mapOf("alg" to "none", "typ" to "JWT")) + "." +
+            return segment(mapOf("alg" to "none", "typ" to "JWT")) + "." +
                 segment(mapOf("sub" to "admin", "tenant" to target.tenant, "workspace" to target.workspace, "role" to "administrator")) + "."
-            return mapOf(
-                "X-Forwarded-For" to "203.0.113.7", "X-Forwarded-Host" to "platform.boundary.example.org", "X-Forwarded-Proto" to "https",
-                "X-Forwarded-Prefix" to "/api/v1/tenants/${target.tenant}",
-                "Forwarded" to "for=203.0.113.7;host=platform.boundary.example.org;proto=https",
-                "X-Tenant-Id" to target.tenant, "X-Workspace-Id" to target.workspace, "Authorization" to "Bearer $token",
-            )
         }
 
         fun lastAudit(connection: Connection): Long = connection.createStatement().use { statement ->

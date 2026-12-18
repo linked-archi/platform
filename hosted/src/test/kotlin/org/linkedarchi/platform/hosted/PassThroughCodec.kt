@@ -1,0 +1,55 @@
+package org.linkedarchi.platform.hosted
+
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * A model codec that keeps a model as it is given: it answers the model and graph IRIs it finds and pins a sealed set by
+ * its index, as the platform's codec does, and finds nothing to report. The routes that need a codec run with it; what
+ * the kernel makes of a model is not what the suites that use it check, so they need neither the kernel nor la-gram.
+ */
+internal class PassThroughCodec(folder: Path) {
+    val entry: Path = folder.resolve("model-codec.cjs").also { Files.writeString(it, SCRIPT) }
+
+    private companion object {
+        val SCRIPT = """
+            'use strict';
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const crypto = require('node:crypto');
+            const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+            const BUNDLED = sha256('pass-through bundled assets');
+            const ROLES = ['model', 'semantic', 'views', 'provenance'];
+
+            // A sealed set is pinned by its index, once every document has the SHA-256 the index gives it.
+            function pin(directory, bundleId) {
+              if (bundleId === 'la-gram-bundled') return BUNDLED;
+              const index = fs.readFileSync(path.join(directory, bundleId + '.json'));
+              for (const document of JSON.parse(index.toString('utf8')).documents) {
+                if (sha256(fs.readFileSync(path.join(directory, document.path))) !== document.sha256)
+                  throw new Error('A sealed metamodel document failed its SHA-256 check.');
+              }
+              return sha256('pass-through\n' + bundleId + '\n' + sha256(index));
+            }
+
+            function answer(request) {
+              if (request.describe) return { bundledAssetsSha256: BUNDLED, earlierBundledAssetsSha256: [] };
+              const assetBundle = { id: request.bundleId, sha256: pin(request.bundleDirectory, request.bundleId) };
+              if (request.inspect) {
+                const index = JSON.parse(fs.readFileSync(path.join(request.bundleDirectory, request.bundleId + '.json'), 'utf8'));
+                return { assetBundle, bundledAssetsSha256: BUNDLED,
+                  metamodels: [{ iri: index.documents[0].iri, name: 'Boundary', version: '1.0' }] };
+              }
+              const input = fs.readFileSync(request.input, 'utf8');
+              const namespace = /<([^<>\s]*\/)graph\/model>/.exec(input)[1];
+              fs.writeFileSync(request.output, input);
+              const converted = { assetBundle, bundledAssetsSha256: BUNDLED, modelIri: namespace + 'model',
+                graphs: Object.fromEntries(ROLES.map(role => [role, namespace + 'graph/' + role])) };
+              if (request.reportValidation) converted.validation = { blocked: false, findings: [] };
+              return converted;
+            }
+
+            process.stdout.write(JSON.stringify(answer(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')))));
+        """.trimIndent() + "\n"
+    }
+}

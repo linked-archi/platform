@@ -8,8 +8,6 @@ import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
-import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -29,8 +27,7 @@ internal class HostedModelApi(
     private val turtleExportSlots = Semaphore(2)
 
     @GetMapping("/workspaces/{workspaceId}/models")
-    fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, @AuthenticationPrincipal user: OidcUser): Map<String, Any> {
-        val principal = user.hostedPrincipal()
+    fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, principal: HostedPrincipal): Map<String, Any> {
         workspaces.find(tenantId, workspaceId, principal) ?: missing()
         return mapOf("models" to registry.list(tenantId, workspaceId, principal).map {
             mapOf("id" to it.id, "workspaceId" to it.workspaceId, "modelIri" to it.modelIri)
@@ -38,8 +35,8 @@ internal class HostedModelApi(
     }
 
     @GetMapping("/models/{modelId}/editing-access")
-    fun editingAccess(@PathVariable tenantId: String, @PathVariable modelId: String, @AuthenticationPrincipal user: OidcUser) =
-        withModel(tenantId, modelId, user) { _, binding ->
+    fun editingAccess(@PathVariable tenantId: String, @PathVariable modelId: String, principal: HostedPrincipal) =
+        withModel(tenantId, modelId, principal) { _, binding ->
             val writable = binding.editingEnabled && backends.codec != null && binding.writeRoles.isNotEmpty()
             val fullRead = binding.readRoles == hostedGraphRoles
             // Git holds the complete model: its controls are offered with the grants the Git requests check.
@@ -54,33 +51,37 @@ internal class HostedModelApi(
             val sets = mapOf("assetBundles" to mapOf(
                 "publish" to assetBundles.publishes(tenantId, binding.workspaceId, binding.role),
                 "adopt" to (assetBundles.offered && writable && binding.canDraft && fullRead && binding.writeRoles == hostedGraphRoles)))
+            // A key never administers and never saves directly, whatever its role (PD-23).
+            val administers = managesMembers(binding.role) && !principal.isService
             bound + reports + sets + mapOf("propose" to (writable && binding.canDraft),
                 "publish" to (writable && binding.canReview && binding.readRoles == hostedGraphRoles),
                 "workspaceId" to binding.workspaceId, "reviewPolicy" to binding.reviewPolicy,
-                "manageReviewPolicy" to (binding.role == "administrator"),
-                "manageMembers" to managesMembers(binding.role),
-                "directSave" to (writable && binding.canDraft && binding.readRoles == hostedGraphRoles && binding.reviewPolicy == "optional"))
+                "manageReviewPolicy" to administers,
+                "manageMembers" to administers,
+                "manageServicePrincipals" to administers,
+                "directSave" to (writable && binding.canDraft && binding.readRoles == hostedGraphRoles &&
+                    binding.reviewPolicy == "optional" && !principal.isService))
         }
 
     @GetMapping("/models/{modelId}/branches")
-    fun branches(@PathVariable tenantId: String, @PathVariable modelId: String, @AuthenticationPrincipal user: OidcUser) =
-        withModel(tenantId, modelId, user) { store, _ -> mapOf("branches" to store.branches(tenantId, modelId)) }
+    fun branches(@PathVariable tenantId: String, @PathVariable modelId: String, principal: HostedPrincipal) =
+        withModel(tenantId, modelId, principal) { store, _ -> mapOf("branches" to store.branches(tenantId, modelId)) }
 
     @GetMapping("/models/{modelId}/branches/{branchId}")
     fun branch(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
-               @AuthenticationPrincipal user: OidcUser) = withModel(tenantId, modelId, user) { store, _ ->
+               principal: HostedPrincipal) = withModel(tenantId, modelId, principal) { store, _ ->
         store.branches(tenantId, modelId).firstOrNull { it["id"] == branchId } ?: missing()
     }
 
     @GetMapping("/models/{modelId}/versions/{versionId}")
     fun version(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
-                @AuthenticationPrincipal user: OidcUser) = publishedVersion(tenantId, modelId, versionId, user).manifest
+                principal: HostedPrincipal) = publishedVersion(tenantId, modelId, versionId, principal).manifest
 
     @GetMapping("/models/{modelId}/versions/{versionId}/rdf", produces = ["application/trig"])
     fun rdf(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
-            @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> = ResponseEntity.ok()
+            principal: HostedPrincipal): ResponseEntity<ByteArray> = ResponseEntity.ok()
         .contentType(MediaType.parseMediaType("application/trig; charset=UTF-8"))
-        .body(publishedVersion(tenantId, modelId, versionId, user).trig.toByteArray(Charsets.UTF_8))
+        .body(publishedVersion(tenantId, modelId, versionId, principal).trig.toByteArray(Charsets.UTF_8))
 
     /**
      * The index of the metamodel bundle a version pins beside the bundled assets, byte for byte: the pin covers
@@ -88,24 +89,24 @@ internal class HostedModelApi(
      */
     @GetMapping("/models/{modelId}/versions/{versionId}/asset-bundle", produces = ["application/json"])
     fun assetBundle(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
-                    @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> =
-        withBundle(tenantId, modelId, versionId, user) { bundleId ->
+                    principal: HostedPrincipal): ResponseEntity<ByteArray> =
+        withBundle(tenantId, modelId, versionId, principal) { bundleId ->
             ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(backends.bundles.index(bundleId))
         }
 
     /** One document of that bundle, named by the SHA-256 its index gives it. */
     @GetMapping("/models/{modelId}/versions/{versionId}/asset-bundle/documents/{sha256}")
     fun assetDocument(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
-                      @PathVariable sha256: String, @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> =
-        withBundle(tenantId, modelId, versionId, user) { bundleId ->
+                      @PathVariable sha256: String, principal: HostedPrincipal): ResponseEntity<ByteArray> =
+        withBundle(tenantId, modelId, versionId, principal) { bundleId ->
             val document = backends.bundles.document(bundleId, sha256) ?: missing()
             ResponseEntity.ok().contentType(rdfType(document.path)).body(document.bytes)
         }
 
     @GetMapping("/models/{modelId}/versions/{versionId}/turtle", produces = ["text/turtle"])
     fun turtle(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
-               @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> =
-        withModel(tenantId, modelId, user) { store, binding ->
+               principal: HostedPrincipal): ResponseEntity<ByteArray> =
+        withModel(tenantId, modelId, principal) { store, binding ->
             requireCompleteScope(binding)
             val codec = backends.codec ?: throw unavailable()
             if (!turtleExportSlots.tryAcquire())
@@ -121,7 +122,7 @@ internal class HostedModelApi(
 
     @GetMapping("/models/{modelId}/versions/{versionId}/storage-manifest")
     fun storageManifest(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable versionId: String,
-                        @AuthenticationPrincipal user: OidcUser) = withModel(tenantId, modelId, user) { store, binding ->
+                        principal: HostedPrincipal) = withModel(tenantId, modelId, principal) { store, binding ->
         if (binding.role != "administrator")
             throw ResponseStatusException(HttpStatus.FORBIDDEN, "Storage manifests require a workspace administrator.")
         requireCompleteScope(binding)
@@ -140,11 +141,11 @@ internal class HostedModelApi(
             .body(mapOf("code" to code, "message" to (failure.reason ?: code)))
     }
 
-    private fun publishedVersion(tenantId: String, modelId: String, versionId: String, user: OidcUser): PublishedModelVersion =
-        withModel(tenantId, modelId, user) { store, binding -> store.version(tenantId, modelId, versionId, binding.readRoles) ?: missing() }
+    private fun publishedVersion(tenantId: String, modelId: String, versionId: String, principal: HostedPrincipal): PublishedModelVersion =
+        withModel(tenantId, modelId, principal) { store, binding -> store.version(tenantId, modelId, versionId, binding.readRoles) ?: missing() }
 
-    private fun <T> withBundle(tenantId: String, modelId: String, versionId: String, user: OidcUser, read: (String) -> T): T {
-        val pin = publishedVersion(tenantId, modelId, versionId, user).manifest.getValue("assetBundle") as Map<*, *>
+    private fun <T> withBundle(tenantId: String, modelId: String, versionId: String, principal: HostedPrincipal, read: (String) -> T): T {
+        val pin = publishedVersion(tenantId, modelId, versionId, principal).manifest.getValue("assetBundle") as Map<*, *>
         val bundleId = pin["id"] as String
         // A version on the bundled assets alone has no bundle of its own.
         if (bundleId == BUNDLED_ASSETS) missing()
@@ -158,9 +159,9 @@ internal class HostedModelApi(
         }
     }
 
-    private fun <T> withModel(tenantId: String, modelId: String, user: OidcUser,
+    private fun <T> withModel(tenantId: String, modelId: String, principal: HostedPrincipal,
                               read: (PublishedModelStore, HostedModelBinding) -> T): T {
-        val binding = registry.find(tenantId, modelId, user.hostedPrincipal()) ?: missing()
+        val binding = registry.find(tenantId, modelId, principal) ?: missing()
         val store = backends.store(binding.backend) ?: throw unavailable()
         return try {
             if (store.modelIri(tenantId, modelId) != binding.modelIri) throw unavailable()

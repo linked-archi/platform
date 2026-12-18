@@ -35,6 +35,7 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-20](#pd-20) | Independent model branches and reviewed graph-aware merges | Accepted, 2026-12-15 | — |
 | [PD-21](#pd-21) | Administration edits extensions in the Metamodel Studio's own page | Accepted, 2026-12-15 | — |
 | [PD-22](#pd-22) | The workspace may take a newer kernel before la-gram's packages are released on it | Accepted, 2026-12-17 | — |
+| [PD-23](#pd-23) | Service principals belong to a workspace, get keys from its administrators, and only propose | Accepted, 2026-12-18 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -796,3 +797,88 @@ or a pre-release of them under npm's `next`. Since then:
 - *Pack the canvas and the session from la-gram's `main` for the workspace*: a build of la-gram that no la-gram
   release names, which PD-19 excludes.
 - *npm's `legacy-peer-deps`*: it turns off peer resolution for every package, not for these two only.
+
+## PD-23 Service principals belong to a workspace, get keys from its administrators, and only propose {#pd-23}
+
+**Status:** Accepted, 2026-12-18.
+
+**Context.** TEN-03 gives machine principals explicit grants, and TEN-04 has machine credentials issued, rotated and
+revoked, with their last use and audit: a revoked credential is refused on the next authorized operation, and an
+issued one is not returned by ordinary reads. Until then:
+
+- Every tenant route took its account from the browser's OIDC session, and every write needed the session's CSRF
+  token. A program could act only with a person's session.
+- A member is an account of the identity provider with a role and grants in a workspace, and the checks of
+  membership and grants need only its issuer and subject.
+- The identity provider could issue client credentials to programs instead. Issuing and rotating them would then
+  be done in each provider's console, by whoever administers it; their last use would be recorded in two places;
+  and a program could be told from a person only by claims that differ from one provider to another.
+
+**Decision.**
+
+- **A service principal is a program's identity in one workspace.** A workspace administrator creates it, with a
+  name, a role and grants. The workspace owns it: it stays when the member who created it leaves. Its issuer is
+  `urn:linked-archi:service-principal`, which no OIDC issuer can be, and its subject is its id, a UUID. Its
+  membership and grants are rows of the same tables as a member's, so every check of a member applies to it.
+- **It reads, queries and proposes.**
+  - Its role is viewer, analyst or editor.
+  - It reads only the models it has a grant on, also a model that requires no grants, so a model bound to the
+    workspace later is not open to it.
+  - Its changes are proposals that a person reviews and publishes, also where the workspace's review is optional
+    (MOD-06).
+  - It never administers. Members, invitations, service principals, keys and the workspace's settings are refused
+    to every key, so a key never makes another key or keeps itself in force.
+  - Its editing actor id is `svc-` and a digest, where a person's is `oidc-` and a digest: reviews, versions and
+    Git show that a program wrote the change.
+- **Keys from the workspace's administrators.**
+  - A key is `lask_` and 43 base64url characters, 32 random bytes. The prefix tells it from a JWT, and a secret
+    scanner can be given a pattern for it.
+  - It is shown once, in the answer that issues it, which no cache keeps. The platform keeps its SHA-256, and its
+    last four characters as a hint.
+  - Every key expires, after 30, 90 or 365 days, 90 by default.
+  - A service principal has at most two keys in force: a program moves to a new key, then the old one is revoked.
+  - A key's last use is recorded to the minute.
+- **In the `Authorization` header, on the API's tenant routes.**
+  - A request under `/api/` with an `Authorization: Bearer` header is authenticated by its key alone, with no
+    session, no sign-in and no CSRF token. A browser cannot send that header to another origin without a CORS
+    preflight, which the platform does not answer.
+  - A key is read from that header only, never from an address or a form.
+  - An unknown, revoked or expired key gets HTTP 401 `invalid_token`, also beside a valid session.
+  - A key gets HTTP 403 on any other route under `/api/`. Outside `/api/` the header is not read.
+  - Under another tenant's or workspace's paths a key gets the answer an unknown identifier gets (TEN-07).
+- **Audited.** Creating, changing and removing a service principal, and issuing and revoking a key, are audit
+  events of their own. A key's requests are audited as a member's are, with the service principal as the actor
+  and the key's id in the event's details.
+
+**Consequences.**
+
+- The hosted service has six routes for a workspace's service principals and their keys, with a list revision
+  and `If-Match` as the member routes have, and the model's `editing-access` reports `manageServicePrincipals`.
+  The member list leaves service principals out. [Hosted foundation](hosted-foundation.md#give-a-program-a-key)
+  describes them.
+- The Editing API's description has a `serviceKey` security scheme on each operation that accepts a key.
+- Migration V11 adds two tables, and a trigger that keeps a service principal's membership to its own workspace
+  and to the three roles. It changes no existing table or row.
+- A revocation applies from the next request: a request authenticated before it still completes, as a member's
+  does after a role change. A change to service principals waits for a model write in progress.
+- One person can pass four-eyes review with a key: an administrator can issue a key, propose a change with it,
+  and publish that change as a curator. The audit shows the three steps. Refusing publication to the member who
+  issued the key that wrote the change remains possible if that is not enough.
+- Workspace's Administration gets a section for service principals, with the key shown once to copy.
+- How long revoked and expired keys and removed service principals are kept is open, as is the retention of spent
+  invitations. No secret is in them.
+- Not in this decision: service principals of a whole tenant, which need tenant administrators (TEN-06); access
+  tokens from the identity provider, for MCP's remote clients (MCP-06) and for a host that embeds the workspace
+  with its own sign-in ([PD-13](#pd-13)); quotas, and scopes narrower than a role and its grants. The identity
+  provider's tokens can be checked later on the same filter chain, ending in the same kind of principal.
+
+**Alternatives.**
+
+- *Personal keys, each acting as its member*: a key would carry every right its person has, publishing included,
+  and would end when the person leaves; TEN-03 asks for machine principals with grants of their own.
+- *Client credentials from the identity provider, with the program added as a member*: the platform keeps no
+  secret, but issuing and rotating are done in each provider's console, the last use is recorded in two places,
+  and the rules above would depend on claims that differ by provider. Kept for MCP's remote clients and embedding
+  hosts.
+- *Service principals of a whole tenant*: they need tenant administrators, which the platform does not have yet. A
+  service principal's primary key does not name its workspace, so they can come later without changing it.

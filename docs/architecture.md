@@ -69,11 +69,11 @@ Browser login uses an OIDC authorization flow and server-side session with HttpO
 | Viewer | Read permitted datasets, approved views and their permitted exports |
 | Analyst | Viewer plus bounded workbench queries, manual executions and artifact drafts/tests |
 | Curator | Analyst plus source/import management, definition publication, derived-output publication and schedules |
-| Workspace administrator | Curator plus workspace membership, policy, retention and deletion |
+| Workspace administrator | Curator plus workspace membership, service principals and their keys, policy, retention and deletion |
 | Tenant administrator | Tenant membership, workspaces, permitted integrations, quotas and machine grants |
 | Platform operator | Provision/deploy/recover infrastructure; content access requires an explicit audited support grant |
 
-Machine principals receive capabilities and workspace/dataset grants. Membership and dependency authorization are checked on every execution/download. Cache keys include tenant, effective grants, dataset revision, artifact revision and parameters; revocation invalidates or bypasses stale authorization caches.
+Machine principals are service principals with keys ([PD-23](decisions.md#pd-23)). A workspace's administrators create them first, for their own workspace, with a viewer, analyst or editor role; service principals of a whole tenant come with tenant administrators. Machine principals receive capabilities and workspace/dataset grants. Membership and dependency authorization are checked on every execution/download. Cache keys include tenant, effective grants, dataset revision, artifact revision and parameters; revocation invalidates or bypasses stale authorization caches.
 
 ## Storage model and graph identity
 
@@ -81,7 +81,7 @@ Propose **one RDF4J repository per tenant** for the shared baseline, with a dedi
 
 | PostgreSQL entity group | Principal data |
 | --- | --- |
-| `tenants`, `workspaces`, `principals`, `memberships`, `service_credentials`, `sessions` | Immutable IDs, ownership, roles, identity configuration, revocation and session state |
+| `tenants`, `workspaces`, `principals`, `memberships`, `service_principals`, `service_keys`, `sessions` | Immutable IDs, ownership, roles, identity configuration, revocation and session state |
 | `sources`, `source_revisions`, `connectors`, `schedules`, `secret_refs` | Typed settings, selected content, mapping revision, resolved source revision and last outcome |
 | `models`, `model_versions` | Stable source/model identity, immutable input/output references, bundle revision, publication generation |
 | `datasets`, `dataset_revisions`, `dataset_bindings`, `graph_manifests`, `graph_bindings` | Managed/live/snapshot mode, exact version dependencies and graph roles |
@@ -172,7 +172,7 @@ Paths are relative to `/api/v1/tenants/{tenantId}`. Check workspace scope on eve
 
 | Resource | Operations |
 | --- | --- |
-| `/workspaces`, `/memberships`, `/service-credentials` | Administration, rotation and revocation |
+| `/workspaces`, `/workspaces/{id}/members`, `/workspaces/{id}/service-principals` | Administration; issuing, rotating and revoking keys |
 | `/integrations`, `/integrations/{id}/test`, `/integrations/{id}/sync` | Configure/test sources, acquire, schedule |
 | `/imports`, `/jobs/{id}`, `/jobs/{id}/cancel` | Finalize import intent, progress, cancel |
 | `/models/{id}/versions`, `/datasets`, `/datasets/{id}/revisions` | History, compositions, live registrations, publication |

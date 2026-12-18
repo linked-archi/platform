@@ -6,8 +6,6 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.StandardCharsets.UTF_8
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
-import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
@@ -27,13 +25,12 @@ import tools.jackson.databind.json.JsonMapper
 @RequestMapping("/api/v1/tenants/{tenantId}/models/{modelId}/report-definitions")
 internal class HostedReportDefinitionsApi(private val definitions: ReportDefinitions) {
     @GetMapping
-    fun list(@PathVariable tenantId: String, @PathVariable modelId: String, @AuthenticationPrincipal user: OidcUser) =
-        user.hostedPrincipal().let { respond(200, definitions.list(tenantId, modelId, it), it) }
+    fun list(@PathVariable tenantId: String, @PathVariable modelId: String, principal: HostedPrincipal) =
+        respond(200, definitions.list(tenantId, modelId, principal), principal)
 
     @PostMapping(consumes = ["application/json"])
-    fun add(@PathVariable tenantId: String, @PathVariable modelId: String, @AuthenticationPrincipal user: OidcUser,
+    fun add(@PathVariable tenantId: String, @PathVariable modelId: String, principal: HostedPrincipal,
             @RequestHeader("If-Match", required = false) match: String?, request: HttpServletRequest): ResponseEntity<Map<String, Any?>> {
-        val principal = user.hostedPrincipal()
         val revision = revision(match)
         val body = readBody(request)
         val name = body.path("name").text()?.takeIf {
@@ -52,12 +49,11 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
 
     @DeleteMapping("/{definitionId}")
     fun remove(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable definitionId: String,
-               @AuthenticationPrincipal user: OidcUser, @RequestHeader("If-Match", required = false) match: String?) =
-        user.hostedPrincipal().let {
-            val revision = revision(match)
-            if (!uuid.matches(definitionId)) throw ReportDefinitionFailure(404, "not_found", "The requested resource was not found.")
-            respond(200, definitions.remove(tenantId, modelId, it, revision, definitionId), it)
-        }
+               principal: HostedPrincipal, @RequestHeader("If-Match", required = false) match: String?): ResponseEntity<Map<String, Any?>> {
+        val revision = revision(match)
+        if (!uuid.matches(definitionId)) throw ReportDefinitionFailure(404, "not_found", "The requested resource was not found.")
+        return respond(200, definitions.remove(tenantId, modelId, principal, revision, definitionId), principal)
+    }
 
     @ExceptionHandler(ReportDefinitionFailure::class)
     fun failure(failure: ReportDefinitionFailure): ResponseEntity<Map<String, String>> =
@@ -109,18 +105,6 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
         /** A node's text, or null for anything that is not a JSON string. */
         fun JsonNode.text(): String? = if (isString) stringValue() else null
 
-        /** Text the database keeps as it is: no NUL and no half of a surrogate pair. */
-        fun wellFormed(text: String): Boolean {
-            var index = 0
-            while (index < text.length) {
-                val c = text[index]
-                if (c == '\u0000' || c.isLowSurrogate()) return false
-                if (c.isHighSurrogate() && (++index >= text.length || !text[index].isLowSurrogate())) return false
-                index++
-            }
-            return true
-        }
-
         /** A record the platform can keep without reading into it: bounded nesting, no fractions, well-formed text. */
         fun plain(node: JsonNode, depth: Int): Boolean = when {
             node.isString -> wellFormed(node.stringValue())
@@ -131,4 +115,16 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
             else -> false
         }
     }
+}
+
+/** Text the database keeps as it is: no NUL and no half of a surrogate pair. */
+internal fun wellFormed(text: String): Boolean {
+    var index = 0
+    while (index < text.length) {
+        val c = text[index]
+        if (c == '\u0000' || c.isLowSurrogate()) return false
+        if (c.isHighSurrogate() && (++index >= text.length || !text[index].isLowSurrogate())) return false
+        index++
+    }
+    return true
 }

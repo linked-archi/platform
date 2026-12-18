@@ -26,17 +26,17 @@ internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
     }
 
     @GetMapping("/api/v1/tenants/{tenantId}/workspaces")
-    fun list(@PathVariable tenantId: String, @AuthenticationPrincipal user: OidcUser) =
-        mapOf("workspaces" to workspaces.list(tenantId, user.hostedPrincipal()))
+    fun list(@PathVariable tenantId: String, principal: HostedPrincipal) =
+        mapOf("workspaces" to workspaces.list(tenantId, principal))
 
     @GetMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}")
-    fun find(@PathVariable tenantId: String, @PathVariable workspaceId: String, @AuthenticationPrincipal user: OidcUser) =
-        workspaces.find(tenantId, workspaceId, user.hostedPrincipal()) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
+    fun find(@PathVariable tenantId: String, @PathVariable workspaceId: String, principal: HostedPrincipal) =
+        workspaces.find(tenantId, workspaceId, principal) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
 
     @PatchMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}")
     fun update(
         @PathVariable tenantId: String, @PathVariable workspaceId: String,
-        @AuthenticationPrincipal user: OidcUser, @RequestBody request: WorkspacePatch,
+        principal: HostedPrincipal, @RequestBody request: WorkspacePatch,
     ): WorkspaceMembership {
         val name = request.name?.let {
             it.trim().takeIf { value -> value.isNotEmpty() && value.length <= 120 && value.none(Char::isISOControl) }
@@ -47,7 +47,7 @@ internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
             listOfNotNull(request.reviewPolicy, request.expectedReviewPolicy).any { it !in reviewPolicies })
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Supply the new and expected review policies when changing policy.")
         return try {
-            workspaces.update(tenantId, workspaceId, user.hostedPrincipal(), name, request.reviewPolicy, request.expectedReviewPolicy)
+            workspaces.update(tenantId, workspaceId, principal, name, request.reviewPolicy, request.expectedReviewPolicy)
         } catch (_: WorkspaceNotFound) {
             throw ResponseStatusException(HttpStatus.NOT_FOUND)
         } catch (_: WorkspacePolicyChanged) {

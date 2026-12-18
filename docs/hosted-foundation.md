@@ -17,7 +17,9 @@ it belongs to and their resources only. A request that names another workspace's
 own tenant or the other one, is answered as for identifiers that do not exist, and changes no table and no
 stored file; forwarded headers and caller-supplied tenant claims change nothing. One session serves an
 account's workspaces in both tenants, with the role it holds in each, and a session left idle for its timeout
-ends (TEN-02). GitHub CI runs the same target.
+ends (TEN-02). Each workspace also has a service principal, and the suite repeats its requests with each one's
+key: a key reaches its own workspace's resources only, and a forged one is refused (TEN-04). GitHub CI runs the
+same target.
 
 ## Run with your issuer and database
 
@@ -78,12 +80,19 @@ COMMIT;
 | `DELETE /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/{memberId}` | Remove a member and their grants on the workspace's models |
 | `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/invitations` | Invite an e-mail address with a role and grants; the response carries the link's token once |
 | `DELETE /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/invitations/{invitationId}` | Revoke a pending invitation |
+| `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/service-principals` | As a workspace administrator: the service principals, their roles, model grants and keys, with the list's revision |
+| `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/service-principals` | Create a service principal with its role, grants and first key; the response carries the key once |
+| `PUT /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/service-principals/{servicePrincipalId}` | Replace a service principal's name, role and grants |
+| `DELETE /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/service-principals/{servicePrincipalId}` | Remove a service principal: revoke its keys, remove its membership and grants |
+| `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/service-principals/{servicePrincipalId}/keys` | Issue another key; the response carries it once |
+| `DELETE /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/service-principals/{servicePrincipalId}/keys/{keyId}` | Revoke a key |
 | `GET /invitations/{token}` | The invitation link: leads through sign-in to the invitation page |
 | `GET /invitations/current` and `POST /invitations/current` | The signed-in invitee's invitation page, and accepting it |
 | `POST /logout` | End the application session |
 
-Protected reads require an authenticated session, and writes require the session's CSRF header and token.
-Memberships are checked on each workspace request using the verified `(issuer, subject)` pair. Workspace
+Protected reads require an authenticated session, and writes require the session's CSRF header and token. A
+program sends a service principal's key instead, on the routes under `/api/v1/tenants`
+([Give a program a key](#give-a-program-a-key)). Memberships are checked on each workspace request using the verified `(issuer, subject)` pair. Workspace
 roles are `viewer`, `analyst`, `editor`, `curator` and `administrator`. A successful rename and its audit
 event commit together. The audit event records actor, tenant, workspace, operation, outcome and time.
 An operator provisions a workspace's first administrator. From then on its administrators
@@ -603,7 +612,8 @@ leaves the proposal pending for a curator. Merges, source refreshes and Git prop
 Full read access and write permission for each changed graph are required to publish.
 
 Use `workspaceId` and `manageReviewPolicy` from the model's editing-access response to find the settings.
-`manageMembers` reports whether the account [manages the members](#manage-members-and-model-access).
+`manageMembers` reports whether the account [manages the members](#manage-members-and-model-access), and
+`manageServicePrincipals` whether it [gives programs keys](#give-a-program-a-key).
 `reportDefinitions` is present for an account that reads the model's
 [shared report definitions](#share-report-definitions).
 Read `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}`. An administrator updates it with
@@ -616,7 +626,8 @@ Publication uses the exact candidate digest and reviewed branch head. A stale he
 conflict. A repeated successful publication returns the same immutable version.
 
 Clients may submit and remove model provenance quads within their grants. Those quads remain RDF claims
-made by the submitting client. The reviewer, author and audit actor come from the verified OIDC session.
+made by the submitting client. The reviewer, author and audit actor come from the verified OIDC session, or
+from the service principal of a [key](#give-a-program-a-key).
 The audit log is stored separately in PostgreSQL and includes the actor, model and applicable branch,
 review and version IDs. It records an attempt before a backend mutation and appends its outcome. A repeat
 publication has its own `repeated` outcome.
@@ -705,6 +716,92 @@ and `workspace.invitation.accept` audit events, which name the invitation and no
 
 Enabling editing on a model, requiring grants on it and binding it to a workspace remain operator
 settings.
+
+### Give a program a key
+
+A program, such as a scheduled import or an agent, acts in a workspace as a service principal: an identity of
+that workspace with a role and model grants, as a member has, and keys that the workspace's administrators
+issue ([PD-23](decisions.md#pd-23)). The administrators manage them through the service-principal requests
+of the [Editing API](../contracts/openapi-editing.json). The model's `editing-access` response reports
+`manageServicePrincipals` to the accounts that can.
+
+`GET …/workspaces/{workspaceId}/service-principals` lists the workspace's models, as the member list does,
+and its service principals in name order. Each has its `id`, `name`, `role`, `grants`, `createdAt`,
+`createdBy`, and `actorId`, the author id its changes carry. Each also lists its keys that are not revoked,
+with `id`, `hint`, `createdAt`, `createdBy`, `expiresAt` and, once used, `lastUsedAt`. The hint is the
+key's last four characters, shown as `lask_…AbCd`; the list never holds a key or its hash. The list carries
+a `revision`, also sent as the entity tag, and each change sends it in `If-Match` with the session CSRF
+header:
+
+```http
+POST /api/v1/tenants/example/workspaces/architecture/service-principals
+If-Match: "<revision>"
+
+{"name": "Nightly import", "role": "editor", "keyLifetimeDays": 90,
+  "grants": [{"modelId": "shop",
+    "readRoles": ["model", "semantic", "views", "provenance"],
+    "writeRoles": ["model", "semantic", "views"]}]}
+```
+
+The role is `viewer`, `analyst` or `editor`; a program never reviews, publishes or administers. A name has
+1 to 120 characters, no surrounding space and no control character, and is used once among the workspace's
+service principals, whatever its letter case. A second one is refused with HTTP 409
+`service_principal_exists`. The answer is HTTP 201 with the list and, this once, the new key under
+`created`, with `servicePrincipalId`, `keyId`, `key` and `expiresAt`, sent with `Cache-Control: no-store`.
+The platform keeps the key's SHA-256 and its hint only: a lost key is revoked and replaced.
+
+- `PUT …/service-principals/{servicePrincipalId}` replaces the name, role and grants together. A key's
+  lifetime is not among them: it is chosen when the key is issued.
+- `POST …/service-principals/{servicePrincipalId}/keys` issues another key, for `{"lifetimeDays": 30}`,
+  `90` or `365`, or for 90 days without a body. Every key expires.
+- `DELETE …/service-principals/{servicePrincipalId}/keys/{keyId}` revokes a key. An expired key stays in
+  the list until it is revoked.
+- `DELETE …/service-principals/{servicePrincipalId}` removes the service principal: it revokes its keys and
+  removes its membership and grants. Its record stays, so that the audit trail still names it.
+
+A service principal has at most two keys in force, neither revoked nor expired, and a third is refused with
+HTTP 409 `key_limit`. To rotate a key, issue a second one, move the program to it, and revoke the first
+once its `lastUsedAt` no longer changes. A key's last use is recorded to the minute; it does not change the
+list's revision.
+
+A change against an earlier revision is refused with HTTP 412 and changes nothing; a change without
+`If-Match` with HTTP 428. An account that is not an administrator of the workspace gets HTTP 403. A change
+waits for a write in progress on the workspace's models and applies from the key's next request: a request
+already authenticated completes as it began. Each change is recorded in the same transaction as a
+`workspace.service-principal.create`, `.update` or `.remove`, or a `workspace.service-key.issue` or
+`.revoke` audit event. The events name the service principal with its role and grants, and the key with its
+expiry, by their ids; none holds a key or its hash. Service principals are not in the member list, and the
+member requests do not reach them.
+
+#### Send a key
+
+The program sends the key in the `Authorization` header of each request, with no cookie and no CSRF token:
+
+```sh
+curl -H "Authorization: Bearer $LINKED_ARCHI_KEY" \
+  https://platform.example.org/api/v1/tenants/example/workspaces/architecture/models
+```
+
+A key is accepted on the routes under `/api/v1/tenants/{tenantId}` of its own tenant. With it, the program
+does what a member with the service principal's role and grants does, except:
+
+- It reads only the models it has a grant on, also a model that requires no grants. A model bound to the
+  workspace later is not open to it until it is granted.
+- Its change sets are proposals for a curator. Publishing with `mode: "direct"` is refused with HTTP 403
+  `review_policy`, also where the review policy is `optional`, and `editing-access` reports `directSave`
+  as false.
+- It never administers, whatever its role. The workspace's settings, members, invitations, service
+  principals and keys answer it with HTTP 403.
+- What it writes carries the service principal's `actorId`, `svc-` and a digest, where a person's is
+  `oidc-` and a digest. Its audit events name the service principal as the actor, and the key by its id in
+  their `details`.
+
+A key that is unknown, revoked or expired, or whose service principal was removed, is refused with HTTP 401
+and `WWW-Authenticate: Bearer error="invalid_token"`, also when the request carries a valid session cookie.
+A key is read from the header only: a key in the address or a form is ignored, and the request is
+unauthenticated. On any other route under `/api/`, such as `/api/v1/session`, a key gets HTTP 403 with
+`error="insufficient_scope"`; outside `/api/`, the header is not read. A request that names another
+tenant's or workspace's resources gets HTTP 404, as for identifiers that do not exist.
 
 ### Share report definitions
 
