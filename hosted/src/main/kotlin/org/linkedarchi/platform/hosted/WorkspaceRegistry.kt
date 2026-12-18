@@ -6,7 +6,13 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
-data class HostedPrincipal(val issuer: String, val subject: String)
+/** The issuer of every service principal (PD-23). No OIDC issuer has it: an OIDC issuer is an HTTPS URL. */
+internal const val SERVICE_PRINCIPAL_ISSUER = "urn:linked-archi:service-principal"
+
+data class HostedPrincipal(val issuer: String, val subject: String) {
+    /** A program's identity in one workspace, with keys its administrators issue, rather than a person's (TEN-03). */
+    val isService: Boolean get() = issuer == SERVICE_PRINCIPAL_ISSUER
+}
 
 data class WorkspaceMembership(val id: String, val name: String, val role: String, val reviewPolicy: String)
 
@@ -31,7 +37,8 @@ class WorkspaceRegistry(private val jdbc: JdbcClient) {
         // Keep a revocation or role change from racing the authorization of this write.
         val current = memberships(SELECT_WORKSPACE + " FOR UPDATE OF m, w", tenantId, principal)
             .param("workspaceId", workspaceId).query(WORKSPACE_MEMBERSHIP).optional().orElseThrow(::WorkspaceNotFound)
-        if (current.role != "administrator") throw WorkspaceForbidden()
+        // A key never administers, whatever its role (PD-23).
+        if (current.role != "administrator" || principal.isService) throw WorkspaceForbidden()
 
         if (expectedPolicy != null && current.reviewPolicy != expectedPolicy) throw WorkspacePolicyChanged()
         val updated = current.copy(name = name ?: current.name, reviewPolicy = policy ?: current.reviewPolicy)

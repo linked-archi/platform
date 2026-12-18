@@ -65,7 +65,9 @@ class HostedModelRegistry(private val jdbc: JdbcClient) {
               LEFT JOIN hosted_model_graph_grants g ON g.tenant_id = b.tenant_id AND g.model_id = b.model_id
                AND g.issuer = m.issuer AND g.subject = m.subject
              WHERE $SCOPED_PRINCIPAL
-               AND (cardinality(g.read_roles) > 0 OR (g.read_roles IS NULL AND NOT b.require_graph_grants))
+               AND (cardinality(g.read_roles) > 0 OR (g.read_roles IS NULL AND NOT b.require_graph_grants
+                    -- A service principal reads only what it is granted: a model bound later is not open to a key (PD-23).
+                    AND m.issuer <> '$SERVICE_PRINCIPAL_ISSUER'))
         """
 
         val MODEL_BINDING = RowMapper { row, _ ->

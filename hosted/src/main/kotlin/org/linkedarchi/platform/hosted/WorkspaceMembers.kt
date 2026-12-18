@@ -325,7 +325,8 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
         """.trimIndent() + if (lock) " FOR UPDATE OF w, m" else "")
             .scope(tenantId, workspaceId, principal).query(String::class.java).optional()
             .orElseThrow { MemberFailure(404, "not_found", "The requested resource was not found.") }
-        if (!managesMembers(role))
+        // A key never manages members, whatever its role (PD-23).
+        if (!managesMembers(role) || principal.isService)
             throw MemberFailure(403, "forbidden", "Managing members requires a workspace administrator.")
     }
 
@@ -345,10 +346,12 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
                 HostedPrincipal(row.getString(1), row.getString(2)) to
                     MemberGrant(row.getString(3), roles(row.getArray(4)), roles(row.getArray(5)))
             }.list().groupBy({ it.first }, { it.second })
+        // Service principals have a list of their own: the member routes never reach one (PD-23).
         val members = jdbc.sql("""
             SELECT m.issuer, m.subject, m.role, p.email, p.last_sign_in_at
               FROM workspace_memberships m JOIN principals p ON p.issuer = m.issuer AND p.subject = m.subject
-             WHERE m.tenant_id = :tenantId AND m.workspace_id = :workspaceId ORDER BY m.issuer, m.subject
+             WHERE m.tenant_id = :tenantId AND m.workspace_id = :workspaceId AND m.issuer <> '$SERVICE_PRINCIPAL_ISSUER'
+             ORDER BY m.issuer, m.subject
         """.trimIndent()).param("tenantId", tenantId).param("workspaceId", workspaceId)
             .query { row, _ ->
                 val principal = HostedPrincipal(row.getString(1), row.getString(2))

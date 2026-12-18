@@ -9,8 +9,6 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.InvalidMediaTypeException
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
-import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -30,8 +28,8 @@ import tools.jackson.databind.json.JsonMapper
 @RestController
 internal class HostedAssetBundlesApi(private val bundles: PublishedAssetBundles) {
     @GetMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}/asset-bundles")
-    fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, @AuthenticationPrincipal user: OidcUser): Map<String, Any?> {
-        val (membership, published) = bundles.list(tenantId, workspaceId, user.hostedPrincipal())
+    fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, principal: HostedPrincipal): Map<String, Any?> {
+        val (membership, published) = bundles.list(tenantId, workspaceId, principal)
         val namespace = bundles.namespace(tenantId, workspaceId)
         return buildMap {
             put("publish", bundles.publishes(tenantId, workspaceId, membership.role))
@@ -43,9 +41,8 @@ internal class HostedAssetBundlesApi(private val bundles: PublishedAssetBundles)
     }
 
     @PostMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}/asset-bundles", consumes = ["application/json"])
-    fun publish(@PathVariable tenantId: String, @PathVariable workspaceId: String, @AuthenticationPrincipal user: OidcUser,
+    fun publish(@PathVariable tenantId: String, @PathVariable workspaceId: String, principal: HostedPrincipal,
                 request: HttpServletRequest): ResponseEntity<Map<String, Any?>> {
-        val principal = user.hostedPrincipal()
         // Before the body is read: only an administrator of the workspace sends a set.
         bundles.requirePublisher(tenantId, workspaceId, principal)
         val (bundle, created) = bundles.publish(tenantId, workspaceId, principal, readSet(request))
@@ -58,9 +55,9 @@ internal class HostedAssetBundlesApi(private val bundles: PublishedAssetBundles)
      */
     @GetMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}/asset-bundles/{bundleId}", produces = ["application/json"])
     fun index(@PathVariable tenantId: String, @PathVariable workspaceId: String, @PathVariable bundleId: String,
-              @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> =
+              principal: HostedPrincipal): ResponseEntity<ByteArray> =
         ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
-            .body(bundles.index(tenantId, workspaceId, user.hostedPrincipal(), bundleId))
+            .body(bundles.index(tenantId, workspaceId, principal, bundleId))
 
     /**
      * Whether this installation's kernel loads a stored set of the workspace, for its administrators: the reason when
@@ -69,8 +66,8 @@ internal class HostedAssetBundlesApi(private val bundles: PublishedAssetBundles)
      */
     @PostMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}/asset-bundles/{bundleId}/check")
     fun check(@PathVariable tenantId: String, @PathVariable workspaceId: String, @PathVariable bundleId: String,
-              @AuthenticationPrincipal user: OidcUser): Map<String, Any?> {
-        val checked = bundles.check(tenantId, workspaceId, user.hostedPrincipal(), bundleId)
+              principal: HostedPrincipal): Map<String, Any?> {
+        val checked = bundles.check(tenantId, workspaceId, principal, bundleId)
         return linkedMapOf<String, Any?>("id" to checked.id, "loads" to checked.loads).apply {
             checked.reason?.let { put("reason", it) }
             put("bundledAssetsSha256", checked.bundledAssets)
@@ -80,9 +77,9 @@ internal class HostedAssetBundlesApi(private val bundles: PublishedAssetBundles)
     /** One document of that set, named by the SHA-256 its index gives it. */
     @GetMapping("/api/v1/tenants/{tenantId}/workspaces/{workspaceId}/asset-bundles/{bundleId}/documents/{sha256}")
     fun indexedDocument(@PathVariable tenantId: String, @PathVariable workspaceId: String, @PathVariable bundleId: String,
-                        @PathVariable sha256: String, @AuthenticationPrincipal user: OidcUser): ResponseEntity<ByteArray> =
+                        @PathVariable sha256: String, principal: HostedPrincipal): ResponseEntity<ByteArray> =
         ResponseEntity.ok().contentType(TURTLE)
-            .body(bundles.document(tenantId, workspaceId, user.hostedPrincipal(), bundleId, sha256))
+            .body(bundles.document(tenantId, workspaceId, principal, bundleId, sha256))
 
     /**
      * A document of a published set, at its IRI without the fragment, as the latest revision of its address has it.

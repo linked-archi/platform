@@ -3,7 +3,7 @@
   "info": {
     "title": "Linked.Archi Phase B editing API draft",
     "version": "0.1.0",
-    "description": "Backend-neutral draft for branch-aware editing, immutable model versions and reviewed publication. The hosted service uses an OIDC session with CSRF protection. The loopback qualification service uses bearer credentials. Hosted Git routes use repository bindings configured by the operator."
+    "description": "Backend-neutral draft for branch-aware editing, immutable model versions and reviewed publication. The hosted service uses an OIDC session with CSRF protection, or a service principal's key on the routes that list it. The loopback qualification service uses bearer credentials. Hosted Git routes use repository bindings configured by the operator."
   },
   "servers": [
     {
@@ -22,6 +22,9 @@
     },
     {
       "oidcSession": []
+    },
+    {
+      "serviceKey": []
     }
   ],
   "paths": {
@@ -30,7 +33,7 @@
         "operationId": "listHostedWorkspaces",
         "summary": "List the workspaces the signed-in account belongs to in the tenant",
         "description": "Each with the account's role and the workspace's review policy. A tenant that does not exist is answered as one where the account belongs to no workspace: with an empty list.",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {
             "description": "The account's workspaces in the tenant.",
@@ -48,7 +51,7 @@
       "get": {
         "operationId": "getHostedWorkspace",
         "summary": "Read membership and workspace settings",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {"description": "Workspace settings and the signed-in member's role.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspaceMembership"}}}},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
@@ -83,7 +86,7 @@
       "get": {
         "operationId": "listWorkspaceModels",
         "summary": "List the models of a workspace the account can read",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {
             "description": "The models bound to the workspace that the account's grants let it read.",
@@ -230,13 +233,137 @@
         }
       }
     },
+    "/workspaces/{workspaceId}/service-principals": {
+      "parameters": [{"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "operationId": "listHostedServicePrincipals",
+        "summary": "List the workspace's service principals, their roles, model grants and keys",
+        "description": "Workspace administrators only, in a hosted session: a key never manages keys. The list has no key and no key's hash; each key is shown by its last four characters. The revision changes with any name, role, grant, issued or revoked key, or model binding setting in the list, not with a key's use. Send it in If-Match with each change.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/ServicePrincipalDirectory"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator."},
+          "404": {"description": "Workspace is not visible."}
+        }
+      },
+      "post": {
+        "operationId": "createHostedServicePrincipal",
+        "summary": "Create a service principal with a role, model grants and its first key",
+        "description": "A service principal is a program's identity in this workspace (PD-23). It is a viewer, an analyst or an editor; it reads only the models it is granted, and its changes are reviewed and published by a person. The response carries the key this once; the platform keeps only its SHA-256.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/servicePrincipalRevision"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "allOf": [{"$ref": "#/components/schemas/ServicePrincipalSettings"}],
+          "type": "object",
+          "properties": {"keyLifetimeDays": {"$ref": "#/components/schemas/ServiceKeyLifetime"}}
+        }}}},
+        "responses": {
+          "201": {"$ref": "#/components/responses/IssuedServiceKey"},
+          "400": {"description": "Invalid service principal request."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token."},
+          "404": {"description": "Workspace is not visible."},
+          "409": {"description": "Another current service principal of the workspace has this name, whatever its case."},
+          "412": {"description": "The service principal list changed since the supplied revision."},
+          "428": {"description": "If-Match is missing."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/service-principals/{servicePrincipalId}": {
+      "parameters": [
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "servicePrincipalId", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      ],
+      "put": {
+        "operationId": "updateHostedServicePrincipal",
+        "summary": "Replace a service principal's name, role and model grants",
+        "description": "Its keys stay as they are. The change applies to the next request made with one of them.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/servicePrincipalRevision"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServicePrincipalSettings"}}}},
+        "responses": {
+          "200": {"$ref": "#/components/responses/ServicePrincipalDirectory"},
+          "400": {"description": "Invalid service principal request. A key's lifetime is chosen when the key is issued."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token."},
+          "404": {"description": "Workspace or service principal is not visible."},
+          "409": {"description": "Another current service principal of the workspace has this name, whatever its case."},
+          "412": {"description": "The service principal list changed since the supplied revision."},
+          "428": {"description": "If-Match is missing."}
+        }
+      },
+      "delete": {
+        "operationId": "removeHostedServicePrincipal",
+        "summary": "Remove a service principal with its keys, membership and model grants",
+        "description": "Its keys are revoked: the next request with one of them gets 401. Its record stays, so that reviews, versions and the audit trail still name it.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/servicePrincipalRevision"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/ServicePrincipalDirectory"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token."},
+          "404": {"description": "Workspace or service principal is not visible."},
+          "412": {"description": "The service principal list changed since the supplied revision."},
+          "428": {"description": "If-Match is missing."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/service-principals/{servicePrincipalId}/keys": {
+      "parameters": [
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "servicePrincipalId", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      ],
+      "post": {
+        "operationId": "issueHostedServiceKey",
+        "summary": "Issue another key to a service principal",
+        "description": "A key rotates without a gap: issue a second, move the program to it, then revoke the first. A service principal has at most two keys in force. The response carries the key this once.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/servicePrincipalRevision"}],
+        "requestBody": {"required": false, "content": {"application/json": {"schema": {
+          "type": "object", "properties": {"lifetimeDays": {"$ref": "#/components/schemas/ServiceKeyLifetime"}}
+        }}}},
+        "responses": {
+          "201": {"$ref": "#/components/responses/IssuedServiceKey"},
+          "400": {"description": "Invalid key lifetime."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token."},
+          "404": {"description": "Workspace or service principal is not visible."},
+          "409": {"description": "The service principal has two keys in force. Revoke one first."},
+          "412": {"description": "The service principal list changed since the supplied revision."},
+          "428": {"description": "If-Match is missing."}
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/service-principals/{servicePrincipalId}/keys/{keyId}": {
+      "parameters": [
+        {"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}},
+        {"in": "path", "name": "servicePrincipalId", "required": true, "schema": {"type": "string", "format": "uuid"}},
+        {"in": "path", "name": "keyId", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      ],
+      "delete": {
+        "operationId": "revokeHostedServiceKey",
+        "summary": "Revoke a key",
+        "description": "The next request with it gets 401. An expired key stays in the list until it is revoked.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/servicePrincipalRevision"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/ServicePrincipalDirectory"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token."},
+          "404": {"description": "Workspace, service principal or key is not visible."},
+          "412": {"description": "The service principal list changed since the supplied revision."},
+          "428": {"description": "If-Match is missing."}
+        }
+      }
+    },
     "/workspaces/{workspaceId}/asset-bundles": {
       "parameters": [{"in": "path", "name": "workspaceId", "required": true, "schema": {"type": "string"}}],
       "get": {
         "operationId": "listHostedWorkspaceAssetBundles",
         "summary": "List the metamodel sets the workspace has published",
         "description": "Any member of the workspace. A published set is a sealed metamodel bundle that a model version can pin beside the bundled assets. The namespace is the address every set of this workspace is under.",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {"description": "The workspace's sets by address, and the revisions of an address in the order they were published.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublishedAssetBundleList"}}}},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
@@ -270,7 +397,7 @@
         "operationId": "getHostedWorkspaceAssetBundle",
         "summary": "Read the index of a metamodel set the workspace has published",
         "description": "Any member of the workspace. Return the index of the set, byte for byte as it is stored. The pin of the set covers these bytes, so a tool that opens a model on the set before any version pins it computes the pin from the answer and refuses a set that differs. A set is read in the workspace that published it.",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {"description": "The stored index.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AssetBundleIndex"}}}},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
@@ -288,7 +415,7 @@
         "operationId": "getHostedWorkspaceAssetDocument",
         "summary": "Read one document of a metamodel set the workspace has published",
         "description": "Any member of the workspace. Return the exact bytes of the document the set's index lists with this SHA-256. A set answers its own documents only.",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {"description": "The document, whose SHA-256 is the one requested.", "content": {"text/turtle": {"schema": {"type": "string"}}}},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
@@ -319,9 +446,9 @@
       "parameters": [{"$ref": "#/components/parameters/modelId"}],
       "get": {
         "operationId": "getHostedEditingAccess",
-        "summary": "Get the signed-in member's editing capabilities for this model",
-        "description": "Hosted session only. These flags describe available actions. Each operation still checks the current workspace role, graph grants, and review policy.",
-        "security": [{"oidcSession": []}],
+        "summary": "Get the member's or service principal's editing capabilities for this model",
+        "description": "A hosted session, or a service principal's key, which never administers or saves directly: manageReviewPolicy, manageMembers, manageServicePrincipals and directSave are false for a key. These flags describe available actions. Each operation still checks the current workspace role, graph grants, and review policy.",
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {
             "description": "Capabilities at the time of the request.",
@@ -337,6 +464,7 @@
                     "reviewPolicy": {"$ref": "#/components/schemas/ReviewPolicy"},
                     "manageReviewPolicy": {"type": "boolean"},
                     "manageMembers": {"type": "boolean", "description": "The member can read and change the workspace's members, roles and model grants."},
+                    "manageServicePrincipals": {"type": "boolean", "description": "The member can read and change the workspace's service principals, their roles and model grants, and issue and revoke their keys."},
                     "directSave": {"type": "boolean", "description": "The member can publish their own Workspace change sets with mode=direct under optional review, subject to the live policy and graph grants."},
                     "git": {
                       "type": "object", "required": ["deliver", "submit"], "additionalProperties": false,
@@ -379,7 +507,7 @@
         "operationId": "listHostedReportDefinitions",
         "summary": "List the report definitions shared for the model",
         "description": "Hosted session only. For a member who reads every graph of the model. A definition is a record the platform keeps and does not interpret: the client that made it reads it. The revision changes with any definition added or removed. Send it in If-Match with each change.",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {"$ref": "#/components/responses/ReportDefinitionList"},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
@@ -391,7 +519,7 @@
         "operationId": "addHostedReportDefinition",
         "summary": "Share a report definition",
         "description": "For an editor, a curator or an administrator. The definition is kept under the signed-in account. A model keeps at most 200 definitions, and one name once whatever its case. A definition is not changed afterwards: remove it and add another.",
-        "security": [{"oidcSession": [], "csrfToken": []}],
+        "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "parameters": [{"$ref": "#/components/parameters/reportDefinitionRevision"}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewReportDefinition"}}}},
         "responses": {
@@ -423,7 +551,7 @@
         "operationId": "removeHostedReportDefinition",
         "summary": "Remove a shared report definition",
         "description": "The author removes its own definition while it is an editor, a curator or an administrator. A curator or an administrator removes any.",
-        "security": [{"oidcSession": [], "csrfToken": []}],
+        "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "parameters": [{"$ref": "#/components/parameters/reportDefinitionRevision"}],
         "responses": {
           "200": {"$ref": "#/components/responses/ReportDefinitionList"},
@@ -479,7 +607,7 @@
       },
       "post": {
         "operationId": "createBranch",
-        "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
+        "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "summary": "Create a branch from an immutable version",
         "description": "The version must belong to this model. The new branch points to it and advances independently.",
         "requestBody": {
@@ -648,7 +776,7 @@
         "operationId": "getVersionTurtle",
         "summary": "Export a version as Turtle",
         "description": "The version written by the model codec as one Turtle document, which has no named graphs. It needs read access to every graph of the model. Two exports run at a time; another is answered 503 and may be retried.",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {"description": "The version as Turtle.", "content": {"text/turtle": {"schema": {"type": "string"}}}},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
@@ -664,7 +792,7 @@
         "operationId": "getVersionStorageManifest",
         "summary": "Read how a version is stored",
         "description": "For a workspace administrator with read access to every graph of the model.",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {"description": "The version's storage manifest.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StorageManifest"}}}},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
@@ -686,7 +814,7 @@
         "operationId": "getHostedVersionAssetBundle",
         "summary": "Read the index of the metamodel bundle a version pins",
         "description": "Return the index of the bundle named by the version's asset pin, byte for byte as it is stored. The pin's SHA-256 covers these bytes, so the tool that opens the version computes the pin from the answer and refuses a bundle that differs. An account that reads any graph of the version may read its bundle. A version pinned to the bundled assets has no bundle of its own.",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {
             "description": "The stored index.",
@@ -732,7 +860,7 @@
         "operationId": "getHostedVersionAssetDocument",
         "summary": "Read one document of the metamodel bundle a version pins",
         "description": "Return the exact bytes of the document the index lists with this SHA-256. The media type follows the file extension of the document's path in the index.",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {
             "description": "The document, whose SHA-256 is the one requested.",
@@ -883,7 +1011,7 @@
       ],
       "post": {
         "operationId": "submitChangeSet",
-        "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
+        "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "summary": "Stage a graph-aware change set for review",
         "description": "Apply removals, then additions, to a candidate based on the expected branch head. A removal must identify a quad present in the base. The server verifies both RDF part hashes, rejects the entire change when any touched graph is forbidden, records the authenticated proposer, and validates with the pinned asset bundle. Keep authored model provenance in its logical graph and platform audit under server control. A hosted branch bound to source refresh accepts changes through its refresh route. A review leaves the branch head in place. A hosted change set that names a metamodel set of the model's workspace with assetBundle puts the model on that set, and is the only change that alters which metamodels the model declares. A base version on a set moves to another revision of it, later or earlier, the same way: only the pin changes, and the candidate is validated against that revision. A set the workspace has not published, or a base version on another set than the named one or a revision of it, returns invalid_change_set; a base version that is on the named set returns already_integrated; a candidate that does not declare what an adoption declares returns validation_failed with the reason; a submitter who does not write every graph returns forbidden_graph.",
         "requestBody": {
@@ -977,7 +1105,7 @@
       ],
       "get": {
         "operationId": "getHostedGitStatus",
-        "security": [{"oidcSession": []}],
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
         "summary": "Read what the bound Git repositories hold for one branch",
         "description": "Requires a member who could deliver the branch or submit its working commit, with read access to every graph. The service reads the tips of the protected publication ref and of the working ref from the forge at the time of the request. `delivered` says whether the publication ref holds the branch head. `workingState` says whether the working ref holds a commit to submit.",
         "responses": {
@@ -993,7 +1121,7 @@
       },
       "post": {
         "operationId": "ingestHostedGitCommit",
-        "security": [{"oidcSession": [], "csrfToken": []}],
+        "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "summary": "Stage the bound Git work ref's current commit for review",
         "description": "Requires an editing-enabled model and an editor, curator or administrator with full graph read and write grants. The requested commit must be the exact tip of the configured working ref, with a single parent equal to the protected delivery of the current platform branch head. The platform records the authenticated proposer, reads the configured TriG blob and validates the candidate against the base version's asset pin. A hosted branch bound to source refresh accepts changes through its refresh route. Staging leaves both branch heads unchanged.",
         "requestBody": {
@@ -1061,7 +1189,7 @@
       ],
       "post": {
         "operationId": "previewMerge",
-        "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}],
+        "security": [{"bearerAuth": []}, {"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "summary": "Create a review for merging two branch versions",
         "description": "Resolve the common ancestor in the version graph and compare the pinned source with the expected target head using semantic merge rules. Both versions belong to the addressed model, and the source version must be reachable from the source branch. A branch bound to hosted source refresh can be a merge source. A semantic conflict creates a review in state conflicted. A stale target expectation returns head_changed. An already integrated source returns already_integrated without a new version. Source and target heads remain in place during review. The target decides the metamodel set: the candidate keeps the target's pin and is validated against it. A source from before the target adopted its set merges, and so does a source on an earlier revision of the target's set. A source on a set the target has not adopted returns merge_conflict, and the set is adopted on the target first; a source on a later revision returns merge_conflict, and the target moves to that revision first.",
         "requestBody": {
@@ -1212,7 +1340,7 @@
       "parameters": [{"$ref": "#/components/parameters/modelId"}, {"$ref": "#/components/parameters/reviewId"}],
       "post": {
         "operationId": "resolveHostedMerge",
-        "security": [{"oidcSession": [], "csrfToken": []}],
+        "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "summary": "Stage a resolution for a conflicted merge",
         "description": "Hosted editor with read and write grants for the full model. Choose one side for every provided conflict group. The server recomputes the merge and validates a new review against the pinned assets. The original review and both branch heads remain intact. A source or target head change returns head_changed.",
         "requestBody": {
@@ -1304,12 +1432,23 @@
         "in": "header",
         "name": "X-CSRF-TOKEN",
         "description": "Send the csrfToken and csrfHeader returned by GET /api/v1/session with the same hosted session cookie."
+      },
+      "serviceKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "lask_ and 43 base64url characters",
+        "description": "A service principal's key (PD-23), which a workspace administrator issues at /workspaces/{workspaceId}/service-principals. Sent in the Authorization header, without a session or a CSRF token, on the routes that list this scheme. The request acts as the service principal, with its role and model grants in its workspace. An unknown, revoked or expired key gets 401 with the code invalid_token, also beside a session cookie; a key on another route under /api/ gets 403; a path under another tenant or workspace gets 404."
       }
     },
     "parameters": {
       "memberRevision": {
         "name": "If-Match", "in": "header", "required": true,
         "description": "The quoted revision of the member list the change was prepared against.",
+        "schema": {"type": "string", "pattern": "^\"[a-f0-9]{64}\"$"}
+      },
+      "servicePrincipalRevision": {
+        "name": "If-Match", "in": "header", "required": true,
+        "description": "The quoted revision of the service principal list the change was prepared against.",
         "schema": {"type": "string", "pattern": "^\"[a-f0-9]{64}\"$"}
       },
       "reportDefinitionRevision": {
@@ -1356,13 +1495,27 @@
         "headers": {"ETag": {"schema": {"type": "string"}}},
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MemberDirectory"}}}
       },
+      "ServicePrincipalDirectory": {
+        "description": "The current service principal list. Its revision is also the entity tag.",
+        "headers": {"ETag": {"schema": {"type": "string"}}},
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServicePrincipalDirectory"}}}
+      },
+      "IssuedServiceKey": {
+        "description": "The service principal list with the new key, and the key, this once. Caches do not store the response.",
+        "headers": {"ETag": {"schema": {"type": "string"}}, "Cache-Control": {"schema": {"type": "string", "const": "no-store"}}},
+        "content": {"application/json": {"schema": {
+          "allOf": [{"$ref": "#/components/schemas/ServicePrincipalDirectory"}],
+          "type": "object", "required": ["created"],
+          "properties": {"created": {"$ref": "#/components/schemas/IssuedServiceKey"}}
+        }}}
+      },
       "ReportDefinitionList": {
         "description": "The model's shared report definitions. The revision is also the entity tag.",
         "headers": {"ETag": {"schema": {"type": "string"}}},
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReportDefinitionList"}}}
       },
       "Unauthenticated": {
-        "description": "Authentication required (unauthenticated).",
+        "description": "Authentication required (unauthenticated), or a service principal's key that is unknown, revoked or expired (invalid_token).",
         "content": {
           "application/json": {
             "schema": {
@@ -2143,6 +2296,62 @@
           "invitations": {"type": "array", "items": {"$ref": "#/components/schemas/MemberInvitation"}}
         }
       },
+      "ActorId": {
+        "type": "string", "pattern": "^(oidc|svc)-[a-f0-9]{64}$",
+        "description": "Who acted, as reviews, versions and the audit trail name them: a member (oidc-) or a service principal (svc-)."
+      },
+      "ServicePrincipalRole": {"type": "string", "enum": ["viewer", "analyst", "editor"]},
+      "ServiceKeyLifetime": {"type": "integer", "enum": [30, 90, 365], "default": 90, "description": "Days until the key expires."},
+      "ServicePrincipalSettings": {
+        "type": "object", "required": ["name", "role", "grants"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 120, "description": "Unique among the workspace's current service principals, whatever its case. No leading or trailing space, and no control character."},
+          "role": {"$ref": "#/components/schemas/ServicePrincipalRole"},
+          "grants": {
+            "type": "array",
+            "description": "At most one grant per model of the workspace. A service principal reads only the models it is granted, whatever their binding's default.",
+            "items": {"$ref": "#/components/schemas/MemberGrant"}
+          }
+        }
+      },
+      "ServiceKey": {
+        "type": "object", "required": ["id", "hint", "createdAt", "createdBy", "expiresAt"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "hint": {"type": "string", "pattern": "^lask_\u2026[A-Za-z0-9_-]{4}$", "description": "The key's last four characters, to tell keys apart."},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "createdBy": {"$ref": "#/components/schemas/MemberId"},
+          "expiresAt": {"type": "string", "format": "date-time", "description": "An expired key is refused, and listed until it is revoked."},
+          "lastUsedAt": {"type": "string", "format": "date-time", "description": "To the minute. Absent before the key's first use."}
+        }
+      },
+      "ServicePrincipalDirectory": {
+        "type": "object", "required": ["revision", "models", "servicePrincipals"],
+        "properties": {
+          "revision": {"$ref": "#/components/schemas/Sha256"},
+          "models": {"$ref": "#/components/schemas/MemberDirectory/properties/models"},
+          "servicePrincipals": {"type": "array", "items": {
+            "allOf": [{"$ref": "#/components/schemas/ServicePrincipalSettings"}],
+            "type": "object", "required": ["id", "actorId", "createdAt", "createdBy", "keys"],
+            "properties": {
+              "id": {"type": "string", "format": "uuid"},
+              "actorId": {"type": "string", "pattern": "^svc-[a-f0-9]{64}$", "description": "The id its changes carry in reviews, versions and the audit trail."},
+              "createdAt": {"type": "string", "format": "date-time"},
+              "createdBy": {"$ref": "#/components/schemas/MemberId"},
+              "keys": {"type": "array", "description": "Its keys that are not revoked, expired ones included.", "items": {"$ref": "#/components/schemas/ServiceKey"}}
+            }
+          }}
+        }
+      },
+      "IssuedServiceKey": {
+        "type": "object", "required": ["servicePrincipalId", "keyId", "key", "expiresAt"],
+        "properties": {
+          "servicePrincipalId": {"type": "string", "format": "uuid"},
+          "keyId": {"type": "string", "format": "uuid"},
+          "key": {"type": "string", "pattern": "^lask_[A-Za-z0-9_-]{43}$", "description": "Returned this once. The program sends it in the Authorization header as a bearer token."},
+          "expiresAt": {"type": "string", "format": "date-time"}
+        }
+      },
       "ReportDefinitionContent": {
         "type": "object", "required": ["kind"], "maxProperties": 64,
         "description": "What the report is and how it is set up, as the client that shares it writes it: text, whole numbers and truth values, nested at most four deep and at most 16 KiB as JSON. The platform keeps it and does not read into it.",
@@ -2167,8 +2376,8 @@
               "name": {"type": "string", "minLength": 1, "maxLength": 120},
               "assets": {"$ref": "#/components/schemas/Sha256"},
               "definition": {"$ref": "#/components/schemas/ReportDefinitionContent"},
-              "authorId": {"$ref": "#/components/schemas/MemberId"},
-              "own": {"type": "boolean", "description": "The signed-in account shared it."},
+              "authorId": {"$ref": "#/components/schemas/ActorId"},
+              "own": {"type": "boolean", "description": "The caller shared it: the signed-in account, or the service principal of the key."},
               "createdAt": {"type": "string", "format": "date-time"}
             }
           }}
@@ -2277,6 +2486,7 @@
           "code": {
             "enum": [
               "unauthenticated",
+              "invalid_token",
               "forbidden",
               "forbidden_graph",
               "review_policy",

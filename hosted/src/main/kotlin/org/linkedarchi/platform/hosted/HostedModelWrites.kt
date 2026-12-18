@@ -51,16 +51,19 @@ internal class HostedModelWrites(private val registry: HostedModelRegistry, priv
         return store.editor(tenant, model, principal.editingActorId(), binding.readRoles, binding.writeRoles,
             canEdit = binding.canDraft, canPublish = binding.canReview,
             selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec, git = git.find(tenant, model),
-            sourceBranchId = binding.sourceBranchId, canRefreshSource = binding.role == "administrator", optionalReview = binding.reviewPolicy == "optional",
+            sourceBranchId = binding.sourceBranchId, canRefreshSource = binding.role == "administrator",
+            // A program's changes are always reviewed, also where review is optional (MOD-06, PD-23).
+            optionalReview = binding.reviewPolicy == "optional" && !principal.isService,
             // The revisions of the sets the model's own workspace published: a model moves between them.
             revisions = { bundleId -> assetBundles.revision(tenant, binding.workspaceId, bundleId) })
     }
 }
 
+/** The editing stores, the review screen and Git tell a program's changes from a person's by the prefix (PD-23). */
 internal fun HostedPrincipal.editingActorId(): String {
     val digest = MessageDigest.getInstance("SHA-256")
         .digest(Json.encode(listOf(issuer, subject)).toByteArray(Charsets.UTF_8))
-    return "oidc-${HexFormat.of().formatHex(digest)}"
+    return (if (isService) "svc-" else "oidc-") + HexFormat.of().formatHex(digest)
 }
 
 @Service
@@ -75,7 +78,7 @@ internal class HostedEditingAudit(private val jdbc: JdbcClient) {
             .param("operation", operation).param("tenant", tenant).param("workspace", binding.workspaceId).param("model", binding.id)
             .param("branch", target.branchId).param("review", target.reviewId).param("version", target.versionId)
             .param("issuer", principal.issuer).param("subject", principal.subject)
-            .param("action", action.label).param("outcome", outcome).param("details", Json.encode(target.details)).update()
+            .param("action", action.label).param("outcome", outcome).param("details", Json.encode(auditDetails(target.details))).update()
     }
 }
 

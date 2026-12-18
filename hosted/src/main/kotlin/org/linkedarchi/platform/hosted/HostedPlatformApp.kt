@@ -1,15 +1,22 @@
 package org.linkedarchi.platform.hosted
 
+import jakarta.servlet.DispatcherType
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.runApplication
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.annotation.Order
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.scheduling.annotation.EnableScheduling
+import org.springframework.security.authentication.ProviderManager
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
+import org.springframework.security.config.http.SessionCreationPolicy
+import org.springframework.security.oauth2.server.resource.authentication.OpaqueTokenAuthenticationProvider
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter
 import org.springframework.security.web.SecurityFilterChain
+import org.springframework.security.web.access.intercept.AuthorizationFilter
 import org.springframework.security.web.authentication.HttpStatusEntryPoint
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler
 
@@ -29,7 +36,40 @@ internal class HostedSecurity(@param:Value("\${linked-archi.web.after-sign-in:/a
         }
     }
 
+    /**
+     * A program's requests, with a service principal's key (TEN-04, PD-23): a request under `/api/` that carries an
+     * `Authorization: Bearer` header is authenticated by that header alone, with no session, no sign-in and no CSRF
+     * token. A browser cannot send the header to another origin without a CORS preflight, which the platform does not
+     * answer. A failing key is refused, even beside a valid session cookie. The resource server's filter and
+     * provider check the key; their DSL is not used, as it would also publish OAuth protected-resource metadata,
+     * which belongs with the identity provider's tokens (MCP-06).
+     */
     @Bean
+    @Order(1)
+    fun serviceKeyFilterChain(http: HttpSecurity, keys: ServiceKeys): SecurityFilterChain {
+        val failures = ServiceKeyFailures()
+        val authentication = BearerTokenAuthenticationFilter(ProviderManager(OpaqueTokenAuthenticationProvider(ServiceKeyIntrospector(keys))))
+        authentication.setAuthenticationEntryPoint(failures)
+        return http
+            .securityMatcher(serviceKeyRequests)
+            .authorizeHttpRequests { it
+                // The error page of a refused request renders under the same authentication.
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers("/api/v1/tenants/**").authenticated()
+                .anyRequest().denyAll()
+            }
+            .addFilter(authentication)
+            .addFilterAfter(ServiceKeyScope(), AuthorizationFilter::class.java)
+            .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
+            .csrf { it.disable() }
+            .requestCache { it.disable() }
+            .logout { it.disable() }
+            .exceptionHandling { it.authenticationEntryPoint(failures).accessDeniedHandler(failures) }
+            .build()
+    }
+
+    @Bean
+    @Order(2)
     fun hostedSecurityFilterChain(http: HttpSecurity, members: WorkspaceMembers): SecurityFilterChain = http
         .authorizeHttpRequests { it
             .requestMatchers("/health", "/oauth2/authorization/platform", "/login/oauth2/code/platform", "/login").permitAll()
