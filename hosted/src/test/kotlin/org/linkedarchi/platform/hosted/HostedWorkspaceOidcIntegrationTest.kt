@@ -107,6 +107,7 @@ class HostedWorkspaceOidcIntegrationTest {
                                     Triple("model.review.publish", "curator", published.text("versionId")),
                                 ))
                                 if (published.has("invitation")) checkInvitation(it, published.required("invitation"))
+                                if (published.has("servicePrincipal")) checkServicePrincipal(it, published.required("servicePrincipal"))
                                 // The delivery run that uses the draft tools shares a report definition too.
                                 if (delivery != null && published.has("draftTools"))
                                     checkSharedReport(it, model, published.required("sharedReport"))
@@ -534,6 +535,28 @@ class HostedWorkspaceOidcIntegrationTest {
                 val events = buildList { while (rows.next()) add(listOf(rows.getString(1), rows.getString(2), rows.getString(3))) }
                 assertEquals(listOf(listOf("workspace.invitation.create", "admin", null),
                     listOf("workspace.invitation.accept", "invitee", evidence.text("member"))), events)
+            }
+        }
+    }
+
+    /**
+     * The service principal the administrator made in Workspace, its key issued, revoked and the principal removed,
+     * each recorded once (TEN-04, PD-23).
+     */
+    private fun checkServicePrincipal(db: Connection, evidence: JsonNode) {
+        db.prepareStatement("""
+            SELECT action, actor_subject, details->>'key' FROM audit_events
+             WHERE tenant_id = ? AND workspace_id = ? AND details->>'servicePrincipal' = ? ORDER BY id
+        """.trimIndent()).use { statement ->
+            statement.setString(1, TENANT)
+            statement.setString(2, WORKSPACE)
+            statement.setString(3, evidence.text("servicePrincipal"))
+            statement.executeQuery().use { rows ->
+                val events = buildList { while (rows.next()) add(listOf(rows.getString(1), rows.getString(2), rows.getString(3))) }
+                val key = evidence.text("key")
+                assertEquals(listOf(listOf("workspace.service-principal.create", "admin", null),
+                    listOf("workspace.service-key.issue", "admin", key), listOf("workspace.service-key.revoke", "admin", key),
+                    listOf("workspace.service-principal.remove", "admin", null)), events)
             }
         }
     }

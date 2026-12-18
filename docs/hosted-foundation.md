@@ -721,8 +721,9 @@ settings.
 
 A program, such as a scheduled import or an agent, acts in a workspace as a service principal: an identity of
 that workspace with a role and model grants, as a member has, and keys that the workspace's administrators
-issue ([PD-23](decisions.md#pd-23)). The administrators manage them through the service-principal requests
-of the [Editing API](../contracts/openapi-editing.json). The model's `editing-access` response reports
+issue ([PD-23](decisions.md#pd-23)). The administrators manage them in Workspace under **Administration →
+Service principals**, or through the service-principal requests of the
+[Editing API](../contracts/openapi-editing.json). The model's `editing-access` response reports
 `manageServicePrincipals` to the accounts that can.
 
 `GET …/workspaces/{workspaceId}/service-principals` lists the workspace's models, as the member list does,
@@ -1176,6 +1177,8 @@ Git and RDF4J. Chromium opens the pinned Workspace archive and publishes reviewe
 element, a spreadsheet import, a diagram created from Inventory rows and a diagram edit from the
 staged la-gram editor. The curator's Review shows the imported values, the new diagram and the moved
 shape. A viewer's refresh shows the new names and the new diagram. An editor then shares a report
-definition, the viewer runs it on the published version, and a curator removes it. A new process reads
-the same versions and audit entries after restart. Run the deployed sign-in and native la-gram
+definition, the viewer runs it on the published version, and a curator removes it. An administrator gives
+a program a key under **Administration → Service principals**: shown once, the key reads the version's
+exact bytes and may not change the model, and once revoked it is refused; the service principal is then
+removed. A new process reads the same versions and audit entries after restart. Run the deployed sign-in and native la-gram
 checks on the [intended forge and staging origin](branch-interoperability.md#run-the-two-tool-scenario-against-forge-test-repositories).
