@@ -226,7 +226,7 @@ class HostedReportDefinitionsIntegrationTest {
     private companion object {
         const val shop = "/api/v1/tenants/test/models/shop/report-definitions"
         const val legacy = "/api/v1/tenants/test/models/legacy/report-definitions"
-        const val assets = "e112ce5c172e45cc4e89c7a41ad8f7c5336efbd2343510e7e79c8d23db41199a"
+        const val assets = "3bbaf7f128410dea70dc7b4dfd7bb48991185715646be86b955957af6ead4cf5"
         const val questionDefinition = """{"kind":"question","iri":"https://example.org/questions#unshown","bindings":{"scope":"https://example.org/shop","other":""},"tableOnly":false}"""
         val json: JsonMapper = JsonMapper.builder().build()
 
