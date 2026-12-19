@@ -1,0 +1,50 @@
+{
+  "realm": "starter",
+  "displayName": "Starter (development)",
+  "enabled": true,
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "clients": [
+    {
+      "clientId": "platform",
+      "name": "Linked.Archi platform",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${PLATFORM_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "http://localhost:8080/login/oauth2/code/platform",
+        "http://127.0.0.1:8080/login/oauth2/code/platform"
+      ],
+      "webOrigins": []
+    }
+  ],
+  "users": [
+    {
+      "id": "4dd6ae7e-a3b1-40d7-8a43-c7d095ad85de",
+      "username": "alex",
+      "firstName": "Alex",
+      "lastName": "Administrator",
+      "email": "alex@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "alex", "temporary": false }]
+    },
+    {
+      "id": "695e7812-3473-46ec-bb06-4b5535217f63",
+      "username": "sam",
+      "firstName": "Sam",
+      "lastName": "Editor",
+      "email": "sam@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "sam", "temporary": false }]
+    }
+  ]
+}

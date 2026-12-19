@@ -80,6 +80,15 @@ verify-api-contracts: contracts-setup check-docker
 qualify-hosted-foundation: check-docker
 	./gradlew --no-daemon --console=plain :hosted:test :hosted:bootJar
 
+# The hosted service's image, with the model codec and the Workspace build it serves (containers/hosted.Dockerfile),
+# from the pins of config/runtime.env. examples/starter runs it.
+HOSTED_IMAGE ?= linked-archi-hosted:local
+.PHONY: hosted-image
+hosted-image: check-docker
+	set -a && . config/runtime.env && set +a && docker build --file containers/hosted.Dockerfile --tag "$(HOSTED_IMAGE)" \
+		--build-arg BUILD_JDK_IMAGE="$$BUILD_JDK_IMAGE" --build-arg NODE_IMAGE="$$NODE_IMAGE" \
+		--build-arg HOSTED_JRE_IMAGE="$$HOSTED_JRE_IMAGE" --build-arg WORKSPACE_COMMIT="$$WORKSPACE_COMMIT" .
+
 .PHONY: qualify-hosted-models
 qualify-hosted-models: qualification-setup check-docker
 	@test -n "$(LA_GRAM_GIT_CLI)" || { echo "Set LA_GRAM_GIT_CLI to the installed la-gram-git entry point."; exit 2; }

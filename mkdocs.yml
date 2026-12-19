@@ -8,6 +8,7 @@ watch:
   - ui/README.md
   - app/README.md
   - integration/README.md
+  - examples/starter/README.md
   - contracts
 validation:
   links:
@@ -56,6 +57,7 @@ nav:
       - Contracts and compatibility: contracts.md
       - Branch interoperability: branch-interoperability.md
       - Hosted foundation: hosted-foundation.md
+      - Starter installation: examples/starter/README.md
       - Converter qualification: converter-qualification.md
       - RDF dataset compatibility: rdf-compatibility.md
       - Validation and derivation qualification: rule-qualification.md

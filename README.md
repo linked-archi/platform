@@ -68,6 +68,10 @@ administrators issue to programs, and authorizes workspace metadata with Postgre
 checks, tenant boundaries and durable audit. See
 [Hosted foundation](docs/hosted-foundation.md).
 
+To run it on one computer, with a database, a sign-in for development and a sample model, build its image
+with `make hosted-image` and start the [starter](examples/starter/README.md) in `examples/starter/` with
+`docker compose up --detach`.
+
 ## Documentation site
 
 ```sh

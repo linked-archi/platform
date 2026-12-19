@@ -65,6 +65,36 @@ VALUES ('example', 'architecture', :'issuer', :'admin_subject', 'administrator')
 COMMIT;
 ```
 
+## Run the service's image
+
+`make hosted-image` builds the image `linked-archi-hosted:local` from `containers/hosted.Dockerfile`, with the
+pins of `config/runtime.env`. It holds the service's JAR, the operator's JAR with the
+[import](#import-a-canonical-model), the model codec with the packages it runs with, and a Workspace build
+made from `WORKSPACE_COMMIT` of the Workspace's repository. That build's version names the commit, as a
+pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.51b42e2af824`.
+
+The image brings its own settings: the Git model store and the bundle directory under `/var/lib/linked-archi`,
+the codec, and the [Workspace delivery](#serve-a-pinned-workspace-build) of that build with the codec's kernel
+assets, both pinned by the SHA-256 of this build. An installation gives it the rest.
+
+| What | How |
+| --- | --- |
+| The database and the OIDC client | The environment variables of [the table above](#run-with-your-issuer-and-database) |
+| Its settings | `/etc/linked-archi/application.yml`, read after the image's own, which it overrides. It names the model the Workspace opens (`linked-archi.workspace-delivery.tenant-id` and `model-id`) and the landing page (`linked-archi.web.after-sign-in: /workspace/`), and adds RDF4J, Git bindings or a public origin as this page describes them |
+| Its data | A volume at `/var/lib/linked-archi`: the Git store in `editing-git`, the metamodel bundles in `metamodel-bundles`. The service makes both folders when it starts |
+| Its address | Port `8080` of the container, on every address of the container. Publish it behind an HTTPS reverse proxy, as above |
+
+The service runs as user 10001. The operator's tool runs in the same image, with the codec at
+`/opt/linked-archi/model-codec/dist/model-codec.cjs` and the Git store at `/var/lib/linked-archi/editing-git`:
+
+```sh
+java -cp /opt/linked-archi/linked-archi-app.jar \
+  org.linkedarchi.platform.editing.CanonicalModelImportApp import-shop.json shop.trig
+```
+
+The [starter](../examples/starter/README.md) runs the image on one computer, with PostgreSQL, an identity
+provider for development and a sample model.
+
 ## Workspace API
 
 | Request | Behaviour |

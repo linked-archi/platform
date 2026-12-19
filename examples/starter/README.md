@@ -1,0 +1,87 @@
+# Starter: the platform on one computer
+
+An example to copy. It runs the Linked.Archi platform with everything it needs on one computer: a PostgreSQL
+database, an identity provider with two accounts, the platform with the Workspace it serves, and a sample
+model. It is for development: every address is on this computer, sign-in is over plain HTTP and the passwords
+are in the files.
+
+## Run it
+
+Docker with Compose v2 is all it needs, and the ports 8080 and 8081 free.
+
+1. Build the platform's image, once, in a checkout of the platform:
+
+   ```sh
+   make hosted-image
+   ```
+
+   The first build takes about a quarter of an hour; a later one reuses what has not changed.
+
+2. In this folder:
+
+   ```sh
+   docker compose up --detach
+   docker compose wait registry
+   ```
+
+   The second command returns once the sample model and the accounts' roles are in place, about twenty
+   seconds after the images are there.
+
+3. Open <http://localhost:8080/oauth2/authorization/platform> and sign in.
+
+   | Account | Password | In the workspace |
+   | --- | --- | --- |
+   | `alex` | `alex` | administrator: reviews and publishes changes, manages members, keys and metamodel sets |
+   | `sam` | `sam` | editor: changes the model and submits the changes for review |
+
+The Workspace opens the sample model, *Acme online shop*. Change an element as `sam` and submit it; sign in as
+`alex` in another browser profile to review and publish it.
+
+`docker compose down` stops everything and keeps the data. `docker compose down --volumes` removes the data, so
+that the next start begins again with the sample model.
+
+## What is in it
+
+| Path | Holds |
+| --- | --- |
+| `compose.yaml` | the services, and the development passwords at its top |
+| `config/application.yml` | this installation's settings: its address, and the model the Workspace opens |
+| `identity/realm.json` | the identity provider's realm: the platform's registration and the two accounts |
+| `seed/` | the sample model, how it is imported, and `registry.sql`: the tenant, the workspace, the accounts' roles and the model's place |
+
+| Address | What answers |
+| --- | --- |
+| <http://localhost:8080/> | the platform: `/workspace/` for people, `/api/v1/` for programs |
+| <http://localhost:8081/> | the identity provider; its console is at `/admin` (`console`, password in `compose.yaml`) |
+
+The platform answers 401 to a browser that has not signed in, also at `/workspace/`: start at the sign-in link.
+
+## Make it yours
+
+- **Your model.** Put a `.ttl` or `.trig` file in `seed/` and name it in `seed/import-model.sh`. Give it an
+  identifier in `seed/import-shop.json`, and use that identifier in `seed/registry.sql` and as `model-id` in
+  `config/application.yml`. The model's IRI in `registry.sql` is the one the import prints. Then start again
+  from nothing (`down --volumes`).
+- **More accounts.** Add a user with a verified e-mail address in the identity provider's console, or in
+  `identity/realm.json`. As `alex`, invite that address under **Administration**; the invited user opens the
+  invitation's link and signs in. A user added in the console lasts until `docker compose down` removes the
+  provider's container; one written in `identity/realm.json` stays.
+- **Your identity provider.** Register the platform there as `identity/realm.json` does: a confidential
+  client with the authorization code flow, the callback `<the platform's address>/login/oauth2/code/platform`,
+  and the `email` scope with a verified address. Give the platform the provider's address and the client's
+  secret as `OIDC_ISSUER_URI`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. In `seed/registry.sql`, `issuer` is
+  that address and each subject is the provider's identifier of an account. Remove the `identity` service, the
+  platform's dependency on it and its `network_mode` line, and publish port 8080 from the platform.
+
+## A program
+
+A program uses the API with a key of its own instead of a session. As `alex`, create a service principal under
+**Administration → Service principals** and copy its key, which is shown once. Then:
+
+```sh
+curl -H "Authorization: Bearer $LINKED_ARCHI_KEY" \
+  http://localhost:8080/api/v1/tenants/example/workspaces/architecture/models
+```
+
+The [Editing API](../../contracts/openapi-editing.json) describes every request, and
+[Hosted foundation](../../docs/hosted-foundation.md) what each does, the service's settings and its image.

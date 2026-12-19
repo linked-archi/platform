@@ -13,6 +13,15 @@
 !app/src/**
 !hosted/
 !hosted/build.gradle.kts
+!hosted/src/
+!hosted/src/main/
+!hosted/src/main/**
+!model-codec/
+!model-codec/package.json
+!model-codec/package-lock.json
+!model-codec/build.mjs
+!model-codec/src/
+!model-codec/src/**
 !.local/
 !.local/runtime/
 !.local/runtime/**

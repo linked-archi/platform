@@ -1,0 +1,20 @@
+# This installation's settings. The image brings the rest: where the stores are, the model codec, and the
+# Workspace build with its metamodel files.
+server:
+  servlet:
+    session:
+      cookie:
+        # For http on localhost alone. An installation serves HTTPS and leaves this out.
+        secure: false
+
+linked-archi:
+  web:
+    # Where a browser goes after signing in.
+    after-sign-in: /workspace/
+    # The address people reach the installation at. With it, an administrator publishes metamodel sets, which
+    # are then read at <public-origin>/meta/<tenant>/<workspace>/….
+    public-origin: http://localhost:8080
+  workspace-delivery:
+    # The model the Workspace opens when a link names none.
+    tenant-id: example
+    model-id: shop
