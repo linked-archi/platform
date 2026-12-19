@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     kotlin("jvm")
     kotlin("plugin.spring") version "2.3.21"
@@ -32,6 +34,9 @@ tasks.bootJar { archiveFileName.set("linked-archi-hosted.jar") }
 tasks.test {
     // The route check reads the editing contract (OPS-08): a change to it runs the tests again.
     inputs.file(rootProject.file("contracts/openapi-editing.json")).withPathSensitivity(PathSensitivity.RELATIVE)
+    // The tenant boundary test alone has taken 211 s on a busy computer, near the 240 s every test task
+    // has: this task gets more than twice its longest time.
+    timeout.set(Duration.ofSeconds(600))
     useJUnitPlatform {
         excludeTags("hosted-models", "hosted-canonical-models", "hosted-editing", "hosted-git", "workspace-oidc",
             "source-refresh", "publication-recovery", "kernel-upgrade")
