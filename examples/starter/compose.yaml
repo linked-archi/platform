@@ -1,0 +1,121 @@
+# The platform on one computer, for development: its database, an identity provider with two accounts, the
+# platform with the Workspace it serves, and a sample model. Everything listens on this computer alone.
+# README.md says how to run it; in short, once `make hosted-image` has built the platform's image:
+#
+#   docker compose up --detach && docker compose wait registry
+#   open http://localhost:8080/oauth2/authorization/platform     (alex / alex, or sam / sam)
+#   docker compose down            stops it and keeps the data;  add --volumes to start again from nothing
+#
+# `up --wait` does not suit this file: it fails on the two services that run once and stop.
+name: linked-archi-starter
+
+# Development values, here so that the example runs as copied. They protect nothing: no port leaves this
+# computer. An installation generates its own and keeps them in its secret storage.
+x-development:
+  database-password: &database-password development-database
+  client-secret: &client-secret development-client-secret
+  identity-console-password: &identity-console-password development-console
+
+services:
+  # The PostgreSQL release the platform's tests run on.
+  db:
+    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    environment:
+      POSTGRES_DB: linked_archi
+      POSTGRES_USER: linked_archi
+      POSTGRES_PASSWORD: *database-password
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=linked_archi", "--dbname=linked_archi"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # The development identity provider: Keycloak with the realm of identity/realm.json, read at each start.
+  # An installation uses its own provider instead and registers the platform there as that file does.
+  identity:
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HTTP_PORT: "8081"
+      KC_HOSTNAME: http://localhost:8081
+      KC_BOOTSTRAP_ADMIN_USERNAME: console
+      KC_BOOTSTRAP_ADMIN_PASSWORD: *identity-console-password
+      PLATFORM_CLIENT_SECRET: *client-secret
+    volumes:
+      - ./identity/realm.json:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      # Both addresses are published here, because the platform shares this container's network (below).
+      - "127.0.0.1:8080:8080"   # the platform
+      - "127.0.0.1:8081:8081"   # the identity provider
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8081
+          && printf 'GET /realms/starter/.well-known/openid-configuration HTTP/1.0\r\nHost: localhost:8081\r\n\r\n' >&3
+          && grep -q '^HTTP/1\.[01] 200' <&3
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+
+  # Puts the sample model into the platform's Git store, once. The store is a folder of the platform's volume.
+  sample-model:
+    image: ${PLATFORM_IMAGE:-linked-archi-hosted:local}
+    network_mode: none
+    command: ["sh", "/seed/import-model.sh"]
+    volumes:
+      - platform-data:/var/lib/linked-archi
+      - ./seed:/seed:ro
+
+  platform:
+    image: ${PLATFORM_IMAGE:-linked-archi-hosted:local}
+    # The platform and the browser must reach the identity provider at one address, since that address is the
+    # issuer the platform trusts. Sharing the provider's network makes http://localhost:8081 that address for
+    # both. With a provider that has an address of its own, remove this line and publish port 8080 here.
+    network_mode: "service:identity"
+    depends_on:
+      db:
+        condition: service_healthy
+      identity:
+        condition: service_healthy
+      sample-model:
+        condition: service_completed_successfully
+    environment:
+      HOSTED_DATABASE_URL: jdbc:postgresql://db:5432/linked_archi
+      HOSTED_DATABASE_USER: linked_archi
+      HOSTED_DATABASE_PASSWORD: *database-password
+      OIDC_ISSUER_URI: http://localhost:8081/realms/starter
+      OIDC_CLIENT_ID: platform
+      OIDC_CLIENT_SECRET: *client-secret
+      OIDC_REDIRECT_URI: "{baseUrl}/login/oauth2/code/{registrationId}"
+    volumes:
+      - platform-data:/var/lib/linked-archi
+      - ./config:/etc/linked-archi:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+
+  # Writes what no screen creates: the tenant, the workspace, its first administrator and the model's place in
+  # it. The platform makes the tables when it starts, so this runs after it, and changes nothing a second time.
+  registry:
+    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    depends_on:
+      platform:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: *database-password
+    entrypoint: ["psql", "--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", "--host=db", "--username=linked_archi", "--dbname=linked_archi", "--file=/seed/registry.sql"]
+    volumes:
+      - ./seed:/seed:ro
+
+volumes:
+  db-data:
+  platform-data:

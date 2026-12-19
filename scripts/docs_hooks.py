@@ -6,7 +6,7 @@ from urllib.parse import unquote, urlsplit
 from mkdocs.structure.files import File
 
 ROOT = Path(__file__).resolve().parents[1]
-GUIDES = ("ui/README.md", "app/README.md", "integration/README.md")
+GUIDES = ("ui/README.md", "app/README.md", "integration/README.md", "examples/starter/README.md")
 PUBLIC_CONTRACTS = (
     "contracts/openapi-local.json",
     "contracts/schemas/common.schema.json",

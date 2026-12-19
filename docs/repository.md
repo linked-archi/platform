@@ -15,7 +15,7 @@ linked-archi-platform/
 ├── build.gradle.kts             Kotlin 2.3.21, Java 25, common JVM test/package settings
 ├── gradle.properties            RDF4J version and build JVM settings
 ├── compose.yaml                 App and RDF4J containers and named volumes
-├── containers/                  Container builds and health checks
+├── containers/                  Container builds and health checks; hosted.Dockerfile is the hosted service's image
 ├── config/                      Runtime pins and RDF4J repository configuration
 ├── app/
 │   ├── build.gradle.kts         Kotlin API application and executable JAR
@@ -31,6 +31,7 @@ linked-archi-platform/
 ├── projectors/graph-projector/   Python RDF → graph.json + details.json projector
 ├── integration/                 Kotlin RDF4J HTTP/persistence verification harness
 ├── qualification/rules/         Isolated Kotlin validation/derivation qualification
+├── examples/starter/            The hosted service on one computer: Compose, a development sign-in, a sample model
 ├── fixtures/                    Synthetic verification inputs
 ├── scripts/                     Runtime preparation, verification and docs hooks
 ├── docs/                        Canonical MkDocs pages and diagrams
@@ -112,6 +113,8 @@ flowchart LR
 
 The workers run inside the app container; they are not separate Compose services. Vite and MkDocs run as host development processes. Inside the Docker network the app connects to `http://rdf4j:8080/rdf4j-server`; host port 18080 is a separate published binding. Changing `RDF4J_PORT` does not change the internal service address. The optional standalone explorer uses port 5175 by default and can run without the API or RDF4J once its JSON files exist.
 
+The hosted service's image (`containers/hosted.Dockerfile`, `make hosted-image`) listens on port 8080 inside its container. The [starter](../examples/starter/README.md) publishes it on `127.0.0.1:8080` and its development identity provider on `127.0.0.1:8081`, with PostgreSQL inside the Compose network only.
+
 The earlier interface is in `app/src/main/resources/web/`. The new interface is in `ui/apps/portal/`. Keeping both explains why 18082 and 5174 show different pages while using the same imported models. Production serving of the Vue build under the API origin remains a deployment task.
 
 ## Where to make a change
@@ -132,6 +135,8 @@ The earlier interface is in `app/src/main/resources/web/`. The new interface is 
 | Automatic snapshots and startup backfill | `GraphSnapshots.kt` |
 | Graph manifests, RDF4J loading and reads | `RdfStore.kt` |
 | Bounded semantic views and import-wide search | `ModelViews.kt` |
+| The hosted service's image | `containers/hosted.Dockerfile`, its pins in `config/runtime.env` |
+| The starter installation | `examples/starter/` |
 | Current runtime documentation | This page and [local development](local-development.md) |
 | Future tenant/authentication/MCP architecture | [Target architecture](architecture.md) |
 

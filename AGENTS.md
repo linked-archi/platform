@@ -14,6 +14,7 @@ its own ([PD-13](docs/decisions.md#pd-13)); the hosted service serves a pinned b
 | `model-codec/` | the Node program the server runs to read, validate, merge and serialize models with the kernel |
 | `ui/` | the upload prototype's Vue app, the standalone graph explorer and the view packages |
 | `contracts/`, `config/` | the OpenAPI descriptions, JSON Schemas and synthetic examples; the dependency, qualification and runtime pins |
+| `containers/`, `examples/` | the container builds, among them the hosted service's image; the starter, which runs that image on one computer with a database, a development sign-in and a sample model |
 | `scripts/`, `fixtures/`, `*/src/test/` | the verification and qualification scripts, synthetic fixtures, and the tests, which are its executable specification |
 
 [Repository and runtime](docs/repository.md) has the full map, the processes and the ports.
@@ -61,6 +62,8 @@ JDK 25, Docker with Compose v2, Python 3, and Node 22.12 or later on the 22.x li
 - `make up`, then `npm run setup` and `npm run dev`: the upload prototype with RDF4J, at
   <http://127.0.0.1:5174/>. `make stop` stops it and keeps its data.
 - `make build-model-codec` builds the model codec into `model-codec/dist/`.
+- `make hosted-image` builds the hosted service's image, which `examples/starter/` runs with Compose: a
+  change to the service's settings, its start or its packaging is tried there too.
 - `make qualify-…`: the hosted qualification runs. They exercise the la-gram, Metamodel Studio and
   Workspace builds named by environment variables; [Hosted foundation](docs/hosted-foundation.md) and
   [Branch interoperability](docs/branch-interoperability.md) say what each one covers and needs.

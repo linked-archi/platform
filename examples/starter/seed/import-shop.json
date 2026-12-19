@@ -1,0 +1,7 @@
+{
+  "tenantId": "example",
+  "modelId": "shop",
+  "backend": "git",
+  "gitRoot": "/var/lib/linked-archi/editing-git",
+  "codec": "/opt/linked-archi/model-codec/dist/model-codec.cjs"
+}
