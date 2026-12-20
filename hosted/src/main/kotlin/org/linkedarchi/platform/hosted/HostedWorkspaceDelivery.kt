@@ -28,6 +28,8 @@ internal data class WorkspaceDeliverySettings(
     val metamodelSha256: String,
     val tenantId: String,
     val modelId: String,
+    /** An integrator's folder: the page loads its `extension.css` and `extension.js` with the Workspace. */
+    val extensionDirectory: Path? = null,
 )
 
 @RestController
@@ -41,7 +43,9 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
     }
 
     private val artifacts = WorkspaceDeliveryArtifacts(settings.archive, settings.sha256, settings.metamodelAssets, settings.metamodelSha256)
-    private val launch = checkNotNull(javaClass.getResourceAsStream("/workspace-delivery/launch.js")).use { it.readAllBytes() }
+    private val launch = resource("launch.js")
+    private val pageStyles = resource("page.css")
+    private val extension = settings.extensionDirectory?.let(::WorkspaceExtensionFolder)
 
     /**
      * The earlier bundled sets a version may be pinned to and still be opened with the set this page serves: those
@@ -66,28 +70,65 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
         if (!validId(tenantId) || !validId(modelId)) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid workspace model.")
         if (registry.find(tenantId, modelId, user.hostedPrincipal()) == null) missing()
 
+        // The integrator's stylesheet and module, when the folder has them at this request (WorkspaceExtensionFolder).
+        val extensionStyles = if (extension?.has(EXTENSION_STYLES) == true)
+            "\n  <link rel=\"stylesheet\" href=\"$EXTENSION_PATH$EXTENSION_STYLES\">" else ""
+        val extensionModule = if (extension?.has(EXTENSION_MODULE) == true)
+            "\n    data-extension=\"$EXTENSION_PATH$EXTENSION_MODULE\"" else ""
+        // The Workspace has a main region of its own, so the element's holder is a plain block.
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(html)
             .header("Content-Security-Policy", pageCsp).body("""
-                <!doctype html>
-                <html lang="en">
-                <head>
-                  <meta charset="utf-8">
-                  <meta name="viewport" content="width=device-width, initial-scale=1">
-                  <link rel="icon" href="data:,">
-                  <title>Linked.Archi Workspace</title>
-                  <script type="module" src="/workspace/launch.js"></script>
-                </head>
-                <body>
-                  <main id="workspace-host" data-tenant="$tenantId" data-model="$modelId"
-                    data-build="/workspace/build/${artifacts.buildSha256}/"
-                    data-metamodel="/workspace/metamodel/${artifacts.assetSha256}/"
-                    data-earlier-metamodels="${earlierAssets.joinToString(" ")}">
-                    <p id="status" role="status">Opening Workspace…</p>
-                  </main>
-                </body>
-                </html>
-            """.trimIndent())
+                |<!doctype html>
+                |<html lang="en">
+                |<head>
+                |  <meta charset="utf-8">
+                |  <meta name="viewport" content="width=device-width, initial-scale=1">
+                |  <link rel="icon" href="data:,">
+                |  <title>Linked.Archi Workspace</title>
+                |  <link rel="stylesheet" href="/workspace/page.css">$extensionStyles
+                |  <script type="module" src="/workspace/launch.js"></script>
+                |</head>
+                |<body>
+                |  <div id="workspace-host" data-tenant="$tenantId" data-model="$modelId"
+                |    data-build="${buildPath()}"
+                |    data-metamodel="${metamodelPath()}"
+                |    data-earlier-metamodels="${earlierAssets.joinToString(" ")}"$extensionModule>
+                |    <p id="status" role="status">Opening Workspace…</p>
+                |  </div>
+                |</body>
+                |</html>
+            """.trimMargin())
     }
+
+    /**
+     * Where this installation's Workspace build and metamodel set are, for a page of an integrator's own that embeds
+     * the Workspace. Answered without a session, as the files it names are.
+     */
+    @GetMapping("/delivery.json")
+    fun delivery(): ResponseEntity<Map<String, Any>> = ResponseEntity.ok().cacheControl(CacheControl.noCache())
+        .contentType(MediaType.APPLICATION_JSON).body(mapOf(
+            "version" to artifacts.version,
+            "build" to buildPath(),
+            "metamodel" to metamodelPath(),
+            "earlierMetamodels" to earlierAssets,
+        ))
+
+    @GetMapping("/page.css")
+    fun pageStyles(): ResponseEntity<ByteArray> = ResponseEntity.ok().cacheControl(CacheControl.noStore())
+        .contentType(css).body(pageStyles)
+
+    @GetMapping("/extension/{*entry}")
+    fun extensionFile(@PathVariable entry: String): ResponseEntity<ByteArray> {
+        val folder = extension ?: missing()
+        val path = entry.removePrefix("/")
+        val mediaType = mediaTypes[path.substringAfterLast('.', "")] ?: missing()
+        // Read again at each request: the folder is the integrator's to change, and the page shows a change on reload.
+        return ResponseEntity.ok().cacheControl(CacheControl.noCache()).contentType(mediaType)
+            .header("Content-Security-Policy", pageCsp).body(folder.read(path) ?: missing())
+    }
+
+    private fun buildPath() = "/workspace/build/${artifacts.buildSha256}/"
+    private fun metamodelPath() = "/workspace/metamodel/${artifacts.assetSha256}/"
 
     @GetMapping("/launch.js")
     fun launch(): ResponseEntity<ByteArray> = ResponseEntity.ok().cacheControl(CacheControl.noStore())
@@ -127,12 +168,19 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
     fun error(failure: ResponseStatusException): ResponseEntity<String> = ResponseEntity.status(failure.statusCode)
         .cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_PLAIN).body(failure.reason.orEmpty())
 
+    private fun resource(name: String): ByteArray =
+        checkNotNull(javaClass.getResourceAsStream("/workspace-delivery/$name")).use { it.readAllBytes() }
+
     private companion object {
         val log = LoggerFactory.getLogger(HostedWorkspaceDelivery::class.java)
+        const val EXTENSION_PATH = "/workspace/extension/"
+        const val EXTENSION_STYLES = "extension.css"
+        const val EXTENSION_MODULE = "extension.js"
         val id = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
         val immutable = CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable()
         val html = MediaType.parseMediaType("text/html; charset=UTF-8")
         val javascript = MediaType.parseMediaType("text/javascript; charset=UTF-8")
+        val css = MediaType.parseMediaType("text/css; charset=UTF-8")
         val mediaTypes = mapOf(
             "js" to javascript, "mjs" to javascript, "json" to MediaType.APPLICATION_JSON,
             "css" to MediaType.valueOf("text/css"), "wasm" to MediaType.valueOf("application/wasm"),
