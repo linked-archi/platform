@@ -74,7 +74,8 @@ with `make hosted-image` and start the [starter](examples/starter/README.md) in 
 
 An installation can add a stylesheet and a script of its own to the Workspace page, to give the Workspace
 its name and screens of its own, and a page of its own can embed the Workspace
-([Extend the Workspace page](docs/hosted-foundation.md#extend-the-workspace-page)).
+([Extend the Workspace page](docs/hosted-foundation.md#extend-the-workspace-page)). The starter's `shell/` is
+such an extension, to start from.
 
 ## Documentation site
 

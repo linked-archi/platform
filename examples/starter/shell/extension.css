@@ -1,0 +1,36 @@
+/* The installation's styles for the Workspace page, linked after the page's own. */
+
+/* The Workspace's colours: its theme properties, set on the element. */
+#workspace {
+  --law-topbar-bg: #2b2140;
+  --law-topbar-line: #4a3d63;
+  --law-accent: #d9822b;
+  --law-accent-soft: #fbefe2;
+  --law-focus: #d9822b;
+  --law-link: #8a4b0f;
+}
+
+/* The installation's own screens: their markup is the page's, so these styles reach it. */
+.acme-screen {
+  max-width: 44rem;
+  padding: 24px 32px;
+  color: #1b2c3d;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+
+.acme-screen h1 {
+  margin: 0 0 12px;
+  font-size: 22px;
+}
+
+.acme-screen h1:focus {
+  outline: none;
+}
+
+.acme-screen li {
+  margin-bottom: 8px;
+}
+
+.acme-screen a {
+  color: #8a4b0f;
+}

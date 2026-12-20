@@ -96,6 +96,8 @@ services:
     volumes:
       - platform-data:/var/lib/linked-archi
       - ./config:/etc/linked-archi:ro
+      # The Workspace page's extension: the installation's name, colours and screens (config/application.yml).
+      - ./shell:/srv/linked-archi/shell:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 3s

@@ -34,8 +34,9 @@ Docker with Compose v2 is all it needs, and the ports 8080 and 8081 free.
    | `alex` | `alex` | administrator: reviews and publishes changes, manages members, keys and metamodel sets |
    | `sam` | `sam` | editor: changes the model and submits the changes for review |
 
-The Workspace opens the sample model, *Acme online shop*. Change an element as `sam` and submit it; sign in as
-`alex` in another browser profile to review and publish it.
+The Workspace opens the sample model, *Acme online shop*, under the installation's name, *Acme Architecture*,
+with a screen of its own in the bar, **Guidelines**. Change an element as `sam` and submit it; sign in as `alex`
+in another browser profile to review and publish it.
 
 `docker compose down` stops everything and keeps the data. `docker compose down --volumes` removes the data, so
 that the next start begins again with the sample model.
@@ -45,9 +46,10 @@ that the next start begins again with the sample model.
 | Path | Holds |
 | --- | --- |
 | `compose.yaml` | the services, and the development passwords at its top |
-| `config/application.yml` | this installation's settings: its address, and the model the Workspace opens |
+| `config/application.yml` | this installation's settings: its address, the model the Workspace opens, and the folder that extends the Workspace page |
 | `identity/realm.json` | the identity provider's realm: the platform's registration and the two accounts |
 | `seed/` | the sample model, how it is imported, and `registry.sql`: the tenant, the workspace, the accounts' roles and the model's place |
+| `shell/` | the Workspace page's extension: `extension.css` with the colours, `extension.js` with the name, the mark and the Guidelines screen, and `mark.svg` |
 
 | Address | What answers |
 | --- | --- |
@@ -58,6 +60,15 @@ The platform answers 401 to a browser that has not signed in, also at `/workspac
 
 ## Make it yours
 
+- **Your name, colours and screens.** Edit the files in `shell/` and reload the page: the platform reads them
+  at each request. In `extension.js`, `configure` gives the name, the mark and the list of screens, and
+  `mounted` adds each screen's markup to the Workspace, as the Guidelines screen is added; `extension.css` sets
+  the Workspace's colours and styles that markup. A screen's address is `/workspace/#/x/<its id>`.
+  [Extend the Workspace page](../../docs/hosted-foundation.md#extend-the-workspace-page) says what the page
+  does with the folder, and the Workspace's
+  [guide to embedding](https://github.com/linked-archi/workspace/blob/main/docs/embedding.md) lists its theme
+  properties and events. Without `extension-directory` in `config/application.yml`, the Workspace shows as it
+  is.
 - **Your model.** Put a `.ttl` or `.trig` file in `seed/` and name it in `seed/import-model.sh`. Give it an
   identifier in `seed/import-shop.json`, and use that identifier in `seed/registry.sql` and as `model-id` in
   `config/application.yml`. The model's IRI in `registry.sql` is the one the import prints. Then start again
