@@ -1231,6 +1231,9 @@ functions throws, the Workspace opens with the page's own configuration and the 
 extension failed. The page's content security policy holds for the extension: scripts, styles and
 requests of this origin only.
 
+The [starter](../examples/starter/README.md)'s `shell/` is such a folder, with a name, a mark, colours and a
+screen of the installation's own, to copy.
+
 ### Embed the Workspace in a page of your own
 
 `GET /workspace/delivery.json` says where this installation's Workspace build and bundled metamodel set
