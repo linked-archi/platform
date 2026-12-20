@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.linked.archi/platform/v1/workspace-delivery.schema.json",
+  "title": "Workspace delivery",
+  "description": "GET /workspace/delivery.json: where the hosted service serves its Workspace build and bundled metamodel set, for a page that embeds the Workspace. Answered without a session.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "description": "The version of the @linked.archi/workspace package the build comes from.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "build": {
+      "description": "The folder of the build, ending in /: la-workspace.js is in it, and it is the Workspace's assetBase.",
+      "type": "string",
+      "pattern": "^/workspace/build/[a-f0-9]{64}/$"
+    },
+    "metamodel": {
+      "description": "The folder of the bundled metamodel set, ending in /: the platform source's assetBase, with files.json as its assetManifestUrl.",
+      "type": "string",
+      "pattern": "^/workspace/metamodel/[a-f0-9]{64}/$"
+    },
+    "earlierMetamodels": {
+      "description": "The SHA-256 of each bundled set of an earlier kernel release that a version may be pinned to and still open on this set: the platform source's earlierAssetDigests.",
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/sha256"
+      },
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "version",
+    "build",
+    "metamodel",
+    "earlierMetamodels"
+  ],
+  "additionalProperties": false
+}

@@ -73,8 +73,10 @@ internal class HostedSecurity(@param:Value("\${linked-archi.web.after-sign-in:/a
     fun hostedSecurityFilterChain(http: HttpSecurity, members: WorkspaceMembers): SecurityFilterChain = http
         .authorizeHttpRequests { it
             .requestMatchers("/health", "/oauth2/authorization/platform", "/login/oauth2/code/platform", "/login").permitAll()
-            .requestMatchers(HttpMethod.GET, "/workspace/build/**", "/workspace/metamodel/**").permitAll()
-            .requestMatchers(HttpMethod.HEAD, "/workspace/build/**", "/workspace/metamodel/**").permitAll()
+            // The Workspace's checksummed build and metamodel files, and the description of where they are, for a page
+            // of an integrator's own. The page itself, its script and styles and the integrator's folder need the session.
+            .requestMatchers(HttpMethod.GET, "/workspace/build/**", "/workspace/metamodel/**", "/workspace/delivery.json").permitAll()
+            .requestMatchers(HttpMethod.HEAD, "/workspace/build/**", "/workspace/metamodel/**", "/workspace/delivery.json").permitAll()
             // A document of a published metamodel set is read at its IRI by anyone, as a tool loads a metamodel (PD-16),
             // and at the version IRI it declares under its own address.
             .requestMatchers(HttpMethod.GET, "/meta/*/*/*/*/*", "/meta/*/*/*/*/*/*").permitAll()

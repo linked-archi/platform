@@ -71,7 +71,7 @@ COMMIT;
 pins of `config/runtime.env`. It holds the service's JAR, the operator's JAR with the
 [import](#import-a-canonical-model), the model codec with the packages it runs with, and a Workspace build
 made from `WORKSPACE_COMMIT` of the Workspace's repository. That build's version names the commit, as a
-pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.51b42e2af824`.
+pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.fea8435b6263`.
 
 The image brings its own settings: the Git model store and the bundle directory under `/var/lib/linked-archi`,
 the codec, and the [Workspace delivery](#serve-a-pinned-workspace-build) of that build with the codec's kernel
@@ -1096,10 +1096,12 @@ linked-archi:
     metamodel-sha256: <model-asset-bundle-sha256>
     tenant-id: example
     model-id: shop
+    extension-directory: /etc/linked-archi/extension   # optional: see Extend the Workspace page
 ```
 
 Proxy `/workspace/`, `/api/`, `/oauth2/` and the OIDC callback to the hosted service on the same
-HTTPS origin. Sign in at `/oauth2/authorization/platform`. Workspace opens the configured model.
+HTTPS origin. Sign in at `/oauth2/authorization/platform`. Workspace opens the configured model. Each of
+its screens has an address under the fragment, such as `/workspace/#/inventory`.
 An authenticated link such as `/workspace/?tenant=example&model=another-model` opens another model
 when the account has access and its model version uses the installed bundle, or a sealed extension
 bundle of it that the service can read.
@@ -1111,7 +1113,8 @@ pages under `/workspace/build/<archive-sha256>/`. Each page has a content securi
 and may be framed by the same origin only. The studio's licence and notices are served beside it as
 text, since its bundled N3 library carries none of its own. The model's bundled public
 catalogue and its checksum manifest are under `/workspace/metamodel/<bundle-sha256>/`. These
-checksummed static paths can be fetched without a session. The page and all model data use the
+checksummed static paths can be fetched without a session, as can `/workspace/delivery.json`, which names
+them ([a page of your own](#embed-the-workspace-in-a-page-of-your-own)). The page and all model data use the
 authenticated session and current grants. Workspace still checks the metamodel manifest against
 each opened model version. An unavailable pin produces an opening error. The page serves one
 bundled kernel asset set, and names the earlier ones a version may be pinned to and still open on it
@@ -1180,6 +1183,89 @@ its own. Each set loads with the installed kernel, and anyone reads the studio's
 addresses and version IRIs. An extension that is discarded sends nothing. The run checks the page's own
 policy and its bytes. After a restart, the sets made in the studio are listed with their documents, and
 each publication has one audit record.
+
+### Extend the Workspace page
+
+The page at `/workspace/` is the Workspace with no margin around it. A status line is read out by a screen
+reader as it changes and shown only when the Workspace or an extension failed. An installation extends the
+page with a folder of its own, named by `linked-archi.workspace-delivery.extension-directory`. The service
+refuses to start when the setting names no folder.
+
+The folder's files are served under `/workspace/extension/` with the session, as the page is. They are read
+at each request, so a change shows when the page is reloaded. A file is served when it is a regular file
+inside the folder, of a type the Workspace build has (scripts, stylesheets, JSON, images, fonts, text), and
+its name does not start with a dot; a link out of the folder is not followed. Two files have a part in the
+page:
+
+- **`extension.css`** is linked after the page's own stylesheet. It styles the page around the Workspace,
+  sets the Workspace's theme properties on `#workspace`, the `la-workspace` element, and styles the markup
+  the extension puts in the element.
+- **`extension.js`** is a module the page imports beside the Workspace. Both of its exports are optional:
+
+```js
+// extension.js
+export function configure(config) {   // the configuration the page made: return the one to use
+  return {
+    ...config,
+    branding: { name: 'Acme Architecture', mark: '/workspace/extension/mark.svg' },
+    screens: [{ id: 'costs', label: 'Costs' }],
+  };
+}
+
+export function mounted(workspace) {  // the <la-workspace> element, in the page
+  const costs = document.createElement('section');
+  costs.slot = 'screen-costs';        // shown while Costs is chosen in the bar
+  const heading = document.createElement('h1');
+  heading.tabIndex = -1;
+  heading.textContent = 'Running costs';
+  costs.append(heading);
+  workspace.append(costs);
+  workspace.addEventListener('la-select', event => console.log(event.detail.iri));
+}
+```
+
+`configure` may return a promise, or nothing to keep the configuration it was given. The Workspace's
+[guide to embedding](https://github.com/linked-archi/workspace/blob/main/docs/embedding.md) describes
+`branding`, `screens`, the theme properties and the events. When the module does not load or one of its
+functions throws, the Workspace opens with the page's own configuration and the status line says that the
+extension failed. The page's content security policy holds for the extension: scripts, styles and
+requests of this origin only.
+
+### Embed the Workspace in a page of your own
+
+`GET /workspace/delivery.json` says where this installation's Workspace build and bundled metamodel set
+are. It needs no session, as the files it names, and is described by
+`contracts/schemas/workspace-delivery.schema.json`:
+
+```json
+{
+  "version": "0.1.1",
+  "build": "/workspace/build/<archive-sha256>/",
+  "metamodel": "/workspace/metamodel/<bundle-sha256>/",
+  "earlierMetamodels": []
+}
+```
+
+A page served from the service's origin, so that the session and its CSRF token apply, opens a model with
+it as the Workspace page does:
+
+```js
+const delivery = await (await fetch('/workspace/delivery.json')).json();
+await import(`${delivery.build}la-workspace.js`);
+const workspace = document.createElement('la-workspace');
+workspace.config = {
+  assetBase: delivery.build,
+  source: {
+    kind: 'platform', authentication: 'session', url: '/api/v1/', tenantId: 'example', modelId: 'shop',
+    assetBase: delivery.metamodel, assetManifestUrl: `${delivery.metamodel}files.json`,
+    earlierAssetDigests: delivery.earlierMetamodels,
+  },
+};
+document.body.append(workspace);
+```
+
+Serve such a page under a policy like the Workspace page's: `script-src 'self' 'wasm-unsafe-eval'` for the
+Workspace's WebAssembly, and `connect-src 'self'`.
 
 ### Qualify the packaged hosted server
 

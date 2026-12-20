@@ -72,6 +72,10 @@ To run it on one computer, with a database, a sign-in for development and a samp
 with `make hosted-image` and start the [starter](examples/starter/README.md) in `examples/starter/` with
 `docker compose up --detach`.
 
+An installation can add a stylesheet and a script of its own to the Workspace page, to give the Workspace
+its name and screens of its own, and a page of its own can embed the Workspace
+([Extend the Workspace page](docs/hosted-foundation.md#extend-the-workspace-page)).
+
 ## Documentation site
 
 ```sh

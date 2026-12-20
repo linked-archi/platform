@@ -73,7 +73,10 @@ export function hostedWorkspaceBrowser(config) {
     });
     assert.equal(selection.status, 204, `Select the OIDC subject ${subject}`);
     const landing = await page.goto(config.baseUrl + '/oauth2/authorization/platform');
-    assert.equal(page.url(), config.baseUrl + hostPath, 'OIDC must land on the authenticated Workspace page');
+    // The page routes the Workspace's screens through the fragment, which it may already have set.
+    const landed = new URL(page.url());
+    assert.equal(landed.origin + landed.pathname + landed.search, config.baseUrl + hostPath,
+      'OIDC must land on the authenticated Workspace page');
     assertShell(landing);
     if (!defaultModel) {
       const parameters = new URLSearchParams({ tenant: config.tenantId, model: model.id });
@@ -95,6 +98,7 @@ export function hostedWorkspaceBrowser(config) {
     const earlier = await page.locator('#workspace-host').getAttribute('data-earlier-metamodels');
     assert.match(earlier ?? 'absent', /^(?:[a-f0-9]{64}(?: [a-f0-9]{64})*)?$/, 'The page says which earlier bundled sets it reads');
     await inventory.click();
+    await page.waitForURL(url => url.pathname === hostPath && url.hash === '#/inventory');
     await name(actor, 'Payments').waitFor();
     const session = await json(actor, '/api/v1/session');
     assert.equal(session.subject, subject);
@@ -108,6 +112,13 @@ export function hostedWorkspaceBrowser(config) {
     try {
       await get(anonymous, hostPath, 401);
       await get(anonymous, hostPath + 'launch.js', 401);
+      await get(anonymous, hostPath + 'page.css', 401);
+      // Where the build and the bundled set are, for a page of an integrator's own: answered without a session.
+      const delivery = await (await get(anonymous, hostPath + 'delivery.json')).json();
+      assert.deepEqual(Object.keys(delivery).sort(), ['build', 'earlierMetamodels', 'metamodel', 'version']);
+      assert.equal(delivery.build, buildPath);
+      assert.equal(delivery.version, config.package.version);
+      assert.match(delivery.metamodel, /^\/workspace\/metamodel\/[a-f0-9]{64}\/$/);
       await get(anonymous, '/api/v1/session', 401);
       const manifest = await (await get(anonymous, path + 'files.json')).json();
       const canonical = Object.entries(manifest.files).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)

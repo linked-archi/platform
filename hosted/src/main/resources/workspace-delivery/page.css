@@ -1,0 +1,13 @@
+/*
+ * The Workspace page: the element fills the window, with no margin around it. The status line is read out by a
+ * screen reader as it changes, and shown only when something failed. An integrator's extension.css comes after
+ * this file and may change any of it.
+ */
+html, body { height: 100%; margin: 0; }
+body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+#workspace-host { display: flex; flex-direction: column; min-height: 100%; }
+#workspace { flex: 1; }
+#status { margin: 0; padding: 8px 16px; }
+#status:not(.is-problem) {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; white-space: nowrap; clip-path: inset(50%);
+}
