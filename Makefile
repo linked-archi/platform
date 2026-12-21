@@ -89,6 +89,13 @@ hosted-image: check-docker
 		--build-arg BUILD_JDK_IMAGE="$$BUILD_JDK_IMAGE" --build-arg NODE_IMAGE="$$NODE_IMAGE" \
 		--build-arg HOSTED_JRE_IMAGE="$$HOSTED_JRE_IMAGE" --build-arg WORKSPACE_COMMIT="$$WORKSPACE_COMMIT" .
 
+# Builds the image and runs examples/starter on it as its README says, alone and with own-ui/, in a Compose project
+# of its own that it removes at the end; checks the page, the shell, the sign-in, the API and signing out over HTTP.
+# It needs the ports 8080 and 8081.
+.PHONY: verify-starter
+verify-starter: hosted-image
+	python3 scripts/verify-starter.py --image "$(HOSTED_IMAGE)"
+
 .PHONY: qualify-hosted-models
 qualify-hosted-models: qualification-setup check-docker
 	@test -n "$(LA_GRAM_GIT_CLI)" || { echo "Set LA_GRAM_GIT_CLI to the installed la-gram-git entry point."; exit 2; }
