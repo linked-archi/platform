@@ -20,12 +20,13 @@ Docker with Compose v2 is all it needs, and the ports 8080 and 8081 free.
 2. In this folder:
 
    ```sh
-   docker compose up --detach
-   docker compose wait registry
+   docker compose up --wait
+   docker compose run --rm registry
    ```
 
-   The second command returns once the sample model and the accounts' roles are in place, about twenty
-   seconds after the images are there.
+   The first command returns once the platform answers, about twenty seconds after the images are there. The
+   second writes the tenant, the workspace, the accounts' roles and the sample model's place; run again, it
+   writes nothing.
 
 3. Open <http://localhost:8080/oauth2/authorization/platform> and sign in.
 
