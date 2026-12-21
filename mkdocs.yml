@@ -58,6 +58,7 @@ nav:
       - Branch interoperability: branch-interoperability.md
       - Hosted foundation: hosted-foundation.md
       - Starter installation: examples/starter/README.md
+      - Integrator's guide: integrators-guide.md
       - Converter qualification: converter-qualification.md
       - RDF dataset compatibility: rdf-compatibility.md
       - Validation and derivation qualification: rule-qualification.md

@@ -2,7 +2,7 @@
 
 An example to copy. It runs the Linked.Archi platform with everything it needs on one computer: a PostgreSQL
 database, an identity provider with two accounts, the platform with the Workspace it serves, and a sample
-model. It is for development: every address is on this computer, sign-in is over plain HTTP and the passwords
+model. The [integrator's guide](../../docs/integrators-guide.md) walks through it. It is for development: every address is on this computer, sign-in is over plain HTTP and the passwords
 are in the files.
 
 ## Run it
@@ -127,5 +127,6 @@ curl -H "Authorization: Bearer $LINKED_ARCHI_KEY" \
   http://localhost:8080/api/v1/tenants/example/workspaces/architecture/models
 ```
 
-The [Editing API](../../contracts/openapi-editing.json) describes every request, and
+The [integrator's guide](../../docs/integrators-guide.md#a-program-with-a-key) has a program that proposes a
+change with its key. The [Editing API](../../contracts/openapi-editing.json) describes every request, and
 [Hosted foundation](../../docs/hosted-foundation.md) what each does, the service's settings and its image.

@@ -18,6 +18,7 @@ The Vue workspace proxies `/api` to port 18082. The older page and Vue therefore
 ## Start here
 
 - [Repository and runtime](repository.md): directories, entry points, ports, module boundaries and data flow, with Mermaid diagrams.
+- [Integrator's guide](integrators-guide.md): building on the hosted platform: the starter, the Workspace with your name, colours and screens, a page of your own, and programs with a key.
 - [Vue workspace guide](../ui/README.md): import formats, source views, live search, fullscreen, exports and standalone viewer.
 - [Backend and API](../app/README.md): HTTP routes, workers and storage limits.
 - [Requirements](requirements.md) and [target architecture](architecture.md): the proposed full platform.
