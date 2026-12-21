@@ -1,0 +1,66 @@
+/* The page of the installation's own: its header, and the Workspace filling the rest of the window. */
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  color: #1b2c3d;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+
+.portal-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 24px;
+  background: #f2efe9;
+  border-bottom: 1px solid #ddd6ca;
+}
+
+.portal-name {
+  font-weight: 700;
+}
+
+.portal-status {
+  margin-left: auto;
+  color: #52677b;
+}
+
+.portal-action {
+  padding: 4px 12px;
+  border: 1px solid #8a4b0f;
+  border-radius: 4px;
+  background: #fff;
+  color: #8a4b0f;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.portal-architecture {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The Workspace's own theme properties, set on the element, as in the shell. */
+la-workspace {
+  flex: 1;
+  min-height: 0;
+  --law-topbar-bg: #2b2140;
+  --law-topbar-line: #4a3d63;
+  --law-accent: #d9822b;
+  --law-accent-soft: #fbefe2;
+  --law-accent-strong: #8a4b0f;
+  --law-focus: #d9822b;
+  --law-link: #8a4b0f;
+}
+
+.portal-signed-out {
+  max-width: 36rem;
+  padding: 48px 32px;
+}

@@ -1270,6 +1270,9 @@ document.body.append(workspace);
 Serve such a page under a policy like the Workspace page's: `script-src 'self' 'wasm-unsafe-eval'` for the
 Workspace's WebAssembly, and `connect-src 'self'`.
 
+The [starter](../examples/starter/README.md#a-page-of-your-own)'s `own-ui/` is such a page, with a web server in
+front of the platform that serves it, to copy.
+
 ### Qualify the packaged hosted server
 
 Build the hosted JAR with `./gradlew :hosted:bootJar` from the selected Platform commit. For a staging

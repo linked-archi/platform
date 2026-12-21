@@ -51,6 +51,7 @@ that the next start begins again with the sample model.
 | `identity/realm.json` | the identity provider's realm: the platform's registration and the two accounts |
 | `seed/` | the sample model, how it is imported, and `registry.sql`: the tenant, the workspace, the accounts' roles and the model's place |
 | `shell/` | the Workspace page's extension: `extension.css` with the colours, `extension.js` with the name, the mark and the Guidelines screen, and `mark.svg` |
+| `own-ui/` | a page of the installation's own with the Workspace in it, and the web server in front of the platform that serves it ([below](#a-page-of-your-own)) |
 
 | Address | What answers |
 | --- | --- |
@@ -84,6 +85,37 @@ The platform answers 401 to a browser that has not signed in, also at `/workspac
   secret as `OIDC_ISSUER_URI`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. In `seed/registry.sql`, `issuer` is
   that address and each subject is the provider's identifier of an account. Remove the `identity` service, the
   platform's dependency on it and its `network_mode` line, and publish port 8080 from the platform.
+
+## A page of your own
+
+The Workspace can also be a part of a page of your own, beside your own header, navigation and content.
+`own-ui/` is such a page, *Acme intranet*, with the Workspace below its header. The page has to be served on
+the platform's origin, so that the platform's session goes with its requests: `own-ui/compose.yaml` adds a web
+server at <http://localhost:8080/>, which serves the page under `/portal/` and passes every other request to
+the platform, which is then reached through it.
+
+```sh
+export COMPOSE_FILE=compose.yaml:own-ui/compose.yaml    # on Windows: compose.yaml;own-ui/compose.yaml
+docker compose up --wait
+docker compose run --rm registry
+```
+
+Open <http://localhost:8080/portal/> and sign in: the platform comes back to the page, as
+`linked-archi.web.after-sign-in` says in `own-ui/compose.yaml`. Every `docker compose` command needs both
+files, which `COMPOSE_FILE` gives it in that shell; `unset COMPOSE_FILE` and `docker compose up --wait` return
+to the starter alone. Compose 2.24.4 or later is needed for this file.
+
+| Path | Holds |
+| --- | --- |
+| `own-ui/portal/index.html`, `portal.css` | the page: its header, a sign-in link for a browser that has not signed in, and the place of the Workspace |
+| `own-ui/portal/portal.js` | asks the platform whether the browser is signed in (`/api/v1/session`), where the Workspace build is (`/workspace/delivery.json`), and puts the Workspace in the page with the model to open; signs out with the session's CSRF token |
+| `own-ui/nginx.conf` | the web server: the page with a content security policy that lets the Workspace run, and the platform behind it |
+
+In your own installation the page is served by your own web server or application, in front of the platform
+on one HTTPS origin. [Embed the Workspace in a page of your own](../../docs/hosted-foundation.md#embed-the-workspace-in-a-page-of-your-own)
+describes the steps, and the Workspace's
+[guide to embedding](https://github.com/linked-archi/workspace/blob/main/docs/embedding.md) its settings and
+events.
 
 ## A program
 
