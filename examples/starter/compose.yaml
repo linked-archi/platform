@@ -2,11 +2,12 @@
 # platform with the Workspace it serves, and a sample model. Everything listens on this computer alone.
 # README.md says how to run it; in short, once `make hosted-image` has built the platform's image:
 #
-#   docker compose up --detach && docker compose wait registry
+#   docker compose up --wait && docker compose run --rm registry
 #   open http://localhost:8080/oauth2/authorization/platform     (alex / alex, or sam / sam)
 #   docker compose down            stops it and keeps the data;  add --volumes to start again from nothing
 #
-# `up --wait` does not suit this file: it fails on the two services that run once and stop.
+# `registry` is run on its own, not by `up`: `up --wait` returns once the platform answers, and fails on a service
+# that has stopped at the end, as one that runs once does. `run` waits for the platform and returns the result.
 name: linked-archi-starter
 
 # Development values, here so that the example runs as copied. They protect nothing: no port leaves this
@@ -107,7 +108,9 @@ services:
 
   # Writes what no screen creates: the tenant, the workspace, its first administrator and the model's place in
   # it. The platform makes the tables when it starts, so this runs after it, and changes nothing a second time.
+  # `docker compose run --rm registry` runs it; `up` leaves it out.
   registry:
+    profiles: [seed]
     image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
     depends_on:
       platform:

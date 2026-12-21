@@ -31,7 +31,7 @@ linked-archi-platform/
 ├── projectors/graph-projector/   Python RDF → graph.json + details.json projector
 ├── integration/                 Kotlin RDF4J HTTP/persistence verification harness
 ├── qualification/rules/         Isolated Kotlin validation/derivation qualification
-├── examples/starter/            The hosted service on one computer: Compose, a development sign-in, a sample model, the page's extension
+├── examples/starter/            The hosted service on one computer: Compose, a development sign-in, a sample model, the page's extension, a page of one's own
 ├── fixtures/                    Synthetic verification inputs
 ├── scripts/                     Runtime preparation, verification and docs hooks
 ├── docs/                        Canonical MkDocs pages and diagrams

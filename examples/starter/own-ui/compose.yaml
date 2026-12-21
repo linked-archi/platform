@@ -1,0 +1,32 @@
+# A page of the installation's own with the Workspace in it, added to the starter. From the starter's folder, with
+# both files named for every command (COMPOSE_FILE does that for a shell; on Windows the separator is ;):
+#
+#   export COMPOSE_FILE=compose.yaml:own-ui/compose.yaml
+#   docker compose up --wait && docker compose run --rm registry
+#   open http://localhost:8080/portal/
+#
+# A web server of the installation's takes the platform's address, http://localhost:8080: it serves the page under
+# /portal/ and passes every other request to the platform, so that the page, the platform's API and the
+# Workspace's files share one origin and the platform's session applies to the page's requests. The platform is
+# no longer published itself. Compose 2.24.4 or later reads the !override below.
+services:
+  identity:
+    # The platform's port is the web server's now; the identity provider keeps its own.
+    ports: !override
+      - "127.0.0.1:8081:8081"
+
+  platform:
+    environment:
+      # After sign-in, back to the page of the installation's own.
+      SPRING_APPLICATION_JSON: '{"linked-archi":{"web":{"after-sign-in":"/portal/"}}}'
+
+  portal:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    depends_on:
+      platform:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./own-ui/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./own-ui/portal:/usr/share/nginx/html/portal:ro

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture · Acme intranet</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="portal.css">
+  <script type="module" src="portal.js"></script>
+</head>
+<body>
+  <header class="portal-header">
+    <span class="portal-name">Acme intranet</span>
+    <span id="status" class="portal-status" role="status"></span>
+    <button id="sign-out" class="portal-action" type="button" hidden>Sign out</button>
+  </header>
+  <div id="architecture" class="portal-architecture">
+    <section id="signed-out" class="portal-signed-out" hidden>
+      <h1>Architecture</h1>
+      <p>The applications, processes and technology of Acme, and the changes to them.</p>
+      <a class="portal-action" href="/oauth2/authorization/platform">Sign in</a>
+    </section>
+  </div>
+</body>
+</html>
