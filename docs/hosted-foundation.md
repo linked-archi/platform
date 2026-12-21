@@ -93,7 +93,13 @@ java -cp /opt/linked-archi/linked-archi-app.jar \
 ```
 
 The [starter](../examples/starter/README.md) runs the image on one computer, with PostgreSQL, an identity
-provider for development and a sample model.
+provider for development and a sample model. `make verify-starter` builds the image and runs the starter as
+its README says, alone and with its `own-ui/`, in a Compose project of its own that it removes at the end. It
+checks over HTTP what needs no browser: the seed, written once; `/workspace/delivery.json` and a 401 for the
+rest without a session; alex's sign-in through the identity provider, the page with the shell's files, the
+sample model read through the API, and signing out with the session's CSRF token; sam's sign-in; and with
+`own-ui/`, the page at `/portal/` with its content security policy and the return to it after signing in.
+GitHub CI runs it on pull requests and on pushes to `main`.
 
 ## Workspace API
 

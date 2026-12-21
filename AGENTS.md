@@ -63,7 +63,8 @@ JDK 25, Docker with Compose v2, Python 3, and Node 22.12 or later on the 22.x li
   <http://127.0.0.1:5174/>. `make stop` stops it and keeps its data.
 - `make build-model-codec` builds the model codec into `model-codec/dist/`.
 - `make hosted-image` builds the hosted service's image, which `examples/starter/` runs with Compose: a
-  change to the service's settings, its start or its packaging is tried there too.
+  change to the service's settings, its start or its packaging is tried there too. `make verify-starter`
+  builds it and runs the starter as its README says, alone and with `own-ui/`, and checks it over HTTP.
 - `make qualify-…`: the hosted qualification runs. They exercise the la-gram, Metamodel Studio and
   Workspace builds named by environment variables; [Hosted foundation](docs/hosted-foundation.md) and
   [Branch interoperability](docs/branch-interoperability.md) say what each one covers and needs.
@@ -84,4 +85,4 @@ JDK 25, Docker with Compose v2, Python 3, and Node 22.12 or later on the 22.x li
    strict: a warning fails it.
 
 GitHub CI runs the app's tests and JAR, `make qualify-hosted-foundation`, `make verify-contracts` and
-`make docs-build` on pull requests and on pushes to `main`.
+`make docs-build` on pull requests and on pushes to `main`, and beside them `make verify-starter`.
