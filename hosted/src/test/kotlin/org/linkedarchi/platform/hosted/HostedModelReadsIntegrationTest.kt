@@ -318,7 +318,7 @@ class HostedModelReadsIntegrationTest {
         fun checkPin(version: JsonNode) {
             val pin = version.required("assetBundle")
             assertEquals("la-gram-bundled", pin.text("id"))
-            assertEquals("3bbaf7f128410dea70dc7b4dfd7bb48991185715646be86b955957af6ead4cf5", pin.text("sha256"))
+            assertEquals("eb8d85ccee40e5f13ecad6a095437dcfd17cdb6d8a1439db7db17c8acd918366", pin.text("sha256"))
         }
     }
 }

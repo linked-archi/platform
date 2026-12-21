@@ -205,7 +205,7 @@ its immutable TriG blob.
 
 Qualify these routes against both stores with disposable databases and a `la-gram-git` on the kernel the codec
 pins, since the run checks the asset pin of the versions the CLI stores. That is the published CLI once la-gram
-releases it on kernel `0.1.13`, and a build of la-gram's `main` until then ([PD-22](decisions.md#pd-22)).
+releases it on kernel `0.1.14`, and a build of la-gram's `main` until then ([PD-22](decisions.md#pd-22)).
 
 ```sh
 make qualify-hosted-models \
@@ -215,7 +215,7 @@ make qualify-hosted-models \
 ## Import a canonical model
 
 Build the codec from the platform checkout with Node.js 22 or later. Keep its `node_modules` beside `dist`
-when placing it on the operator or hosted service machine. The package lock pins `@linked.archi/kernel@0.1.13`
+when placing it on the operator or hosted service machine. The package lock pins `@linked.archi/kernel@0.1.14`
 and the RDF runtime. The service account needs Node on its `PATH`.
 
 ```sh
