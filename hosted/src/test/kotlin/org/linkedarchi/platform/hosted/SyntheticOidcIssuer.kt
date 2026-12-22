@@ -4,6 +4,7 @@ import com.nimbusds.jose.JOSEObjectType
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.crypto.RSASSASigner
+import com.nimbusds.jose.crypto.RSASSAVerifier
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
 import com.nimbusds.jwt.JWTClaimsSet
@@ -27,8 +28,24 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import tools.jackson.databind.json.JsonMapper
 
-/** Loopback OIDC server for exercising the hosted application's actual browser login. */
-internal class SyntheticOidcIssuer : AutoCloseable {
+/**
+ * Loopback OIDC server for exercising the hosted application's actual browser login.
+ *
+ * [sessions] says whether the issuer remembers a browser that has signed in, and whether it offers an address
+ * that ends that session, because identity providers differ in both.
+ */
+internal class SyntheticOidcIssuer(private val sessions: Sessions = Sessions.NONE) : AutoCloseable {
+    enum class Sessions {
+        /** The issuer remembers no browser. Every authorization takes the account selected for it. */
+        NONE,
+
+        /** The issuer keeps a session for a browser and has no address that ends it. */
+        KEPT,
+
+        /** The issuer keeps a session for a browser and ends it at its `end_session_endpoint`. */
+        ENDED_ON_REQUEST,
+    }
+
     val clientId = "linked-archi-test"
     val clientSecret = "synthetic-client-secret"
 
@@ -42,10 +59,21 @@ internal class SyntheticOidcIssuer : AutoCloseable {
 
     private data class Authorization(
         val login: Login, val redirect: String, val nonce: String, val scope: String,
-        val challenge: String?, val expires: Instant,
+        val challenge: String?, val expires: Instant, val session: String?,
     )
 
     private val allowedRedirect = AtomicReference<String>()
+    private val allowedOrigin = AtomicReference<String>()
+
+    /**
+     * The paths on the application's origin that the issuer sends a browser back to after sign-out. They stand for
+     * the return addresses that a client registers with a provider.
+     */
+    @Volatile
+    var signOutReturnPaths: Set<String> = setOf("/signed-out")
+
+    /** The browsers that are signed in at the issuer: the session's identifier, which the cookie carries, to its account. */
+    private val browserSessions = ConcurrentHashMap<String, Login>()
     private val nextLogin = AtomicReference<Login>()
     private val browserControlSecret = AtomicReference<String>()
     private val codes = ConcurrentHashMap<String, Authorization>()
@@ -59,6 +87,7 @@ internal class SyntheticOidcIssuer : AutoCloseable {
     fun allowRedirect(port: Int) {
         require(port in 1..65535)
         allowedRedirect.set("http://127.0.0.1:$port/login/oauth2/code/platform")
+        allowedOrigin.set("http://127.0.0.1:$port")
     }
 
     fun selectUser(subject: String, issuer: String = issuerUri, audience: String = clientId) {
@@ -81,6 +110,8 @@ internal class SyntheticOidcIssuer : AutoCloseable {
                 "GET" to "/jwks" -> send(exchange, 200, JWKSet(key.toPublicJWK()).toJSONObject())
                 "GET" to "/authorize" -> authorize(exchange)
                 "POST" to "/token" -> token(exchange)
+                "GET" to "/end-session" -> if (sessions == Sessions.ENDED_ON_REQUEST) endSession(exchange) else
+                    send(exchange, 404, mapOf("error" to "not_found"))
                 "POST" to "/test-select-user" -> selectBrowserUser(exchange)
                 else -> send(exchange, 404, mapOf("error" to "not_found"))
             }
@@ -117,7 +148,7 @@ internal class SyntheticOidcIssuer : AutoCloseable {
         "token_endpoint_auth_methods_supported" to listOf("client_secret_basic", "client_secret_post"),
         "code_challenge_methods_supported" to listOf("S256"),
         "scopes_supported" to listOf("openid", "profile", "email"),
-    ))
+    ) + if (sessions == Sessions.ENDED_ON_REQUEST) mapOf("end_session_endpoint" to "$issuerUri/end-session") else emptyMap())
 
     private fun authorize(exchange: HttpExchange) {
         val query = parameters(exchange.requestURI.rawQuery.orEmpty())
@@ -130,15 +161,57 @@ internal class SyntheticOidcIssuer : AutoCloseable {
         val challenge = query["code_challenge"]
         if (challenge != null) require(query["code_challenge_method"] == "S256" && pkceChallenge.matches(challenge))
         else require(query["code_challenge_method"] == null)
-        val login = requireNotNull(nextLogin.getAndSet(null))
+        // A browser that is signed in at the issuer passes straight through as that account, as it does at a provider.
+        val signedIn = if (sessions == Sessions.NONE) null else cookie(exchange)?.takeIf(browserSessions::containsKey)
+        val login = signedIn?.let(browserSessions::get) ?: nextLogin.getAndSet(null)
+        if (login == null) {
+            // A provider shows its sign-in form here. The issuer has none, so it says that somebody has to sign in.
+            send(exchange, 401, mapOf("error" to "login_required"))
+            return
+        }
+        val session = signedIn ?: if (sessions == Sessions.NONE) null else UUID.randomUUID().toString().also {
+            browserSessions[it] = login
+            exchange.responseHeaders.add("Set-Cookie", "$SESSION_COOKIE=$it; Path=/; HttpOnly")
+        }
         val now = Instant.now()
         codes.entries.removeIf { it.value.expires.isBefore(now) }
         val code = UUID.randomUUID().toString()
-        codes[code] = Authorization(login, redirect, nonce, scope, challenge, now.plusSeconds(60))
+        codes[code] = Authorization(login, redirect, nonce, scope, challenge, now.plusSeconds(60), session)
         exchange.responseHeaders.set("Cache-Control", "no-store")
         exchange.responseHeaders.set("Location", "$redirect?code=$code&state=${URLEncoder.encode(state, UTF_8)}")
         exchange.sendResponseHeaders(302, -1)
     }
+
+    /**
+     * Ends the session that the ID token in `id_token_hint` names and sends the browser to
+     * `post_logout_redirect_uri` (OpenID Connect RP-Initiated Logout 1.0). The hint has to be an ID token of this
+     * issuer for this client, and the return address has to be one of [signOutReturnPaths]. An expired ID token is
+     * accepted, as providers accept it: a session often outlives the token that started it.
+     */
+    private fun endSession(exchange: HttpExchange) {
+        val query = parameters(exchange.requestURI.rawQuery.orEmpty())
+        val hint = try {
+            SignedJWT.parse(required(query, "id_token_hint"))
+        } catch (_: java.text.ParseException) {
+            throw IllegalArgumentException("The hint is not a signed token.")
+        }
+        require(hint.verify(RSASSAVerifier(key.toRSAPublicKey())))
+        val claims = hint.jwtClaimsSet
+        require(claims.issuer == issuerUri && clientId in claims.audience)
+        val origin = requireNotNull(allowedOrigin.get())
+        val back = required(query, "post_logout_redirect_uri")
+        require(back in signOutReturnPaths.map { origin + it })
+        browserSessions.remove(requireNotNull(claims.getStringClaim("sid")))
+        exchange.responseHeaders.set("Cache-Control", "no-store")
+        exchange.responseHeaders.add("Set-Cookie", "$SESSION_COOKIE=; Path=/; Max-Age=0; HttpOnly")
+        exchange.responseHeaders.set("Location", back)
+        exchange.sendResponseHeaders(302, -1)
+    }
+
+    /** The value of the issuer's session cookie in a request, or `null` if the request has none. */
+    private fun cookie(exchange: HttpExchange): String? = exchange.requestHeaders["Cookie"].orEmpty()
+        .flatMap { it.split(';') }.map(String::trim)
+        .firstOrNull { it.startsWith("$SESSION_COOKIE=") }?.substringAfter('=')
 
     private fun token(exchange: HttpExchange) {
         require(exchange.requestHeaders.getFirst("Content-Type")?.substringBefore(';') == "application/x-www-form-urlencoded")
@@ -181,6 +254,8 @@ internal class SyntheticOidcIssuer : AutoCloseable {
                 .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(300)))
                 .claim("nonce", authorization.nonce)
                 .apply {
+                    // The session that the sign-in started or continued, which the end-session address ends.
+                    if (authorization.session != null) claim("sid", authorization.session)
                     // As a provider does with the email scope: each account's address, verified except one's.
                     if ("email" in authorization.scope.split(' '))
                         claim("email", "${login.subject}@example.test").claim("email_verified", login.subject != "unverified")
@@ -205,6 +280,7 @@ internal class SyntheticOidcIssuer : AutoCloseable {
     }
 
     private companion object {
+        const val SESSION_COOKIE = "synthetic-issuer-session"
         val testSubjects = setOf("viewer", "analyst", "editor", "git-editor", "scoped-editor", "curator", "scoped-curator", "admin",
             "outsider", "invitee", "unverified")
         val pkceChallenge = Regex("[A-Za-z0-9_-]{43}")

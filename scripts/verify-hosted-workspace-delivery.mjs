@@ -920,6 +920,45 @@ async function qualifyStudio(browser, model, publication, latest) {
   }
 }
 
+const issuerOrigin = new URL(config.issuerControlUrl).origin;
+const signedOutPath = '/signed-out';
+
+async function signOut(actor) {
+  await Promise.all([actor.page.waitForURL(config.baseUrl + signedOutPath), button(actor, 'Sign out').click()]);
+  await actor.page.getByRole('heading', { name: 'You are signed out', exact: true }).waitFor();
+  await get(actor.context.request, '/api/v1/session', 401);
+}
+
+// Sign out in the Workspace's top bar ends the platform's session and the issuer's, and the browser lands on the
+// signed-out page (TEN-02). Opening the Workspace page after that leads to the issuer, which asks for an account.
+async function checkSignOut(actor) {
+  const { page } = actor;
+  assert.equal(await page.locator('#workspace-host').getAttribute('data-after-sign-out'), signedOutPath);
+  await signOut(actor);
+  // The issuer's session has ended, so the page has nothing to say about the identity provider.
+  assert.equal(await page.getByText('identity provider').count(), 0);
+  assert.equal(await page.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href'), '/oauth2/authorization/platform');
+  const asked = await page.goto(config.baseUrl + hostPath);
+  const address = new URL(asked.url());
+  assert.equal(address.origin + address.pathname, issuerOrigin + '/authorize', 'A page opened signed out leads to sign-in');
+  // The issuer has no sign-in form, so it answers 401 when it does not know the browser.
+  assert.equal(asked.status(), 401);
+  assert.deepEqual(await asked.json(), { error: 'login_required' });
+}
+
+// The platform's session can end before the person signs out, for example because it was idle for too long. The
+// page then has no session to end and goes to the signed-out page. The issuer's session is still there, because
+// the platform ends it only when it answers a sign-out, so opening the Workspace page signs the same account in.
+async function checkSignOutWithoutSession(actor, subject) {
+  const { page, context } = actor;
+  await context.clearCookies({ name: 'JSESSIONID' });
+  await signOut(actor);
+  await page.goto(config.baseUrl + hostPath);
+  assert.equal(page.url().split('#')[0], config.baseUrl + hostPath);
+  await page.getByText('Workspace ready.', { exact: true }).waitFor();
+  assert.equal((await json(actor, '/api/v1/session')).subject, subject);
+}
+
 async function qualify(browser, backend, model) {
   const defaultModel = backend === 'git';
   const editor = await openWorkspace(browser, model, 'editor', defaultModel);
@@ -1024,9 +1063,14 @@ async function qualify(browser, backend, model) {
     assert.deepEqual((await json(editor, definitions)).definitions, []);
     const sharedReport = { id: listed[0].id, name: listed[0].name };
     for (const actor of [editor, curator, viewer]) assert.deepEqual(actor.errors, []);
+    // The sign-out checks run last, because signing out leaves the Workspace.
+    if (defaultModel) {
+      await checkSignOut(viewer);
+      await checkSignOutWithoutSession(curator, 'curator');
+    }
     console.log(`PASS ${backend} Workspace ${config.package.version} package ${config.package.sha256}, OIDC, pinned WASM and metamodel, staged editor, ` +
       'members, invitation, service principal key, reviewed import, created diagram, reports per version, shared report definition, ' +
-      'exact publication and reload');
+      `exact publication and reload${defaultModel ? ', sign-out' : ''}`);
     return { reviewId: review.id, versionId: published.id, invitation, servicePrincipal, draftTools, sharedReport };
   } finally {
     for (const actor of [editor, curator, viewer]) await actor.context.close();

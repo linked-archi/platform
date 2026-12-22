@@ -37,7 +37,7 @@ internal data class WorkspaceDeliverySettings(
 @ConditionalOnProperty(prefix = "linked-archi.workspace-delivery", name = ["archive"])
 @EnableConfigurationProperties(WorkspaceDeliverySettings::class)
 internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySettings, private val registry: HostedModelRegistry,
-                                       backends: HostedModelBackends) {
+                                       backends: HostedModelBackends, private val signOut: HostedSignOut) {
     init {
         require(validId(settings.tenantId) && validId(settings.modelId)) { "Invalid Workspace landing model." }
     }
@@ -92,7 +92,8 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
                 |  <div id="workspace-host" data-tenant="$tenantId" data-model="$modelId"
                 |    data-build="${buildPath()}"
                 |    data-metamodel="${metamodelPath()}"
-                |    data-earlier-metamodels="${earlierAssets.joinToString(" ")}"$extensionModule>
+                |    data-earlier-metamodels="${earlierAssets.joinToString(" ")}"
+                |    data-after-sign-out="${signOut.afterSignOut}"$extensionModule>
                 |    <p id="status" role="status">Opening Workspace…</p>
                 |  </div>
                 |</body>

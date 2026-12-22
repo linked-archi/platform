@@ -3,7 +3,7 @@
 # README.md says how to run it; in short, once `make hosted-image` has built the platform's image:
 #
 #   docker compose up --wait && docker compose run --rm registry
-#   open http://localhost:8080/oauth2/authorization/platform     (alex / alex, or sam / sam)
+#   open http://localhost:8080/workspace/     (alex / alex, or sam / sam)
 #   docker compose down            stops it and keeps the data;  add --volumes to start again from nothing
 #
 # `registry` is run on its own, not by `up`: `up --wait` returns once the platform answers, and fails on a service

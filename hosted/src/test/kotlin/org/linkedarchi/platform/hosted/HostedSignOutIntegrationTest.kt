@@ -1,0 +1,213 @@
+package org.linkedarchi.platform.hosted
+
+import java.net.ServerSocket
+import java.net.URI
+import java.net.URLDecoder
+import java.net.http.HttpResponse
+import java.nio.charset.StandardCharsets.UTF_8
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
+import org.linkedarchi.platform.hosted.HostedTestRuntime.browser
+import org.linkedarchi.platform.hosted.HostedTestRuntime.origin
+import org.linkedarchi.platform.hosted.HostedTestRuntime.postgres
+import org.linkedarchi.platform.hosted.HostedTestRuntime.start
+import org.linkedarchi.platform.hosted.SyntheticOidcIssuer.Sessions
+import org.springframework.context.ConfigurableApplicationContext
+import org.testcontainers.postgresql.PostgreSQLContainer
+
+/** Signing out of the hosted service, and the answer to a browser that is signed out (TEN-02). */
+class HostedSignOutIntegrationTest {
+    @Test
+    fun `signing out ends the identity provider's session, and another account signs in with the same browser`() =
+        installation(Sessions.ENDED_ON_REQUEST) { app, issuer ->
+            browser(app).use { browser ->
+                val csrf = browser.login(issuer, "viewer")
+                val next = URI(browser.signOut(csrf))
+                browser.expect(401, SESSION)
+
+                // The answer names the provider's end-session address. It carries the ID token of the sign-in, which
+                // names the provider's session, and the page to come back to.
+                assertEquals("${issuer.issuerUri}/end-session", next.toString().substringBefore('?'))
+                val sent = parameters(next)
+                assertEquals(setOf("id_token_hint", "post_logout_redirect_uri"), sent.keys)
+                assertEquals("${origin(app)}/signed-out", sent["post_logout_redirect_uri"])
+
+                val back = browser.open(next.toString())
+                assertEquals(302, back.statusCode(), back.body().decodeToString())
+                assertEquals(URI("${origin(app)}/signed-out"), browser.target(back))
+                val page = signedOutPage(browser)
+                assertFalse("identity provider" in page, "The provider's session has ended, so the page has nothing to say about it")
+
+                assertNull(browser.signInAgain(issuer), "The provider no longer knows the browser and asks for an account")
+                browser.login(issuer, "editor")
+            }
+        }
+
+    @Test
+    fun `signing out says that the provider's session stays, when the provider has no address that ends it`() =
+        installation(Sessions.KEPT) { app, issuer ->
+            browser(app).use { browser ->
+                val csrf = browser.login(issuer, "viewer")
+                assertEquals("/signed-out", browser.signOut(csrf))
+                browser.expect(401, SESSION)
+                assertTrue(PROVIDER_STAYS in signedOutPage(browser))
+                assertEquals("viewer", browser.signInAgain(issuer), "The provider still knows the browser, as the page says")
+            }
+        }
+
+    @Test
+    fun `signing out leaves the provider's session when the installation turns provider sign-out off`() =
+        installation(Sessions.ENDED_ON_REQUEST, "--linked-archi.web.provider-sign-out=false",
+            "--linked-archi.web.after-sign-out=/portal/") { app, issuer ->
+            browser(app).use { browser ->
+                val csrf = browser.login(issuer, "viewer")
+                assertEquals("/portal/", browser.signOut(csrf), "The browser goes to the installation's own page")
+                browser.expect(401, SESSION)
+                assertTrue(PROVIDER_STAYS in signedOutPage(browser))
+                assertEquals("viewer", browser.signInAgain(issuer))
+            }
+        }
+
+    @Test
+    fun `the provider returns the browser to the installation's page on the origin of the registered callback`() {
+        // The callback is registered with a whole address, as it is behind a reverse proxy, so the port is chosen first.
+        val port = ServerSocket(0).use { it.localPort }
+        installation(Sessions.ENDED_ON_REQUEST, "--server.port=$port", "--linked-archi.web.after-sign-out=/portal/",
+            "--spring.security.oauth2.client.registration.platform.redirect-uri=http://127.0.0.1:$port/login/oauth2/code/platform",
+            returnPaths = setOf("/portal/")) { app, issuer ->
+            browser(app).use { browser ->
+                val csrf = browser.login(issuer, "viewer")
+                // The request reaches the platform under another host name than the registered one, as a request does
+                // that a proxy passes on without the public address. The session is the same one.
+                val session = requireNotNull(browser.cookie("JSESSIONID"))
+                val next = URI(browser.signOut(csrf, "http://localhost:$port/logout", mapOf("Cookie" to "JSESSIONID=$session")))
+                assertEquals("http://127.0.0.1:$port/portal/", parameters(next)["post_logout_redirect_uri"])
+
+                val back = browser.open(next.toString())
+                assertEquals(302, back.statusCode(), back.body().decodeToString())
+                assertEquals(URI("${origin(app)}/portal/"), browser.target(back))
+                assertNull(browser.signInAgain(issuer))
+            }
+        }
+    }
+
+    @Test
+    fun `a browser that opens a page signed out is sent to sign-in, and every other request gets 401`() =
+        installation(Sessions.NONE) { app, issuer ->
+            browser(app).use { browser ->
+                for (page in listOf("/workspace/", "/workspace/?model=sample", "/portal/index.html")) {
+                    val opened = browser.open(page)
+                    assertEquals(302, opened.statusCode(), page)
+                    // The address is a path, so the browser stays on the scheme and the host that it used, also
+                    // behind a proxy.
+                    assertEquals(SIGN_IN_PATH, header(opened, "Location"), page)
+                }
+                // A page's own request and a program's request get a status they can act on.
+                assertEquals(401, browser.status("/workspace/"), "A request that accepts JSON")
+                assertEquals(401, browser.status("/workspace/", headers = mapOf("Accept" to "*/*")), "A request that accepts anything")
+                assertEquals(401, browser.status("/workspace/", headers = mapOf("Accept" to "not a media type")))
+                assertEquals(401, browser.status(SESSION, headers = mapOf("Accept" to BROWSER_ACCEPT)),
+                    "A request under /api/, whatever it accepts")
+                assertEquals(401, browser.status("/workspace/", "HEAD", mapOf("Accept" to BROWSER_ACCEPT)),
+                    "A request that is not a GET")
+                // A failed sign-in ends here. The address has no page, and it must not start sign-in again.
+                assertEquals(401, browser.open("/login?error").statusCode())
+
+                // Sign-in from there ends signed in, and the signed-out page then sends the browser to the landing page.
+                browser.login(issuer, "viewer")
+                val signedIn = browser.open("/signed-out")
+                assertEquals(303, signedIn.statusCode(), signedIn.body().decodeToString())
+                assertEquals(URI("${origin(app)}$SESSION"), browser.target(signedIn))
+            }
+        }
+
+    @Test
+    fun `sign-out is refused without the session's token, and a session that has ended has none`() =
+        installation(Sessions.ENDED_ON_REQUEST) { app, issuer ->
+            browser(app).use { browser ->
+                val csrf = browser.login(issuer, "viewer")
+                browser.expect(403, "/logout", "POST")
+                browser.expect(403, "/logout", "POST", csrf = csrf.copy(token = "invalid-token"))
+                assertEquals("viewer", browser.expect(200, SESSION).required("subject").asString(), "A refused sign-out ends nothing")
+                browser.signOut(csrf)
+                // The session has ended and its token with it. The browser is signed out, so the answer is the 401
+                // that every request gets that needs a session.
+                browser.expect(401, "/logout", "POST", csrf = csrf)
+            }
+        }
+
+    @Test
+    fun `the page after sign-out is a fixed path on the platform's own origin`() {
+        for (path in listOf("/signed-out", "/portal/", "/", "/portal/index.html", "/a_b/c-d/"))
+            assertTrue(path.matches(landingPath), path)
+        for (address in listOf("https://elsewhere.example/", "//elsewhere.example/", "portal/", "/portal/?next=1", "/portal/#top",
+            "/portal/../x", "/portal//x", "/por tal/", ""))
+            assertFalse(address.matches(landingPath), address)
+
+        // The service refuses to start with such an address, so that a setting cannot send a browser elsewhere.
+        val failure = assertThrows(Exception::class.java) {
+            SyntheticOidcIssuer().use { issuer ->
+                start(postgres, issuer, "--linked-archi.web.after-sign-out=https://elsewhere.example/").close()
+            }
+        }
+        assertTrue(generateSequence(failure as Throwable?) { it.cause }
+            .any { it.message?.contains("The sign-out landing page must be a fixed path on the hosted origin.") == true },
+            failure.toString())
+    }
+
+    /** Opens the signed-out page without a session and returns its text. The page has no script and links to sign-in. */
+    private fun signedOutPage(browser: HostedTestBrowser): String {
+        val page = browser.open("/signed-out")
+        assertEquals(200, page.statusCode(), page.body().decodeToString())
+        assertEquals("text/html;charset=UTF-8", header(page, "Content-Type").replace(" ", ""))
+        assertEquals("no-store", header(page, "Cache-Control"))
+        assertTrue("default-src 'none'" in header(page, "Content-Security-Policy"))
+        val text = page.body().decodeToString()
+        assertTrue("<h1>You are signed out</h1>" in text, text)
+        assertTrue("""<a href="$SIGN_IN_PATH">Sign in</a>""" in text, text)
+        assertFalse("<script" in text, text)
+        // The page's stylesheet is read without a session too.
+        assertEquals(200, browser.status("/invitations/invitation.css", headers = mapOf("Accept" to "text/css")))
+        return text
+    }
+
+    /**
+     * Starts the service with an identity provider that treats sessions as [sessions] says, runs [test] and stops
+     * both. [returnPaths] are the paths the provider sends a browser back to after sign-out.
+     */
+    private fun installation(sessions: Sessions, vararg properties: String, returnPaths: Set<String> = setOf("/signed-out"),
+                             test: (ConfigurableApplicationContext, SyntheticOidcIssuer) -> Unit) {
+        SyntheticOidcIssuer(sessions).use { issuer ->
+            issuer.signOutReturnPaths = returnPaths
+            start(postgres, issuer, *properties).use { app -> test(app, issuer) }
+        }
+    }
+
+    private fun header(response: HttpResponse<ByteArray>, name: String): String = response.headers().firstValue(name).orElse("")
+
+    private fun parameters(address: URI): Map<String, String> = address.rawQuery.split('&').associate {
+        URLDecoder.decode(it.substringBefore('='), UTF_8) to URLDecoder.decode(it.substringAfter('='), UTF_8)
+    }
+
+    companion object {
+        private const val SESSION = "/api/v1/session"
+        private const val PROVIDER_STAYS = "Your identity provider may still have you signed in."
+
+        /** The database of the class. Every test starts the service on it with an identity provider of its own. */
+        private val postgres: PostgreSQLContainer = postgres()
+
+        @JvmStatic
+        @BeforeAll
+        fun startDatabase() = postgres.start()
+
+        @JvmStatic
+        @AfterAll
+        fun stopDatabase() = postgres.stop()
+    }
+}

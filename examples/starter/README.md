@@ -28,7 +28,7 @@ Docker with Compose v2 is all it needs, and the ports 8080 and 8081 free.
    second writes the tenant, the workspace, the accounts' roles and the sample model's place; run again, it
    writes nothing.
 
-3. Open <http://localhost:8080/oauth2/authorization/platform> and sign in.
+3. Open <http://localhost:8080/workspace/> and sign in.
 
    | Account | Password | In the workspace |
    | --- | --- | --- |
@@ -36,8 +36,8 @@ Docker with Compose v2 is all it needs, and the ports 8080 and 8081 free.
    | `sam` | `sam` | editor: changes the model and submits the changes for review |
 
 The Workspace opens the sample model, *Acme online shop*, under the installation's name, *Acme Architecture*,
-with a screen of its own in the bar, **Guidelines**. Change an element as `sam` and submit it; sign in as `alex`
-in another browser profile to review and publish it.
+with a screen of its own in the bar, **Guidelines**. Change an element as `sam` and submit it. Then choose
+**Sign out** at the end of the bar and sign in as `alex` to review and publish it.
 
 `docker compose down` stops everything and keeps the data. `docker compose down --volumes` removes the data, so
 that the next start begins again with the sample model.
@@ -48,7 +48,7 @@ that the next start begins again with the sample model.
 | --- | --- |
 | `compose.yaml` | the services, and the development passwords at its top |
 | `config/application.yml` | this installation's settings: its address, the model the Workspace opens, and the folder that extends the Workspace page |
-| `identity/realm.json` | the identity provider's realm: the platform's registration and the two accounts |
+| `identity/realm.json` | the identity provider's realm: the platform's registration, with the addresses the provider returns to after sign-in and after sign-out, and the two accounts |
 | `seed/` | the sample model, how it is imported, and `registry.sql`: the tenant, the workspace, the accounts' roles and the model's place |
 | `shell/` | the Workspace page's extension: `extension.css` with the colours, `extension.js` with the name, the mark and the Guidelines screen, and `mark.svg` |
 | `own-ui/` | a page of the installation's own with the Workspace in it, and the web server in front of the platform that serves it ([below](#a-page-of-your-own)) |
@@ -58,7 +58,9 @@ that the next start begins again with the sample model.
 | <http://localhost:8080/> | the platform: `/workspace/` for people, `/api/v1/` for programs |
 | <http://localhost:8081/> | the identity provider; its console is at `/admin` (`console`, password in `compose.yaml`) |
 
-The platform answers 401 to a browser that has not signed in, also at `/workspace/`: start at the sign-in link.
+A browser that opens a page without having signed in, such as `/workspace/`, is sent to the identity provider's
+sign-in. **Sign out** also ends the identity provider's session, so the next sign-in asks for an account and a
+password again.
 
 ## Make it yours
 
@@ -81,7 +83,9 @@ The platform answers 401 to a browser that has not signed in, also at `/workspac
   provider's container; one written in `identity/realm.json` stays.
 - **Your identity provider.** Register the platform there as `identity/realm.json` does: a confidential
   client with the authorization code flow, the callback `<the platform's address>/login/oauth2/code/platform`,
-  and the `email` scope with a verified address. Give the platform the provider's address and the client's
+  the address to return to after sign-out, `<the platform's address>/signed-out`, and the `email` scope with a
+  verified address. [Sign-out](../../docs/hosted-foundation.md#sign-out) says what to set for a provider that
+  cannot end its session, or must not. Give the platform the provider's address and the client's
   secret as `OIDC_ISSUER_URI`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. In `seed/registry.sql`, `issuer` is
   that address and each subject is the provider's identifier of an account. Remove the `identity` service, the
   platform's dependency on it and its `network_mode` line, and publish port 8080 from the platform.
@@ -101,14 +105,15 @@ docker compose run --rm registry
 ```
 
 Open <http://localhost:8080/portal/> and sign in: the platform comes back to the page, as
-`linked-archi.web.after-sign-in` says in `own-ui/compose.yaml`. Every `docker compose` command needs both
+`linked-archi.web.after-sign-in` says in `own-ui/compose.yaml`. **Sign out** in the Workspace's bar comes back to
+the page too, as `linked-archi.web.after-sign-out` says there. Every `docker compose` command needs both
 files, which `COMPOSE_FILE` gives it in that shell; `unset COMPOSE_FILE` and `docker compose up --wait` return
 to the starter alone. Compose 2.24.4 or later is needed for this file.
 
 | Path | Holds |
 | --- | --- |
 | `own-ui/portal/index.html`, `portal.css` | the page: its header, a sign-in link for a browser that has not signed in, and the place of the Workspace |
-| `own-ui/portal/portal.js` | asks the platform whether the browser is signed in (`/api/v1/session`), where the Workspace build is (`/workspace/delivery.json`), and puts the Workspace in the page with the model to open; signs out with the session's CSRF token |
+| `own-ui/portal/portal.js` | asks the platform whether the browser is signed in (`/api/v1/session`), where the Workspace build is (`/workspace/delivery.json`), and puts the Workspace in the page with the model to open. It gives the Workspace the function behind **Sign out**, which ends the session with the session's CSRF token and sends the browser to the address the platform answers |
 | `own-ui/nginx.conf` | the web server: the page with a content security policy that lets the Workspace run, and the platform behind it |
 
 In your own installation the page is served by your own web server or application, in front of the platform

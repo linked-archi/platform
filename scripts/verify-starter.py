@@ -4,7 +4,8 @@
 The image is the one `make hosted-image` builds; `make verify-starter` builds it first. The run is a Compose
 project of its own, removed with its volumes at the end, so a starter of one's own keeps its data. It needs the
 ports 8080 and 8081 of this computer. What a browser draws is not checked here: the page, its extension, the
-sign-in through the development identity provider, the API with the session, and signing out are.
+sign-in through the development identity provider, the API with the session, and signing out of the platform and
+of the identity provider are.
 """
 
 import argparse
@@ -25,6 +26,9 @@ STARTER = ROOT / "examples" / "starter"
 PROJECT = "linked-archi-starter-check"
 ORIGIN = "http://localhost:8080"
 IDENTITY = "http://localhost:8081/realms/starter/"
+SIGN_IN = "/oauth2/authorization/platform"
+# What a browser sends when it opens a page. The platform sends such a request to sign-in when it has no session.
+PAGE = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 API = f"{ORIGIN}/api/v1/tenants/example"
 ALONE = "compose.yaml"
 WITH_OWN_UI = os.pathsep.join(["compose.yaml", "own-ui/compose.yaml"])
@@ -92,9 +96,10 @@ class Browser:
         expect(status == 200, f"GET {url} answered {status}")
         return json.loads(body)
 
-    def sign_in(self, user, password):
-        """Signs in through the identity provider's form and returns where the platform sent the browser."""
-        status, url, _, body = self.get("/oauth2/authorization/platform")
+    def sign_in(self, user, password, start):
+        """Opens the page `start` signed out, signs in through the identity provider's form, and returns where the
+        platform sent the browser. The form is there only if the identity provider has no session for this browser."""
+        status, url, _, body = self.get(start, headers=PAGE)
         expect(status == 200 and url.startswith(IDENTITY), f"the sign-in went to {status} {url.split('?')[0]}")
         form = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', body.decode("utf-8"))
         expect(form, "the identity provider's page has no sign-in form")
@@ -104,12 +109,23 @@ class Browser:
         expect(status == 200 and url.startswith(ORIGIN), f"after the form: {status} {url.split('?')[0]}")
         return urllib.parse.urlsplit(url).path, body.decode("utf-8")
 
-    def sign_out(self, session):
-        status, _, _, _ = self.request("POST", "/logout", headers={session["csrfHeader"]: session["csrfToken"]},
-                                       follow=False)
-        expect(status == 204, f"POST /logout answered {status}")
+    def sign_out(self, session, landing):
+        """Signs out as a page does: ends the platform's session, then goes where the platform's answer says. That
+        is the identity provider, which ends its session and sends the browser to the page `landing`. Returns that
+        page. The answer's address carries the account's ID token, so no message here shows its query."""
+        status, _, headers, body = self.request("POST", "/logout", follow=False,
+                                                headers={session["csrfHeader"]: session["csrfToken"]})
+        expect(status == 200, f"POST /logout answered {status}")
+        expect(headers.get("Cache-Control") == "no-store", "the answer of POST /logout may be stored")
+        address = json.loads(body).get("next", "")
+        expect(address.startswith(IDENTITY) and "id_token_hint=" in address and "post_logout_redirect_uri=" in address,
+               f"POST /logout does not lead to the identity provider's sign-out: {address.split('?')[0]}")
         status, _, _, _ = self.get("/api/v1/session")
         expect(status == 401, f"after signing out, /api/v1/session answered {status}")
+        status, url, _, page = self.get(address, headers=PAGE)
+        expect(status == 200 and url == ORIGIN + landing,
+               f"the identity provider's sign-out ended at {status} {url.split('?')[0]}")
+        return page.decode("utf-8")
 
 
 def subjects():
@@ -141,9 +157,15 @@ def check_the_platform(browser):
     for path in ("/api/v1/session", "/workspace/extension/extension.js"):
         status, _, _, _ = browser.get(path, follow=False)
         expect(status == 401, f"{path} answered {status} signed out")
+    status, _, _, _ = browser.get("/api/v1/session", headers=PAGE, follow=False)
+    expect(status == 401, f"/api/v1/session answered {status} to a browser's page request signed out")
     ok("signed out: /api/v1/session and the shell's files answer 401")
+    status, _, headers, _ = browser.get("/workspace/", headers=PAGE, follow=False)
+    location = urllib.parse.urljoin(ORIGIN + "/workspace/", headers.get("Location", ""))
+    expect(status == 302 and location == ORIGIN + SIGN_IN, f"/workspace/ answered {status} to a browser signed out")
+    ok("signed out: a browser that opens /workspace/ is sent to sign-in")
 
-    path, page = browser.sign_in("alex", "alex")
+    path, page = browser.sign_in("alex", "alex", "/workspace/")
     expect(path == "/workspace/", f"alex was sent to {path} after signing in")
     expect('href="/workspace/extension/extension.css"' in page, "the page does not load extension.css")
     expect('data-extension="/workspace/extension/extension.js"' in page, "the page does not name extension.js")
@@ -161,15 +183,16 @@ def check_the_platform(browser):
     expect(status == 200 and b"Gift wrapping" in turtle, f"the head of main answered {status} without the sample")
     ok("alex reads the sample model: the workspace's models, the branch main, its head as Turtle")
 
-    browser.sign_out(session)
-    ok("alex signs out: POST /logout answers 204, the session is gone")
+    page = browser.sign_out(session, "/signed-out")
+    expect("<h1>You are signed out</h1>" in page and f'href="{SIGN_IN}"' in page, "the signed-out page is not the platform's")
+    expect("identity provider" not in page, "the signed-out page says that the identity provider's session stays")
+    ok("alex signs out: the platform's session and the identity provider's end, and the browser lands on /signed-out")
 
-    # Signing out ends the platform's session, not the identity provider's: another browser for sam.
-    other = Browser()
-    path, _ = other.sign_in("sam", "sam")
+    # The identity provider's session has ended, so it asks the same browser for an account again.
+    path, _ = browser.sign_in("sam", "sam", "/workspace/")
     expect(path == "/workspace/", f"sam was sent to {path} after signing in")
-    other.sign_out(signed_in(other, "sam"))
-    ok("sam signs in and out in another browser")
+    browser.sign_out(signed_in(browser, "sam"), "/signed-out")
+    ok("sam signs in and out in the same browser")
 
 
 def check_own_ui(browser):
@@ -187,12 +210,22 @@ def check_own_ui(browser):
     expect(status == 401, f"/api/v1/session answered {status} signed out")
     ok("signed out: the platform answers behind the web server")
 
-    path, _ = browser.sign_in("alex", "alex")
+    status, _, headers, _ = browser.get("/workspace/", headers=PAGE, follow=False)
+    location = urllib.parse.urljoin(ORIGIN + "/workspace/", headers.get("Location", ""))
+    expect(status == 302 and location == ORIGIN + SIGN_IN, f"/workspace/ answered {status} to a browser signed out")
+    ok("signed out: a browser that opens /workspace/ is sent to sign-in on the web server's address")
+
+    # The page's own sign-in link starts here.
+    path, _ = browser.sign_in("alex", "alex", SIGN_IN)
     expect(path == "/portal/", f"alex was sent to {path} after signing in")
     session = signed_in(browser, "alex")
     ok("alex signs in and comes back to /portal/")
-    browser.sign_out(session)
-    ok("alex signs out through the web server")
+    page = browser.sign_out(session, "/portal/")
+    expect("portal.js" in page, "the page after signing out is not the installation's own")
+    path, _ = browser.sign_in("sam", "sam", SIGN_IN)
+    expect(path == "/portal/", f"sam was sent to {path} after signing in")
+    signed_in(browser, "sam")
+    ok("alex signs out through the web server and comes back to /portal/, and sam signs in with the same browser")
 
 
 def seed(files, image, expected):

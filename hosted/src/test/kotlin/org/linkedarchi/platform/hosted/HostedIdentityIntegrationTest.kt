@@ -82,7 +82,8 @@ class HostedIdentityIntegrationTest {
                 admin.expect(409, detailPath, "PATCH", """{"name":"Stale","expectedReviewPolicy":"four-eyes","reviewPolicy":"self-publish"}""", csrf)
                 assertEquals("four-eyes", admin.expect(200, "$listPath/restricted").required("reviewPolicy").asString())
                 admin.expect(403, "/logout", "POST")
-                admin.expect(204, "/logout", "POST", csrf = csrf)
+                // This issuer has no address that ends its session, so the browser goes straight to the signed-out page.
+                assertEquals("/signed-out", admin.signOut(csrf))
                 admin.expect(401, sessionPath)
             }
 
