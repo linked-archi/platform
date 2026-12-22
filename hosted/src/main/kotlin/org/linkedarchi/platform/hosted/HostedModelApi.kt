@@ -60,7 +60,9 @@ internal class HostedModelApi(
                 "manageMembers" to administers,
                 "manageServicePrincipals" to administers,
                 "directSave" to (writable && binding.canDraft && binding.readRoles == hostedGraphRoles &&
-                    binding.reviewPolicy == "optional" && !principal.isService))
+                    binding.reviewPolicy == "optional" && !principal.isService),
+                // Every account that reads the model reads its History, which needs no codec (PD-24).
+                "history" to true)
         }
 
     @GetMapping("/models/{modelId}/branches")

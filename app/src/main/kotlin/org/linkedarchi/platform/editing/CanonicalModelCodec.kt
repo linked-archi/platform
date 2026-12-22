@@ -11,16 +11,19 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import org.linkedarchi.platform.Json
 import org.linkedarchi.platform.RdfStore
+import tools.jackson.databind.JsonNode
 
 /**
  * What a codec run answered. The asset pin of [definition] is the one the run was made with, and [bundledAssets]
- * the bundled set of the installed kernel: for a run on the bundled assets the same digest.
+ * the bundled set of the installed kernel: for a run on the bundled assets the same digest. [changes] is what the
+ * model changes in the baseline, where the run was asked for it and the list was short enough to keep (PD-24).
  */
 internal data class CanonicalModel(
     val definition: ModelDefinition, val rdf: String, val validation: Validation? = null,
     val conflicts: List<Map<String, String>> = emptyList(),
     val resolutionGroups: List<MergeResolutionGroup> = emptyList(),
     val bundledAssets: String? = null,
+    val changes: List<ConceptChange>? = null,
 )
 internal data class MergeInputs(val base: String, val source: String, val choices: Map<String, String>? = null)
 
@@ -101,17 +104,19 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
     /**
      * [expectedBundleSha256] is the pin a stored version names. For the bundled assets the codec also reads a
      * version pinned to an earlier bundled set, with the installed one: the answer then carries the installed
-     * pin, which is the one a version made from this run records.
+     * pin, which is the one a version made from this run records. With [changes] the answer also says what the
+     * model changes in [baseline], concept by concept, for History (PD-24).
      */
     internal fun convert(input: String, inputFormat: String, outputFormat: String, bundleId: String,
                          expectedBundleSha256: String?, validate: Boolean,
                          reportValidation: Boolean = false, baseline: String? = null,
-                         merge: MergeInputs? = null, adoption: Boolean = false): CanonicalModel {
+                         merge: MergeInputs? = null, adoption: Boolean = false, changes: Boolean = false): CanonicalModel {
         require(inputFormat in formats && outputFormat in formats) { "Use the turtle or trig model format." }
         require(editingId.matches(bundleId)) { "Invalid asset bundle identifier." }
         // An adoption puts the model of [baseline] on the sealed bundle the request names.
         require(!adoption || (baseline != null && bundleId != DEFAULT_BUNDLE)) { "An adoption names a sealed bundle and a baseline." }
         require(expectedBundleSha256 == null || sha256Pattern.matches(expectedBundleSha256)) { "Invalid asset bundle digest." }
+        require(!changes || (baseline != null && merge == null)) { "A list of changes compares a model with a baseline." }
         if (bundleId != DEFAULT_BUNDLE) prepare(bundleId)
 
         return scratch { directory ->
@@ -136,6 +141,7 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
                 if (reportValidation) put("reportValidation", true)
                 if (baseline != null) put("baseline", "baseline.trig")
                 if (adoption) put("adoption", true)
+                if (changes) put("changes", CHANGES_FILE)
                 if (merge != null) put("merge", buildMap {
                     put("base", "base.trig")
                     put("source", "source.trig")
@@ -186,12 +192,34 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
                     throw IOException("The model codec returned an invalid validation report.")
                 Validation(blocked.asBoolean(), findings.values().map(EditingRecords::stringMap), output, bundled)
             } else null
-            CanonicalModel(definition, output, validation, bundledAssets = bundled)
+            CanonicalModel(definition, output, validation, bundledAssets = bundled,
+                changes = if (changes) readChanges(directory, response) else null)
+        }
+    }
+
+    /**
+     * Reads the list of changes that the codec wrote beside its answer, which gives their number. Returns `null`
+     * when the codec wrote none, because the list would have been too long to keep (PD-24).
+     */
+    private fun readChanges(directory: Path, response: JsonNode): List<ConceptChange>? {
+        if (!response.has("changes")) return null
+        return try {
+            val count = response.path("changes")
+            require(count.isInt)
+            EditingRecords.decodeChanges(readUtf8File(directory.resolve(CHANGES_FILE), MAX_CHANGES_BYTES)).also { changes ->
+                require(changes.size == count.intValue() && changes.distinctBy(ConceptChange::subject).size == changes.size)
+            }
+        } catch (failure: Exception) {
+            throw IOException("The model codec returned an invalid list of changes.", failure)
         }
     }
 
     private companion object {
         const val DEFAULT_BUNDLE = BUNDLED_ASSETS_ID
+        const val CHANGES_FILE = "changes.json"
+
+        /** Maximum size of the list of changes the codec writes, in bytes: the codec writes no longer list. */
+        const val MAX_CHANGES_BYTES = 4 * 1024 * 1024
 
         /**
          * The most findings the codec reports: ten terms the pinned set does not define, and 41 SHACL results, the

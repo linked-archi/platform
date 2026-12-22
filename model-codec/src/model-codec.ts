@@ -17,6 +17,7 @@ import { predicatesNamedBy, sparqlConstraintsOf } from '@linked.archi/kernel/rdf
 import { encodeQuads } from '@linked.archi/kernel/rdf-engine/term-codec.js';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
 import { ValidationEngine } from '@linked.archi/kernel/rdf-engine/validation-engine.js';
+import { recordChanges } from './changes.js';
 import { MAX_MERGE_CHOICE_GROUPS, mergeModel, type MergeChoice } from './merge.js';
 import {
   BUNDLE_ID, DEFAULT_BUNDLE, InputError, SHA256, bundledSets, decodeUtf8, isRecord, openAssetBundle, requireInput,
@@ -42,6 +43,11 @@ interface Request {
   validate: boolean;
   reportValidation: boolean;
   baseline?: string;
+  /**
+   * The file to write the candidate's changes to, concept by concept, against the baseline, for History (PD-24).
+   * The answer gives the number of changes written. Nothing is written when the list would be too long to keep.
+   */
+  changes?: string;
   /** The edit puts the model on the named bundle: it adds the metamodels the bundle describes to those of the baseline. */
   adoption: boolean;
   merge?: { base: string; source: string; choices?: Readonly<Record<string, MergeChoice>> };
@@ -94,7 +100,7 @@ function readRequest(path: string): Request | Inspection | Description {
     return { inspect: true, bundleId: id, bundleDirectory: directory };
   }
   const { input, output, inputFormat, outputFormat, bundleId = DEFAULT_BUNDLE, bundleDirectory, expectedBundleSha256,
-    validate, reportValidation = false, baseline, adoption = false, merge } = value;
+    validate, reportValidation = false, baseline, changes, adoption = false, merge } = value;
   requireInput(typeof input === 'string' && input.length > 0 && typeof output === 'string' && output.length > 0 &&
     resolve(input) !== resolve(output), 'Distinct codec input and output file paths are required.');
   requireInput((inputFormat === 'turtle' || inputFormat === 'trig') && (outputFormat === 'turtle' || outputFormat === 'trig'),
@@ -108,6 +114,9 @@ function readRequest(path: string): Request | Inspection | Description {
     'The metamodel bundle or validation option is invalid.');
   requireInput(typeof adoption === 'boolean' && (!adoption || (typeof baseline === 'string' && bundleId !== DEFAULT_BUNDLE)),
     'An adoption names a sealed metamodel bundle and the version it changes.');
+  requireInput(changes == null || (typeof changes === 'string' && changes.length > 0 && typeof baseline === 'string' &&
+    resolve(changes) !== resolve(input) && resolve(changes) !== resolve(output)),
+    'A list of changes needs a baseline and a file path of its own.');
   requireInput(merge == null || (isRecord(merge) && typeof merge.base === 'string' && typeof merge.source === 'string' &&
     inputFormat === 'trig' && outputFormat === 'trig' && !validate && baseline == null),
     'A model merge requires three TriG inputs.');
@@ -121,7 +130,7 @@ function readRequest(path: string): Request | Inspection | Description {
   }
   return { input, output, inputFormat, outputFormat, bundleId, bundleDirectory: bundleDirectory ?? undefined,
     expectedBundleSha256: expectedBundleSha256 ?? undefined, validate, reportValidation, baseline: baseline ?? undefined,
-    adoption,
+    changes: changes ?? undefined, adoption,
     merge: merge == null ? undefined : { base: merge.base, source: merge.source,
       choices: choices as Readonly<Record<string, MergeChoice>> | undefined } };
 }
@@ -417,8 +426,8 @@ async function convert(request: Request) {
     const core = await loader.loadCoreAssets();
     loadCore(core);
     const declared = declaredMetamodels(input, modelIri);
-    if (request.baseline) {
-      const baseline = parse(readInputFile(request.baseline, MAX_RDF_BYTES, 'The edit baseline'), 'trig');
+    const baseline = request.baseline ? parse(readInputFile(request.baseline, MAX_RDF_BYTES, 'The edit baseline'), 'trig') : undefined;
+    if (baseline) {
       const before = identify(baseline) === modelIri ? declaredMetamodels(baseline, modelIri) : undefined;
       if (request.adoption) {
         // An adoption is the one edit that changes what a model declares: it adds the metamodels of the set
@@ -487,12 +496,20 @@ async function convert(request: Request) {
     // A model on a set of its own uses the terms of the revision it is pinned to, and no later one's.
     const terms = request.validate && documents ? undefinedTerms(normalized, documents) : [];
     const validation = request.validate ? checkValidation(store, io, shapeGraphs, request.reportValidation, terms) : undefined;
+    // What the candidate changes in the version it was made from, so that History can list it (PD-24). A list too
+    // long to keep is not written, and the answer then gives no number of changes.
+    const changes = request.changes && baseline ? recordChanges(baseline, normalized, graphs) : undefined;
+    if (request.changes && changes) {
+      writeFileSync(request.changes, changes.json,
+        { encoding: 'utf8', flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW });
+    }
 
     const output = request.outputFormat === 'trig' ? trig : io.serialize(modelIri, { format: 'turtle' });
     if (request.outputFormat === 'turtle') sameQuads(normalized, parse(output, 'turtle'), false, 'Turtle serialization would change RDF terms.');
     requireInput(Buffer.byteLength(output, 'utf8') <= MAX_RDF_BYTES, 'The canonical RDF exceeds the size limit.');
     writeFileSync(request.output, output, { encoding: 'utf8', flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW });
-    return { modelIri, assetBundle: pin, bundledAssetsSha256: bundled, graphs, ...(validation && { validation }) };
+    return { modelIri, assetBundle: pin, bundledAssetsSha256: bundled, graphs, ...(validation && { validation }),
+      ...(changes && { changes: changes.count }) };
   } finally {
     rdfStore.dispose();
   }

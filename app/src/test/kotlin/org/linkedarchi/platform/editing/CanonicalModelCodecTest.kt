@@ -4,11 +4,13 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable
 import org.junit.jupiter.api.io.TempDir
+import org.linkedarchi.platform.Json
 
 // Starts the node program, which the pinned build image does not have: make verify-api-contracts sets the variable.
 @DisabledIfEnvironmentVariable(named = "LINKED_ARCHI_TEST_WITHOUT_NODE", matches = "1")
@@ -31,6 +33,65 @@ class CanonicalModelCodecTest {
         assertEquals("The model codec returned an invalid validation report.", failure.message)
     }
 
+    @Test
+    fun `the changes the codec records against the baseline are read`() {
+        val changes = listOf(
+            ConceptChange("$SHOP/payments", "element", "changed", listOf("semantic"), properties = listOf(LABEL)),
+            ConceptChange("$SHOP/serves", "relationship", "added", listOf("semantic", "views"), types = listOf("$SHOP/Serving"),
+                source = "$SHOP/payments", target = "$SHOP/web-shop"),
+        )
+        assertEquals(changes, record(Json.encode(changes.map(ConceptChange::json)), changes.size).changes)
+    }
+
+    @Test
+    fun `a codec that writes no list of changes records none`() {
+        // The codec writes no list when it would be too long to keep.
+        assertNull(record(null, null).changes)
+    }
+
+    @Test
+    fun `a list of changes the codec gets wrong is refused`() {
+        val payments = mapOf("subject" to "$SHOP/payments", "kind" to "element", "status" to "changed", "graphs" to listOf("semantic"))
+        for ((changes, count) in listOf(
+            listOf(payments) to 2,
+            listOf(payments, payments) to 2,
+            listOf(payments + ("subject" to "_:b0")) to 1,
+            listOf(payments + ("properties" to listOf("not an IRI"))) to 1,
+            listOf(payments + ("graphs" to emptyList<String>())) to 1,
+            listOf(payments + ("graphs" to listOf("secret"))) to 1,
+            listOf(payments + ("kind" to "widget")) to 1,
+            listOf(payments + ("status" to "renamed")) to 1,
+            mapOf("changes" to listOf(payments)) to 1,
+        )) {
+            val failure = assertThrows(IOException::class.java, { record(Json.encode(changes), count) }, "$changes")
+            assertEquals("The model codec returned an invalid list of changes.", failure.message)
+        }
+    }
+
+    /**
+     * Validates a model against a baseline with a stand-in codec, which writes [changes] as its list of changes and
+     * answers [count], each where it is not null.
+     */
+    private fun record(changes: String?, count: Int?): CanonicalModel {
+        val list = changes?.let { Files.writeString(root.resolve("changes-given.json"), it) }
+        val entry = Files.writeString(root.resolve("codec.mjs"), """
+            import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+            const request = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+            if (request.changes !== 'changes.json' || request.baseline !== 'baseline.trig') process.exit(3);
+            writeFileSync(request.output, readFileSync(request.input));
+            const list = ${list?.let { Json.encode(it.toString()) } ?: "null"};
+            if (list) copyFileSync(list, request.changes);
+            const digest = '0'.repeat(64);
+            const graphs = Object.fromEntries(['model', 'semantic', 'views', 'provenance']
+              .map(role => [role, 'https://example.test/shop/graphs/' + role]));
+            process.stdout.write(JSON.stringify({ assetBundle: { id: request.bundleId, sha256: digest },
+              bundledAssetsSha256: digest, modelIri: 'https://example.test/shop', graphs,
+              validation: { blocked: false, findings: [] }, ${count?.let { "changes: $it" } ?: ""} }));
+        """.trimIndent())
+        return CanonicalModelCodec(entry).convert(MODEL, "trig", "trig", BUNDLED_ASSETS_ID, null,
+            validate = true, reportValidation = true, baseline = MODEL, changes = true)
+    }
+
     /** Converts a model with a stand-in codec, which answers with the given findings. */
     private fun validate(terms: Int, results: Int): CanonicalModel {
         val entry = Files.writeString(root.resolve("codec.mjs"), standIn(terms, results))
@@ -39,6 +100,8 @@ class CanonicalModelCodecTest {
     }
 
     private companion object {
+        const val SHOP = "https://example.test/shop"
+        const val LABEL = "http://www.w3.org/2004/02/skos/core#prefLabel"
         const val MODEL =
             "<https://example.test/shop/graphs/model> { <https://example.test/shop> <urn:kind> <urn:Model> . }\n"
 

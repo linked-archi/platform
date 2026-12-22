@@ -7,11 +7,23 @@ import java.nio.file.Path
  * A model codec that keeps a model as it is given: it answers the model and graph IRIs it finds and pins a sealed set by
  * its index, as the platform's codec does, and finds nothing to report. The routes that need a codec run with it; what
  * the kernel makes of a model is not what the suites that use it check, so they need neither the kernel nor la-gram.
+ *
+ * It records no changes for History, unless a test gives it the list of the next change with [recordNext].
  */
-internal class PassThroughCodec(folder: Path) {
+internal class PassThroughCodec(private val folder: Path) {
     val entry: Path = folder.resolve("model-codec.cjs").also { Files.writeString(it, SCRIPT) }
 
+    /**
+     * Gives the codec the list of changes to answer for the next change that asks for one, in the form the codec writes
+     * it. The codec answers it once.
+     */
+    fun recordNext(changes: String) {
+        Files.writeString(folder.resolve(NEXT_CHANGES), changes)
+    }
+
     private companion object {
+        const val NEXT_CHANGES = "changes-next.json"
+
         val SCRIPT = """
             'use strict';
             const fs = require('node:fs');
@@ -20,6 +32,7 @@ internal class PassThroughCodec(folder: Path) {
             const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
             const BUNDLED = sha256('pass-through bundled assets');
             const ROLES = ['model', 'semantic', 'views', 'provenance'];
+            const NEXT_CHANGES = path.join(__dirname, '$NEXT_CHANGES');
 
             // A sealed set is pinned by its index, once every document has the SHA-256 the index gives it.
             function pin(directory, bundleId) {
@@ -46,6 +59,13 @@ internal class PassThroughCodec(folder: Path) {
               const converted = { assetBundle, bundledAssetsSha256: BUNDLED, modelIri: namespace + 'model',
                 graphs: Object.fromEntries(ROLES.map(role => [role, namespace + 'graph/' + role])) };
               if (request.reportValidation) converted.validation = { blocked: false, findings: [] };
+              // The list a test gave for this change, written where the request asks, as the codec writes its own.
+              if (request.changes && fs.existsSync(NEXT_CHANGES)) {
+                const changes = fs.readFileSync(NEXT_CHANGES);
+                fs.rmSync(NEXT_CHANGES);
+                fs.writeFileSync(request.changes, changes);
+                converted.changes = JSON.parse(changes.toString('utf8')).length;
+              }
               return converted;
             }
 

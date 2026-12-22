@@ -23,12 +23,14 @@ internal data class WorkspaceReview(val selfPublish: Boolean, val sourceBranchId
  * [revisions] answers which revision of a published metamodel set a bundle is, for the sets of the model's
  * workspace: a model on a set moves to another revision of it, and a branch takes a merge from an earlier one.
  * [authorNames] answers the name of a review's author by the author's id, or `null` when the caller knows no
- * name. Every review that this service returns carries that name.
+ * name. Every review that this service returns carries that name. [historyRead] is the maximum number of version
+ * records that one page of History reads (PD-24).
  */
 internal class EditingService(
     private val store: EditingStore, private val rdf: EditingRdf, private val gitOutbox: GitOutbox? = null,
     private val revisions: (String) -> SetRevision? = { null },
     private val authorNames: (String) -> String? = { null },
+    private val historyRead: Int = HISTORY_READ,
 ) : AutoCloseable {
     fun bootstrap(key: ModelKey, editor: Editor, modelIri: String, trig: String, sha: String, gitSeed: String?): Branch {
         editor.requirePrivilege("provision")
@@ -252,6 +254,112 @@ internal class EditingService(
             .map { it.json(authorNames(it.authorId)) }.toList()
     }
 
+    /**
+     * Lists the versions of branch [branchId] for History, newest first along their first parents (PD-24). The list
+     * starts at the branch's head, or after version [before], which is the `next` of the page before. With
+     * [element] it holds only the versions that changed that element or a relationship with an end at it, each
+     * with those changes, and ends with the version that added the element.
+     *
+     * One call reads at most [historyRead] versions' records and gives the last one it read as `next`, so a long
+     * search takes several calls. A change with a line in a graph the editor does not read is left out, and so is
+     * a version that is left with no change to show.
+     */
+    fun versions(key: ModelKey, editor: Editor, branchId: String, element: String?, before: String?, limit: Int): Map<String, Any> {
+        val definition = definition(key, editor)
+        val branch = branch(key, editor, branchId)
+        if (limit !in 1..MAX_HISTORY_PAGE)
+            throw EditingFailure(422, "invalid_change_set", "Ask for 1 to $MAX_HISTORY_PAGE versions at a time.")
+        if (element != null && !absoluteIri.matches(element))
+            throw EditingFailure(422, "invalid_change_set", "Name the element by its absolute IRI.")
+        val fullRead = editor.read.containsAll(definition.graphs.keys)
+        val page = mutableListOf<Pair<VersionRecord, List<ConceptChange>?>>()
+        var next: String? = null
+        var unrecorded = false
+        var hidden = false
+        var started = before == null
+        var read = 0
+        store.firstParents(key, before ?: branch.headVersion, if (before == null) historyRead else historyRead + 1) { record ->
+            // The walk from [before] starts with that version, which the page before listed.
+            if (!started) {
+                started = true
+                return@firstParents true
+            }
+            read++
+            val first = record.parents.isEmpty()
+            if (!first && record.changes == null) unrecorded = true
+            val concerning = record.changes?.filter { element == null || it.concerns(element) }
+            val shown = concerning?.filter { change -> change.graphs.all(editor.read::contains) }
+            if (concerning != null && shown != null && shown.size < concerning.size) hidden = true
+            val listed = when {
+                element != null -> !shown.isNullOrEmpty() || (first && inFirstVersion(key, definition, editor, record.id, element,
+                    known = before == null && !unrecorded && !hidden))
+                // Without an element every version is listed, unless all its changes are in graphs the editor does not read.
+                else -> shown == null || shown.isNotEmpty() || concerning.isNullOrEmpty()
+            }
+            if (listed) page.add(record to shown)
+            // Nothing older concerns the element than the version that added it, whether or not the editor sees that change.
+            val added = element != null && concerning.orEmpty().any { it.subject == element && it.status == "added" }
+            when {
+                added || first -> false
+                page.size == limit || read == historyRead -> {
+                    next = record.id
+                    false
+                }
+                else -> true
+            }
+        }
+        if (!started) missing()
+        // A version published before versions named their review has the review's id in its own.
+        val reviews = page.mapNotNull { (record, _) -> reviewOf(record) }.toSet()
+        val summaries = store.reviewSummariesOf(key, reviews)
+        val versions = page.map { (record, shown) ->
+            buildMap {
+                put("id", record.id)
+                put("parents", record.parents)
+                record.publishedAt?.let { put("publishedAt", it.toString()) }
+                record.publishedBy?.let { put("publishedBy", it) }
+                reviewOf(record)?.let(summaries::get)?.let { summary ->
+                    put("origin", summary.origin)
+                    put("authorId", summary.authorId)
+                    authorNames(summary.authorId)?.let { put("authorName", it) }
+                    summary.message?.let { put("message", it) }
+                    summary.createdAt?.let { put("createdAt", it.toString()) }
+                    // The review itself is opened as Review allows, while what it published is shown to every reader.
+                    if (canSeeReview(editor, summary.authorId, fullRead)) put("review", summary.id)
+                }
+                if (record.parents.isNotEmpty()) when {
+                    shown == null -> put("recorded", false)
+                    element == null -> put("counts", changeStatuses.associateWith { status -> shown.count { it.status == status } })
+                    else -> put("changes", shown.map(ConceptChange::json))
+                }
+            }
+        }
+        return buildMap {
+            put("versions", versions)
+            next?.let { put("next", it) }
+            put("unrecorded", unrecorded)
+        }
+    }
+
+    /**
+     * Returns true when the model's first version [id] has [element] in a graph that [editor] reads. The list of an
+     * element ends with that version when no recorded version added the element. [known] is true when the walk read
+     * every later version, found each one's changes recorded and hid none of the element's from [editor]: the element
+     * was then in the first version, and its RDF is not read. Otherwise the version is read, for example on a page
+     * that starts where an earlier page ended.
+     */
+    private fun inFirstVersion(key: ModelKey, definition: ModelDefinition, editor: Editor, id: String, element: String,
+                               known: Boolean): Boolean {
+        if (known) return true
+        val readable = definition.graphs.filterKeys(editor.read::contains).values.toSet()
+        val subject = SimpleValueFactory.getInstance().createIRI(element)
+        return readModelTriG(version(key, id).trig, definition.graphs.values).filter(subject, null, null)
+            .any { it.context?.stringValue() in readable }
+    }
+
+    private fun reviewOf(record: VersionRecord): String? =
+        record.reviewId ?: record.id.removePrefix("version-").takeIf { record.parents.isNotEmpty() && it.startsWith("review-") }
+
     private fun canSeeReview(editor: Editor, authorId: String, fullRead: Boolean): Boolean {
         val own = authorId == editor.id
         if (editor.workspaceReview == null) return fullRead || own
@@ -337,7 +445,8 @@ internal class EditingService(
         val pinned = review.bundledAssetsSha256?.takeIf { onBundled }?.let { AssetBundle(BUNDLED_ASSETS_ID, it) } ?: pin
         val candidate = Version(versionId, listOfNotNull(expected, review.sourceVersion), review.candidate,
             review.gitCommit, editor.id, pinned, review.sourceRefresh, operationId,
-            if (onBundled) null else review.bundledAssetsSha256 ?: target.bundledAssets(definition))
+            if (onBundled) null else review.bundledAssetsSha256 ?: target.bundledAssets(definition),
+            reviewId = review.id, changes = review.changes)
         val created = if (store.version(key, versionId) == null) {
             requireHead(branch(key, editor, review.branchId), expected)
             if (review.resolvedFrom != null) {
@@ -416,7 +525,9 @@ internal class EditingService(
             if (validation.blocked) "blocked" else "ready", editor.id, origin,
             if (validation.blocked) null else portable, commit, findings = validation.findings,
             resolution = resolution, resolvedFrom = resolvedFrom, sourceRefresh = sourceRefresh, message = message,
-            assetBundle = adopt, bundledAssetsSha256 = validation.bundledAssets).also { store.saveReview(key, it) }
+            assetBundle = adopt, bundledAssetsSha256 = validation.bundledAssets,
+            // A blocked candidate is never published, so its changes are not kept.
+            changes = validation.changes.takeUnless { validation.blocked }).also { store.saveReview(key, it) }
     }
 
     private fun requireEditableTarget(editor: Editor, branchId: String) {
@@ -460,6 +571,12 @@ internal class EditingService(
     private companion object {
         /** Versions read back from a head when looking for reviewed Git submissions. */
         const val REVIEWED_HISTORY = 24
+
+        /** Maximum number of version records that one page of History reads by default (PD-24). */
+        const val HISTORY_READ = 500
+
+        /** Maximum number of versions on one page of History. */
+        const val MAX_HISTORY_PAGE = 100
         val branchName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
         fun missing(): Nothing = throw EditingFailure(404, "not_found", "The requested resource was not found.")
         fun headChanged(): Nothing = throw EditingFailure(409, "head_changed", "The target head differs from the reviewed version.")

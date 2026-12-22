@@ -1,5 +1,6 @@
 package org.linkedarchi.platform.hosted
 
+import java.net.URLEncoder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -226,6 +227,7 @@ class HostedEditingIntegrationTest {
         editor.error(409, "head_changed", model.changes(model.main), mainChanges)
         checkHead(viewer.browser, model.mainPath, published.id)
         checkHead(viewer.browser, "${model.branches}/$sourceId", first.id)
+        assertHistory(viewer, scopedEditor, model, first.id, published.id)
 
         val sourceReview = editor.post(201, model.changes(sourceId), rename(first.id, "Proposed Payments", "Divergent Payments"))
         val sourcePublished = publish(curator, model, sourceReview)
@@ -346,9 +348,35 @@ class HostedEditingIntegrationTest {
             assertTrue(integrated.rdf.decodeToString().contains("Studio Payments"))
             assertTrue(integrated.rdf.decodeToString().contains("\"Extended\""))
             checkHead(viewer.browser, "${model.branches}/$target", integrated.id)
+            // A merge is one version in History, with what it brought into the branch it was published on (PD-24).
+            val merged = viewer.browser.expect(200, "${model.branches}/$target/versions").required("versions").values().first()
+            assertEquals(listOf(integrated.id, "merge", listOf(published.id, sourceVersion.id)),
+                listOf(merged.text("id"), merged.text("origin"), merged.required("parents").values().map { it.asString() }))
+            assertEquals(json.readTree("""{"added":0,"changed":1,"removed":0}"""), merged.required("counts"))
             checkHead(viewer.browser, model.mainPath, published.id)
             published
         }
+
+    /**
+     * Checks History on main, as the model codec recorded the two renames of Payments (PD-24). The second rename also
+     * claimed a provenance activity and its person. The kernel's diff leaves records of provenance out, so each rename
+     * changed one concept, for [scoped] too, who does not read the provenance graph.
+     */
+    private fun assertHistory(viewer: Actor, scoped: Actor, model: RegisteredModel, first: String, second: String) {
+        val history = "${model.mainPath}/versions"
+        fun counts(actor: Actor) = actor.browser.expect(200, history).required("versions").values().map { entry ->
+            entry.text("id") to entry.get("counts")?.let { counts -> listOf("added", "changed", "removed").map { counts.required(it).asInt() } }
+        }
+        val renames = listOf(second to listOf(0, 1, 0), first to listOf(0, 1, 0), model.seed to null)
+        assertEquals(renames, counts(viewer))
+        assertEquals(renames, counts(scoped))
+        val payments = viewer.browser.expect(200, "$history?element=${URLEncoder.encode(SHOP + "payments", Charsets.UTF_8)}")
+        assertEquals(listOf(second, first, model.seed), payments.required("versions").values().map { it.text("id") })
+        val renamed = json.readTree("""[{"subject":"${SHOP}payments","kind":"element","status":"changed","graphs":["semantic"],
+            "properties":["$LABEL"]}]""")
+        assertEquals(listOf(renamed, renamed), payments.required("versions").values().take(2).map { it.required("changes") })
+        assertFalse(payments.required("unrecorded").asBoolean())
+    }
 
     private fun assertScopedVersion(actor: Actor, model: RegisteredModel, version: String) {
         val manifest = actor.browser.expect(200, model.version(version))

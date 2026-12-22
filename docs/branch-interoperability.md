@@ -36,6 +36,14 @@ immutable details and candidate. The collection uses the same visibility rules a
 workspace a proposer can see their own submissions, and a curator with full-model read access can inspect
 all proposals for the selected branch. The list excludes RDF, findings and conflict details.
 
+## Read what a version changed
+
+`GET /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/versions` lists the branch's versions
+newest first along their first parents, with the concepts each one added, changed and removed
+([PD-24](decisions.md#pd-24)). A merge is one entry, with what it brought into the branch. Pass `element` to
+list the changes of one element. [Read a branch's History](hosted-foundation.md#read-a-branchs-history)
+describes the parameters and what each account sees.
+
 ## Run the two editing backends
 
 The platform's loopback editing service runs the editing API against a Git or RDF4J store. For Git,

@@ -36,6 +36,7 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-21](#pd-21) | Administration edits extensions in the Metamodel Studio's own page | Accepted, 2026-12-15 | — |
 | [PD-22](#pd-22) | The workspace may take a newer kernel before la-gram's packages are released on it | Accepted, 2026-12-17 | — |
 | [PD-23](#pd-23) | Service principals belong to a workspace, get keys from its administrators, and only propose | Accepted, 2026-12-18 | — |
+| [PD-24](#pd-24) | History is recorded when a change is validated, and read along a branch's first parents | Accepted, 2026-12-22 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -882,3 +883,84 @@ issued one is not returned by ordinary reads. Until then:
   hosts.
 - *Service principals of a whole tenant*: they need tenant administrators, which the platform does not have yet. A
   service principal's primary key does not name its workspace, so they can come later without changing it.
+
+## PD-24 History is recorded when a change is validated, and read along a branch's first parents {#pd-24}
+
+**Status:** Accepted, 2026-12-22.
+
+**Context.** MOD-03 asks for semantic diffs. The Workspace's History shows what each published version changed in
+a model, and in one element. Until now:
+
+- A version kept its parents, its RDF, the account that published it and the time it was stored. The review it
+  was published from kept its author, origin, message and the time it was proposed. Nothing kept which concepts a
+  version changed.
+- Working that out from the RDF of two versions takes a run of the model codec, about 0.8 seconds even for a small
+  model. A page of 20 versions would take 15 seconds, and one element's History would read every version of the
+  branch.
+- The codec already reads the candidate and the version it changes when it validates a change, and the kernel's
+  diff by element groups the changed lines by concept.
+
+**Decision.**
+
+- **The codec records the changes while it validates.** When a change set, a source refresh or a merge is
+  validated against the version it changes, the codec also lists, with the kernel's diff by element, the concepts
+  that the candidate adds, changes and removes. A merge is compared with its target, so its list is what it brought
+  into the branch. The review keeps the list, and the version published from the review keeps a copy. A blocked
+  candidate keeps none. Records of provenance, such as the activity that made an edit, are not concepts, and the
+  kernel's diff leaves them out, as it does for Review.
+- **A change names the concept and what changed**:
+  - the concept's IRI, its kind (`model`, `element`, `relationship`, `view`, `folder` or `other`) and its status
+    (`added`, `changed` or `removed`);
+  - the roles of the graphs that hold its changed lines;
+  - for a changed concept, the properties whose values changed;
+  - for a relationship, its types and the elements at its ends.
+
+  Old and new values are not kept, because the two versions have them.
+- **A list holds at most 4 MiB of JSON**, enough for more than 10,000 concepts. A larger change, such as a source
+  refresh that replaces most of a model, records no list.
+- **History reads a branch along its first parents.**
+  `GET /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/versions` lists the branch's versions
+  newest first, from the head to the model's first version. A merge is one entry, and a branch continues into the
+  history of the branch it was made from. Each entry gives:
+  - the version's id and parents, when it was published, and the account that published it, which is always a
+    person, because programs only propose (PD-23);
+  - from its review: the origin, the author, a program's name, the message and when it was proposed, and the
+    review's id for an account that may open the review;
+  - the number of concepts added, changed and removed, or `recorded: false`.
+- **One element's History.** With `element`, only the versions that changed that element are listed, each with its
+  changes: the element's own, and those of a relationship with an end at it. The list ends with the version that
+  added the element, or with the model's first version.
+- **Pages.** `limit` (20 by default, at most 100) and `before`, the `next` of the page before, page the list. One
+  request reads at most 500 versions and answers `next` where it stopped, so a long search takes several short
+  requests.
+- **Each account sees the graphs it reads** ([PD-11](#pd-11)). Every account that reads the model reads its
+  History. A change with a line in a graph that the account does not read is left out, and so is a version left
+  with no change to show. A published version's author, origin, message and times are shown to every account that
+  reads the model. Opening the review keeps Review's rule.
+- **Versions published before this decision** have no list, and are shown with `recorded: false`. An answer that
+  passed one says so in `unrecorded`. Their lists are not worked out afterwards.
+
+**Consequences.**
+
+- Validating a change takes a little longer, because the codec compares the candidate with the version it changes.
+  On a synthetic model of 6,000 concepts, 940 KB of TriG, a change to 10 concepts took 1.92 seconds to validate
+  instead of 1.83, and a change to 2,000 concepts 1.97 seconds instead of 1.85. On the starter's model the
+  difference was too small to measure, at about 0.75 seconds.
+- The Git store keeps the list in the version's record, `version.json`. It reads a branch's records with
+  `git log --first-parent` and `git cat-file --batch`, without the versions' RDF. The RDF4J store keeps the list in
+  the version's record in the model's context, and records when every version was stored, the first one included.
+- The model's `editing-access` answer reports `history: true`, and the Workspace shows History. The Editing API's
+  description has the route `listVersions` and the schemas `VersionHistory`, `VersionHistoryEntry` and
+  `ConceptChange`.
+- Left for later: a view that places an element, in that element's History, and a change's old and new values.
+
+**Alternatives.**
+
+- *Compare the versions when History is read*: nothing to keep, but a run of the codec for each version, 15 seconds
+  for a page of 20, and every version of the branch for one element. A cache of the results would be a record
+  kept somewhere else.
+- *Keep the changed lines*: History could show old and new values, but a version's record would grow with its
+  change, and the values can be read from the two versions when they are needed.
+- *Work out the changes in Kotlin*: model logic belongs to the kernel ([PD-07](#pd-07), [PD-14](#pd-14)).
+- *Work out the lists of earlier versions on upgrade*: a run of the codec for every version published before, for
+  a gap that new versions close.

@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.core.JacksonException
 import tools.jackson.core.StreamReadFeature
@@ -97,6 +98,20 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
     fun listReviews(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
                     principal: HostedPrincipal) =
         mapOf("reviews" to writes.read(tenantId, modelId, principal).listReviews(branchId))
+
+    /**
+     * Lists the branch's versions for History, newest first (PD-24). The page size is [limit] versions, 20 when it is
+     * not given. [before] is the `next` of the page before, and [element] an element's IRI.
+     */
+    @GetMapping("/branches/{branchId}/versions")
+    fun listVersions(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable branchId: String,
+                     @RequestParam(name = "element", required = false) element: String?,
+                     @RequestParam(name = "before", required = false) before: String?,
+                     @RequestParam(name = "limit", required = false) limit: String?,
+                     principal: HostedPrincipal) =
+        // The limit is read here, because a value Spring cannot convert would be answered as a failure of the service.
+        writes.read(tenantId, modelId, principal).versions(branchId, element, before,
+            limit?.let { it.toIntOrNull() ?: invalid() } ?: DEFAULT_HISTORY_PAGE)
 
     @GetMapping("/reviews/{reviewId}")
     fun review(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable reviewId: String,
@@ -229,6 +244,9 @@ internal class HostedEditingApi(private val registry: HostedModelRegistry, priva
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build()
         val id = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
         val sha256 = Regex("[a-f0-9]{64}")
+
+        /** Number of versions on a page of History when the request does not say. */
+        const val DEFAULT_HISTORY_PAGE = 20
 
         fun pathId(value: String): String = if (id.matches(value)) value else missingModel()
         fun invalid(): Nothing = throw EditingFailure(422, "invalid_change_set", "The request does not match the editing contract.")
