@@ -22,10 +22,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # Maven Central has refused Gradle's downloads with "429 Too Many Requests", so setup-java
+      # keeps them between runs. It restores the Gradle distribution and the dependencies that an
+      # earlier successful run saved for the same build files. A change to a build file, such as
+      # a new dependency version, starts a new cache.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
+          cache: gradle
 
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
