@@ -129,9 +129,13 @@ class Browser:
         return page.decode("utf-8")
 
 
-def subjects():
+def realm_users():
     realm = json.loads((STARTER / "identity" / "realm.json").read_text(encoding="utf-8"))
-    return {user["username"]: user["id"] for user in realm["users"]}
+    return {user["username"]: user for user in realm["users"]}
+
+
+def subjects():
+    return {name: user["id"] for name, user in realm_users().items()}
 
 
 def same_as_file(browser, url, path):
@@ -145,6 +149,9 @@ def signed_in(browser, user):
     expect(status == 200, f"/api/v1/session answered {status} for {user}")
     session = json.loads(body)
     expect(session.get("subject") == subjects()[user], f"the session's subject is not {user}'s")
+    expect(re.fullmatch(r"oidc-[0-9a-f]{64}", session.get("actorId") or ""), "the session has no person's actorId")
+    # identity/realm.json marks each account's address as verified, so the session gives the account's address.
+    expect(session.get("email") == realm_users()[user]["email"], f"the session's email is not {user}'s address")
     expect(session.get("csrfHeader") and session.get("csrfToken"), "the session has no CSRF token")
     return session
 

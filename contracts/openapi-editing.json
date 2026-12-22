@@ -965,7 +965,7 @@
       "get": {
         "operationId": "getSession",
         "summary": "Read the signed-in account and the session's CSRF token",
-        "description": "A page reads it after sign-in: the account by its issuer and subject, as the member directory names members, and the CSRF token that every write of the session sends in the header csrfHeader names.",
+        "description": "A page reads it after sign-in. It names the account by its issuer and subject, as the member directory names members. It gives the account's actorId, which the account's own reviews carry as authorId, and the account's verified address, so that a page can show who is signed in. It also gives the CSRF token that every write of the session sends in the header csrfHeader names.",
         "security": [{"oidcSession": []}],
         "responses": {
           "200": {"description": "The session's account and CSRF token.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Session"}}}},
@@ -1588,10 +1588,12 @@
     },
     "schemas": {
       "Session": {
-        "type": "object", "required": ["issuer", "subject", "csrfToken", "csrfHeader"],
+        "type": "object", "required": ["issuer", "subject", "actorId", "csrfToken", "csrfHeader"],
         "properties": {
           "issuer": {"type": "string", "description": "The OIDC issuer that signed the account in."},
           "subject": {"type": "string", "description": "The account's subject at that issuer."},
+          "actorId": {"$ref": "#/components/schemas/ActorId", "description": "The id that the account's own reviews and report definitions carry as authorId."},
+          "email": {"$ref": "#/components/schemas/EmailAddress", "description": "The address the identity provider verified for the account. Absent when the provider reported no verified address."},
           "csrfToken": {"type": "string"},
           "csrfHeader": {"type": "string", "description": "The header in which a write sends csrfToken."}
         }
@@ -2110,6 +2112,10 @@
         "required": ["expectedHeadVersion", "expectedSourceHeadVersion", "choices"],
         "additionalProperties": false
       },
+      "AuthorName": {
+        "type": "string", "minLength": 1, "maxLength": 120,
+        "description": "The name that the workspace's administrators gave the service principal that proposed the change. A review keeps the name after the service principal is removed. Absent when a person proposed the change."
+      },
       "ReviewSummary": {
         "type": "object",
         "required": ["id", "branchId", "targetVersion", "state", "authorId", "origin"],
@@ -2119,6 +2125,7 @@
           "branchId": {"$ref": "#/components/schemas/Id"},
           "targetVersion": {"$ref": "#/components/schemas/Id"},
           "authorId": {"$ref": "#/components/schemas/Id"},
+          "authorName": {"$ref": "#/components/schemas/AuthorName"},
           "origin": {"enum": ["workspace", "la-gram", "import", "agent", "merge"]},
           "createdAt": {"type": "string", "format": "date-time", "description": "Server submission time when recorded."},
           "message": {"type": "string", "description": "Optional message supplied by the proposer."},
@@ -2144,6 +2151,7 @@
             "$ref": "#/components/schemas/Id",
             "description": "Server-assigned identity of the authenticated proposer."
           },
+          "authorName": {"$ref": "#/components/schemas/AuthorName"},
           "createdAt": {"type": "string", "format": "date-time"},
           "message": {"type": "string"},
           "origin": {

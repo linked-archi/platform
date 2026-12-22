@@ -107,12 +107,17 @@ internal data class ReviewSummary(
     val id: String, val branchId: String, val targetVersion: String, val state: String,
     val authorId: String, val origin: String, val createdAt: Instant?, val message: String?,
 ) {
-    fun json(): Map<String, Any> = buildMap {
+    /**
+     * Returns the summary's fields for an answer, with [authorName] when the caller knows the author's name. The hosted
+     * service knows the names of its programs.
+     */
+    fun json(authorName: String? = null): Map<String, Any> = buildMap {
         put("id", id)
         put("branchId", branchId)
         put("targetVersion", targetVersion)
         put("state", state)
         put("authorId", authorId)
+        authorName?.let { put("authorName", it) }
         put("origin", origin)
         createdAt?.let { put("createdAt", it.toString()) }
         message?.let { put("message", it) }
@@ -136,8 +141,9 @@ internal data class Review(
 ) {
     fun summary() = ReviewSummary(id, branchId, targetVersion, state, authorId, origin, createdAt, message)
 
-    fun json(model: ModelKey): Map<String, Any> = buildMap {
-        putAll(summary().json())
+    /** Returns the review's fields for an answer, with [authorName] as [ReviewSummary.json] has it. */
+    fun json(model: ModelKey, authorName: String? = null): Map<String, Any> = buildMap {
+        putAll(summary().json(authorName))
         put("modelId", model.modelId)
         put("baseVersion", baseVersion)
         sourceVersion?.let { put("sourceVersion", it) }

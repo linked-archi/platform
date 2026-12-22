@@ -183,11 +183,12 @@ to and proposes changes, which a person reviews and publishes. It never publishe
        removed: {trig: $removed, sha256: $removedSha}, added: {trig: $added, sha256: $addedSha}}' > change.json
 
    curl -sf -H "$auth" -H 'Content-Type: application/json' --data @change.json \
-     "$api/models/shop/branches/$branchId/change-sets" | jq '{id, state, authorId}'
+     "$api/models/shop/branches/$branchId/change-sets" | jq '{id, state, authorId, authorName}'
    ```
 
    On a computer without `sha256sum`, `shasum -a 256` gives the same. The answer is a review, `ready` once
-   the platform has validated the change; its `findings` are the validation's.
+   the platform has validated the change; its `findings` are the validation's. Its `authorName` is
+   *Nightly import*, the name that the service principal was given in step 1.
 
 5. As `alex`, choose **Review changes** in the Workspace, pick *Name the cards that come with gift wrapping*
    under **Review to inspect**, and choose **Publish**. The program reads the new head as in step 3.
@@ -198,8 +199,10 @@ rotation.
 
 **From a page, with the session.** A page on the platform's origin calls the same API with the signed-in
 person's session instead of a key. `GET /api/v1/session` gives `csrfHeader` and `csrfToken`; a request that
-changes something sends that header, as `own-ui/portal/portal.js` does to sign out. A key never goes into a
-browser.
+changes something sends that header, as `own-ui/portal/portal.js` does to sign out. It also gives the
+account's `actorId`, which the account's own reviews carry as `authorId`. When the identity provider verified
+an address for the account, the session gives it as `email`, so that a page can say who is signed in. A key
+never goes into a browser.
 
 ## Make the installation yours
 

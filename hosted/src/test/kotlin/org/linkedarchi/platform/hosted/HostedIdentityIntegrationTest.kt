@@ -2,6 +2,7 @@ package org.linkedarchi.platform.hosted
 
 import java.sql.Connection
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.linkedarchi.platform.hosted.HostedTestRuntime.browser
@@ -51,6 +52,9 @@ class HostedIdentityIntegrationTest {
         }
         browser(app).use { editor ->
             val csrf = editor.login(issuer, "editor")
+            // The session gives the address that the identity provider verified, so that a page can say who is
+            // signed in (TEN-02).
+            assertEquals("editor@example.test", editor.expect(200, sessionPath).required("email").asString())
             val detail = editor.expect(200, detailPath)
             assertEquals("editor", detail.required("role").asString())
             editor.expect(403, detailPath, "PATCH", renameJson, csrf)
@@ -96,6 +100,10 @@ class HostedIdentityIntegrationTest {
             assertEquals("viewer", viewer.expect(200, sessionPath).required("subject").asString())
             assertWorkspaces(viewer.expect(200, listPath), emptyList())
             viewer.expect(404, detailPath)
+        }
+        browser(app).use { unverified ->
+            unverified.login(issuer, "unverified")
+            assertFalse(unverified.expect(200, sessionPath).has("email"), "the session gives an address that is not verified")
         }
         browser(app).use { badIssuer ->
             badIssuer.rejectLogin(issuer, tokenIssuer = "https://wrong-issuer.example", audience = issuer.clientId)

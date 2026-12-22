@@ -173,7 +173,7 @@ for it signed out. GitHub CI runs it on pull requests and on pushes to `main`.
 | Request | Behaviour |
 | --- | --- |
 | `GET /health` | Process health |
-| `GET /api/v1/session` | Signed-in issuer and subject, with `csrfToken` and `csrfHeader` for writes |
+| `GET /api/v1/session` | Signed-in issuer and subject, the `actorId` that the account's own reviews carry as `authorId`, the verified `email` when the identity provider reported one, and `csrfToken` and `csrfHeader` for writes |
 | `GET /api/v1/tenants/{tenantId}/workspaces` | Workspace list restricted to current memberships |
 | `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Workspace metadata and the caller's role, or 404 |
 | `PATCH /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Rename with `{"name":"Architecture"}` as a workspace administrator |
@@ -900,8 +900,9 @@ does what a member with the service principal's role and grants does, except:
 - It never administers, whatever its role. The workspace's settings, members, invitations, service
   principals and keys answer it with HTTP 403.
 - What it writes carries the service principal's `actorId`, `svc-` and a digest, where a person's is
-  `oidc-` and a digest. Its audit events name the service principal as the actor, and the key by its id in
-  their `details`.
+  `oidc-` and a digest. Its reviews also carry the service principal's name as `authorName`, also after the
+  service principal is removed. A review that a person proposed has no `authorName`. Its audit events name
+  the service principal as the actor, and the key by its id in their `details`.
 
 A key that is unknown, revoked or expired, or whose service principal was removed, is refused with HTTP 401
 and `WWW-Authenticate: Bearer error="invalid_token"`, also when the request carries a valid session cookie.

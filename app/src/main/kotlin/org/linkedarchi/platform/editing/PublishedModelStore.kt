@@ -56,12 +56,17 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         return PublishedModelReceipt(review.branchId, versionId, review.assetBundle?.id, bundled, previous)
     }
 
-    /** The hosted caller supplies authority after checking the live workspace binding and graph grants. */
+    /**
+     * The hosted caller supplies authority after checking the live workspace binding and graph grants.
+     * [authorNames] answers the name of a review's author by the author's id, or `null` when the caller knows no
+     * name. Every review that the editor returns carries that name.
+     */
     fun editor(tenantId: String, modelId: String, actorId: String, readRoles: Set<String>, writeRoles: Set<String>,
                canEdit: Boolean, canPublish: Boolean, selfPublish: Boolean, codec: CanonicalModelCodec?,
                git: HostedGitBinding? = null, sourceBranchId: String? = null,
                canRefreshSource: Boolean = false, optionalReview: Boolean = false,
-               revisions: (String) -> SetRevision? = { null }): PublishedModelEditor {
+               revisions: (String) -> SetRevision? = { null },
+               authorNames: (String) -> String? = { null }): PublishedModelEditor {
         val key = ModelKey(tenantId, modelId)
         require(editingId.matches(actorId) && readRoles.all { it in graphRoles } && readRoles.containsAll(writeRoles)) {
             "Invalid hosted editing authority."
@@ -77,7 +82,8 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
             if (canRefreshSource) add("refresh-source")
         }
         val actor = Editor(actorId, tenantId, privileges, readRoles.toSet(), writeRoles.toSet(), WorkspaceReview(selfPublish, sourceBranchId, optionalReview))
-        return PublishedModelEditor(EditingService(store, EditingRdf(null, codec), revisions = revisions), key, actor, git)
+        return PublishedModelEditor(EditingService(store, EditingRdf(null, codec), revisions = revisions,
+            authorNames = authorNames), key, actor, git)
     }
 
     fun storageManifest(tenantId: String, modelId: String, versionId: String): Map<String, Any>? {

@@ -198,6 +198,8 @@ class HostedEditingIntegrationTest {
         val ready = editor.post(201, model.changes(model.main), mainChanges)
         val alternate = curator.post(201, model.changes(model.main), rename(first.id, "Proposed Payments", "Stale Payments"))
         assertEquals(actorId(issuer.issuerUri, "editor"), ready.text("authorId"))
+        // Only administrators see the addresses of a workspace's members, so a person's review carries no name.
+        assertFalse(ready.has("authorName"))
         assertEquals("ready", ready.text("state"))
         checkHead(viewer.browser, model.mainPath, first.id)
         curator.error(403, "review_policy", model.publish(alternate.text("id")), publishBody(alternate))
