@@ -97,6 +97,9 @@ Workspace page signs out this way for **Sign out** in the Workspace's top bar.
   provider refuses an address it does not know and leaves the browser on a page of its own. The
   [starter](../examples/starter/README.md)'s `identity/realm.json` registers it for Keycloak, in the client's
   `post.logout.redirect.uris`.
+- **An identity provider that signs people in through another one** ends its own session only. A provider that
+  offers sign-in with an account of another provider is such a one. The other provider's session stays, so the
+  next sign-in asks for an account again and can then pass without a password.
 - **The identity provider's session stays** when the provider names no such endpoint, or when
   `provider-sign-out` is `false`. `next` is then the page after sign-out, and the next sign-in passes without a
   password for as long as the provider's session lasts. Turn the setting off for an installation behind a single
