@@ -327,8 +327,10 @@ def main():
                 subprocess.run([str(ROOT / "gradlew"), "--no-daemon", "--console=plain", ":hosted:testHostedGit"],
                                cwd=ROOT, check=True, timeout=540 if args.studio_engine else 360, env={**env, **git})
             return
+        # The Workspace's task has 600 s of its own (hosted/build.gradle.kts). Gradle gets 120 s more to start and to
+        # compile, so that it is Gradle that says which task ran out of time.
         subprocess.run([str(ROOT / "gradlew"), "--no-daemon", "--console=plain", *tasks],
-                       cwd=ROOT, check=True, timeout=360, env=env)
+                       cwd=ROOT, check=True, timeout=720 if args.workspace else 360, env=env)
 
 
 if __name__ == "__main__":
