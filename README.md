@@ -89,6 +89,8 @@ make docs
 
 This creates an isolated documentation environment under `.local/docs-venv` on first use. `make docs-build` performs a strict MkDocs build into `.local/docs-site`. The site includes Mermaid runtime/module/import-flow diagrams, a [repository map](docs/repository.md), current guides and a separate planned-platform section. See [documentation maintenance](docs/documentation.md) for dependencies and diagram rendering.
 
+The [Documentation workflow](.github/workflows/docs.yml) builds the site from `main` after every push and publishes it at <https://linked-archi.github.io/platform/>.
+
 **Ports:** 5174 is the current Vue workspace; 18082 is its API plus the earlier static UI; 18080 is RDF4J; 8000 is documentation. The backend does not yet serve the Vue production build.
 
 ## Documents
