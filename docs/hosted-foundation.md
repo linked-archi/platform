@@ -136,7 +136,7 @@ Workspace page signs out this way for **Sign out** in the Workspace's top bar.
 pins of `config/runtime.env`. It holds the service's JAR, the operator's JAR with the
 [import](#import-a-canonical-model), the model codec with the packages it runs with, and a Workspace build
 made from `WORKSPACE_COMMIT` of the Workspace's repository. That build's version names the commit, as a
-pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.64d4320797f9`.
+pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.dfc71a7d2ac3`.
 
 The image brings its own settings: the Git model store and the bundle directory under `/var/lib/linked-archi`,
 the codec, and the [Workspace delivery](#serve-a-pinned-workspace-build) of that build with the codec's kernel
@@ -1178,8 +1178,11 @@ linked-archi:
 
 Proxy `/workspace/`, `/api/`, `/oauth2/`, `/login` with the OIDC callback under it, `/logout`, `/signed-out` and
 `/invitations/` to the hosted service on the same HTTPS origin. Open `/workspace/` and sign in. Workspace opens
-the configured model, and its top bar ends with **Sign out** ([Sign-out](#sign-out)). Each of
-its screens has an address under the fragment, such as `/workspace/#/inventory`.
+the configured model, and its top bar ends with **Sign out** ([Sign-out](#sign-out)). Before it, the top bar
+shows the signed-in account by the address in the session's `email`, when the identity provider verified one.
+Home lists the reviews on the open branch: the account's own, the latest published, and, for an account that may
+publish, those waiting for review. Each of its screens has an address under the fragment, such as
+`/workspace/#/inventory`.
 An authenticated link such as `/workspace/?tenant=example&model=another-model` opens another model
 when the account has access and its model version uses the installed bundle, or a sealed extension
 bundle of it that the service can read.
