@@ -978,10 +978,15 @@
       "post": {
         "operationId": "signOut",
         "summary": "End the session",
-        "description": "Answered by the security filters, not by a controller. It needs the session's CSRF token, which a session that has ended no longer has.",
+        "description": "Answered by the security filters, not by a controller. It needs the session's CSRF token. The answer names the address that the page sends the browser to next. If the installation also ends the identity provider's session, the address is the provider's end-session address, which carries the account's ID token and brings the browser back to the installation's page after sign-out. Otherwise the address is that page. A caller that ignores the answer has still ended the session.",
         "security": [{"oidcSession": [], "csrfToken": []}],
         "responses": {
-          "204": {"description": "The session has ended."},
+          "200": {
+            "description": "The session has ended.",
+            "headers": {"Cache-Control": {"description": "Always no-store.", "schema": {"type": "string", "const": "no-store"}}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SignedOut"}}}
+          },
+          "401": {"description": "The browser has no session, so there is nothing to end."},
           "403": {"description": "The request has no valid CSRF token of the session."}
         }
       }
@@ -1589,6 +1594,12 @@
           "subject": {"type": "string", "description": "The account's subject at that issuer."},
           "csrfToken": {"type": "string"},
           "csrfHeader": {"type": "string", "description": "The header in which a write sends csrfToken."}
+        }
+      },
+      "SignedOut": {
+        "type": "object", "required": ["next"],
+        "properties": {
+          "next": {"type": "string", "description": "The address to send the browser to: a path on the installation's origin, or the identity provider's end-session address with the account's ID token."}
         }
       },
       "ValidationFinding": {

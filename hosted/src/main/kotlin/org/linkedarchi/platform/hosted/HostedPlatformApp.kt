@@ -8,7 +8,6 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpMethod
-import org.springframework.http.HttpStatus
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.security.authentication.ProviderManager
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
@@ -17,8 +16,6 @@ import org.springframework.security.oauth2.server.resource.authentication.Opaque
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.access.intercept.AuthorizationFilter
-import org.springframework.security.web.authentication.HttpStatusEntryPoint
-import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler
 
 @SpringBootApplication(proxyBeanMethods = false)
 @EnableScheduling
@@ -29,11 +26,9 @@ fun main(args: Array<String>) {
 }
 
 @Configuration(proxyBeanMethods = false)
-internal class HostedSecurity(@param:Value("\${linked-archi.web.after-sign-in:/api/v1/session}") private val afterSignIn: String) {
+internal class HostedSecurity(@param:Value(AFTER_SIGN_IN_SETTING) private val afterSignIn: String) {
     init {
-        require(afterSignIn.matches(Regex("/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*)?"))) {
-            "The sign-in landing page must be a fixed path on the hosted origin."
-        }
+        require(afterSignIn.matches(landingPath)) { "The sign-in landing page must be a fixed path on the hosted origin." }
     }
 
     /**
@@ -70,9 +65,11 @@ internal class HostedSecurity(@param:Value("\${linked-archi.web.after-sign-in:/a
 
     @Bean
     @Order(2)
-    fun hostedSecurityFilterChain(http: HttpSecurity, members: WorkspaceMembers): SecurityFilterChain = http
+    fun hostedSecurityFilterChain(http: HttpSecurity, members: WorkspaceMembers, signOut: HostedSignOut): SecurityFilterChain = http
         .authorizeHttpRequests { it
-            .requestMatchers("/health", "/oauth2/authorization/platform", "/login/oauth2/code/platform", "/login").permitAll()
+            .requestMatchers("/health", SIGN_IN_PATH, "/login/oauth2/code/platform", "/login").permitAll()
+            // A browser lands on this page after signing out, so the page is read without a session.
+            .requestMatchers(HttpMethod.GET, SIGNED_OUT_PATH).permitAll()
             // The Workspace's checksummed build and metamodel files, and the description of where they are, for a page
             // of an integrator's own. The page itself, its script and styles and the integrator's folder need the session.
             .requestMatchers(HttpMethod.GET, "/workspace/build/**", "/workspace/metamodel/**", "/workspace/delivery.json").permitAll()
@@ -93,8 +90,8 @@ internal class HostedSecurity(@param:Value("\${linked-archi.web.after-sign-in:/a
                 if (!response.containsHeader("X-Frame-Options")) response.setHeader("X-Frame-Options", "DENY")
             }
         }
-        .exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }
+        .exceptionHandling { it.authenticationEntryPoint(HostedSignedOutEntryPoint()) }
         .oauth2Login { it.successHandler(HostedSignInHandler(afterSignIn, members)) }
-        .logout { it.logoutSuccessHandler(HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)) }
+        .logout { it.logoutSuccessHandler(signOut) }
         .build()
 }

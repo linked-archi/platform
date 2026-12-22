@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.time.Duration
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.CacheControl
-import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -21,7 +20,6 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.util.HtmlUtils
 
 /** The session keeps the SHA-256 of the invitation link's token while its invitee signs in. */
 internal const val INVITATION_SESSION_ATTRIBUTE = "org.linkedarchi.platform.hosted.invitation"
@@ -47,26 +45,29 @@ internal class HostedInvitationPages(
         val hash = token.takeIf(tokenPattern::matches)?.let(::invitationTokenHash)
         if (hash == null || !members.invitationPending(hash)) return invalid(request)
         request.getSession(true).setAttribute(INVITATION_SESSION_ATTRIBUTE, hash)
-        val next = if (user == null) "/oauth2/authorization/platform" else CURRENT
-        return ResponseEntity.status(HttpStatus.SEE_OTHER).headers(pageHeaders()).location(URI(request.contextPath + next)).build()
+        val next = if (user == null) SIGN_IN_PATH else CURRENT
+        return ResponseEntity.status(HttpStatus.SEE_OTHER).headers(HostedPlainPage.headers())
+            .location(URI(request.contextPath + next)).build()
     }
 
     @GetMapping(CURRENT)
-    fun current(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser, csrf: CsrfToken): ResponseEntity<String> {
+    fun current(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser?, csrf: CsrfToken): ResponseEntity<String> {
+        val account = user.signedIn()
         val hash = request.getSession(false)?.getAttribute(INVITATION_SESSION_ATTRIBUTE) as? String ?: return invalid(request)
-        val state = members.viewInvitation(hash, user.hostedPrincipal(), user.verifiedEmail())
+        val state = members.viewInvitation(hash, account.hostedPrincipal(), account.verifiedEmail())
         if (state !is InvitationState.Open) request.getSession(false)?.removeAttribute(INVITATION_SESSION_ATTRIBUTE)
         return render(state, request, csrf)
     }
 
     @PostMapping(CURRENT)
-    fun accept(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser): ResponseEntity<String> {
+    fun accept(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser?): ResponseEntity<String> {
+        val account = user.signedIn()
         val session = request.getSession(false)
         val hash = session?.getAttribute(INVITATION_SESSION_ATTRIBUTE) as? String ?: return invalid(request)
-        val state = members.acceptInvitation(hash, user.hostedPrincipal(), user.verifiedEmail())
+        val state = members.acceptInvitation(hash, account.hostedPrincipal(), account.verifiedEmail())
         session.removeAttribute(INVITATION_SESSION_ATTRIBUTE)
         if (state is InvitationState.Accepted && state.modelId != null && workspacePage)
-            return ResponseEntity.status(HttpStatus.SEE_OTHER).headers(pageHeaders())
+            return ResponseEntity.status(HttpStatus.SEE_OTHER).headers(HostedPlainPage.headers())
                 .location(URI(workspaceLink(request, state.tenantId, state.modelId))).build()
         return render(state, request, null)
     }
@@ -77,8 +78,8 @@ internal class HostedInvitationPages(
 
     private fun render(state: InvitationState, request: HttpServletRequest, csrf: CsrfToken?): ResponseEntity<String> = when (state) {
         InvitationState.Invalid -> invalid(request)
-        // The session keeps the account and the claims of this sign-in, and the platform has no sign-out page, so
-        // the way forward is a new sign-in in a window without the session.
+        // The session keeps the account and the claims of this sign-in, and these pages offer no sign-out, so the
+        // way forward is a new sign-in in a window without the session.
         InvitationState.Unverified -> page(request, HttpStatus.FORBIDDEN, "Verify your e-mail address",
             "<p>Your identity provider has not verified an e-mail address for this account. Verify the address there, " +
                 "then open the invitation link in a new private window and sign in again. This window keeps the " +
@@ -114,33 +115,13 @@ internal class HostedInvitationPages(
         "<p>The invitation link has expired, was revoked or was used already. Ask the workspace administrator for a new one.</p>")
 
     private fun page(request: HttpServletRequest, status: HttpStatus, title: String, body: String): ResponseEntity<String> =
-        ResponseEntity.status(status).headers(pageHeaders()).contentType(html).body(buildString {
-            append("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
-            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<link rel=\"icon\" href=\"data:,\">\n")
-            append("<link rel=\"stylesheet\" href=\"${e(request.contextPath)}/invitations/invitation.css\">\n")
-            append("<title>${e(title)} · Linked.Archi</title>\n</head>\n<body>\n<main>\n<h1>${e(title)}</h1>\n")
-            append(body)
-            append("\n</main>\n</body>\n</html>\n")
-        })
+        HostedPlainPage.render(request, status, title, body)
 
     private companion object {
         const val CURRENT = "/invitations/current"
         val tokenPattern = Regex("[A-Za-z0-9_-]{43}")
-        val html: MediaType = MediaType.parseMediaType("text/html; charset=UTF-8")
 
-        val pageCsp = listOf(
-            "default-src 'none'", "style-src 'self'", "img-src data:", "form-action 'self'", "base-uri 'none'",
-            "frame-ancestors 'none'",
-        ).joinToString("; ")
-
-        /** The token stays out of caches and out of the Referer of the requests that follow the link. */
-        fun pageHeaders() = HttpHeaders().apply {
-            setCacheControl(CacheControl.noStore())
-            set("Referrer-Policy", "no-referrer")
-            set("Content-Security-Policy", pageCsp)
-        }
-
-        fun e(text: String): String = HtmlUtils.htmlEscape(text, "UTF-8")
+        fun e(text: String): String = HostedPlainPage.e(text)
 
         fun workspaceLink(request: HttpServletRequest, tenantId: String, modelId: String) =
             "${request.contextPath}/workspace/?tenant=${URLEncoder.encode(tenantId, UTF_8)}&model=${URLEncoder.encode(modelId, UTF_8)}"

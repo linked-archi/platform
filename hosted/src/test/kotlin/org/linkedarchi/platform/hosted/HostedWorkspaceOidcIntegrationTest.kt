@@ -79,7 +79,10 @@ class HostedWorkspaceOidcIntegrationTest {
                 publication?.let { "--linked-archi.web.public-origin=${it.text("origin")}" }).toTypedArray())
         postgres().use { postgres ->
             postgres.start()
-            SyntheticOidcIssuer().use { issuer ->
+            // The delivery run signs out in the browser, so its issuer keeps a session for each browser and ends it on
+            // request, as a provider does. The other runs sign every account in once and need no session there.
+            val sessions = if (delivery == null) SyntheticOidcIssuer.Sessions.NONE else SyntheticOidcIssuer.Sessions.ENDED_ON_REQUEST
+            SyntheticOidcIssuer(sessions).use { issuer ->
                 val evidence = withHost(hostedJar, postgres, issuer, *properties, *hostProperties) { baseUrl ->
                     db(postgres).use { seedRegistry(it, issuer.issuerUri, models.values + extensions.values + adopting.values) }
                     runWorkspace(workspace, baseUrl, issuer.enableBrowserControl(), models, delivery, extensions, authored,

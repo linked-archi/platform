@@ -17,8 +17,8 @@ internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
     fun health() = mapOf("status" to "ok")
 
     @GetMapping("/api/v1/session")
-    fun session(@AuthenticationPrincipal user: OidcUser, csrf: CsrfToken): Map<String, String> {
-        val principal = user.hostedPrincipal()
+    fun session(@AuthenticationPrincipal user: OidcUser?, csrf: CsrfToken): Map<String, String> {
+        val principal = user.signedIn().hostedPrincipal()
         return mapOf(
             "issuer" to principal.issuer, "subject" to principal.subject,
             "csrfToken" to csrf.token, "csrfHeader" to csrf.headerName,
@@ -57,6 +57,15 @@ internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
         }
     }
 }
+
+/**
+ * Returns the account of a request to a route that needs one. Throws 401 if the request has none.
+ *
+ * The security filters let no request without an account reach such a route. A request can still lose its account
+ * on the way, because signing out clears the account of every request of the session, also of one that is under
+ * way (TEN-02).
+ */
+internal fun OidcUser?.signedIn(): OidcUser = this ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
 
 internal fun OidcUser.hostedPrincipal(): HostedPrincipal {
     val issuer = idToken.issuer?.toString()

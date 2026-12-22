@@ -6,8 +6,28 @@ const tenantId = 'example';
 const modelId = 'shop';
 
 const status = document.getElementById('status');
-const signOut = document.getElementById('sign-out');
 const architecture = document.getElementById('architecture');
+
+// Signs the person out, for the Workspace's Sign out button. The platform ends the session and answers with the
+// address to go to next. Here that address is the identity provider's sign-out, which comes back to this page, as
+// linked-archi.web.after-sign-out says. If the request fails, the error tells the Workspace to say so.
+async function signOut() {
+  // A request that changes something carries the session's CSRF token, which the session's description gives.
+  const session = await fetch('/api/v1/session');
+  if (session.ok) {
+    const { csrfHeader, csrfToken } = await session.json();
+    const answer = await fetch('/logout', { method: 'POST', headers: { [csrfHeader]: csrfToken } });
+    if (answer.ok) {
+      location.assign((await answer.json()).next);
+      return;
+    }
+    if (answer.status !== 401) throw new Error(`The platform answered ${answer.status}.`);
+  } else if (session.status !== 401) {
+    throw new Error(`The platform answered ${session.status}.`);
+  }
+  // A 401 means that the session has already ended. The page then shows its sign-in link.
+  location.reload();
+}
 
 async function open() {
   // Signed in? The platform answers 401 without a session. Its sign-in comes back to this page, as
@@ -18,14 +38,6 @@ async function open() {
     return;
   }
   if (!session.ok) throw new Error(`The platform answered ${session.status}.`);
-  const { csrfHeader, csrfToken } = await session.json();
-
-  // A request that changes something carries the session's CSRF token, as signing out does.
-  signOut.hidden = false;
-  signOut.addEventListener('click', async () => {
-    await fetch('/logout', { method: 'POST', headers: { [csrfHeader]: csrfToken } });
-    location.reload();
-  });
 
   // Where this installation's Workspace build and metamodel files are; they change with its releases.
   const delivery = await (await fetch('/workspace/delivery.json')).json();
@@ -37,6 +49,8 @@ async function open() {
     branding: { name: 'Architecture' },
     // Each screen has an address under this page: /portal/#/inventory.
     routing: { mode: 'hash' },
+    // The Workspace's top bar ends with Sign out. The Workspace asks first when there is unsaved work.
+    signOut,
     source: {
       kind: 'platform',
       authentication: 'session',

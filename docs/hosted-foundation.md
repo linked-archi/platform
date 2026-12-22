@@ -7,9 +7,10 @@ API qualification service.
 ## Run the qualification
 
 With Java 25 and Docker running, execute `make qualify-hosted-foundation`. It builds
-`hosted/build/libs/linked-archi-hosted.jar` and runs sign-in and authorization against disposable PostgreSQL
-and a signed, loopback-only OIDC test issuer. The test reconnects to the same database after an application
-restart.
+`hosted/build/libs/linked-archi-hosted.jar` and runs sign-in, sign-out and authorization against disposable
+PostgreSQL and a signed, loopback-only OIDC test issuer. The test reconnects to the same database after an
+application restart. The sign-out tests run against an issuer that keeps a session for a browser, with and
+without an address that ends it (TEN-02).
 
 A boundary suite gives two tenants two workspaces each, with a workspace and a model of the same name in both
 tenants, and sends a request of every hosted route family (TEN-01, TEN-07). Each account lists the workspaces
@@ -25,7 +26,9 @@ same target.
 
 Create an empty PostgreSQL database and user that owns its schema. The service applies its Flyway migration
 at startup. Register a confidential OIDC client using authorization code with `client_secret_basic` and
-the callback `/login/oauth2/code/platform` on the HTTPS origin that serves the application.
+the callback `/login/oauth2/code/platform` on the HTTPS origin that serves the application. Register
+`/signed-out` on that origin too, as an address the provider returns to after sign-out
+([Sign-out](#sign-out)).
 
 | Environment variable | Value |
 | --- | --- |
@@ -42,7 +45,9 @@ java -jar hosted/build/libs/linked-archi-hosted.jar
 ```
 
 The listener is on `127.0.0.1`. Serve it through an HTTPS reverse proxy for browser sign-in. Visit
-`/oauth2/authorization/platform` to sign in. The application session uses an HttpOnly, Secure, SameSite=Lax
+`/oauth2/authorization/platform` to sign in. A browser that opens a page without a session is sent there. Every
+other request without a session is answered with HTTP 401, and so is every request under `/api/`, so that a
+page's own requests and a program get a status. The application session uses an HttpOnly, Secure, SameSite=Lax
 cookie, with a 30-minute idle timeout. Sign in again after an application restart.
 
 The application requests the `openid` and `email` scopes. The identity provider releases the account's
@@ -65,13 +70,52 @@ VALUES ('example', 'architecture', :'issuer', :'admin_subject', 'administrator')
 COMMIT;
 ```
 
+### Sign-out
+
+`POST /logout` with the session's CSRF header ends the session. The answer names the address the browser goes to
+next, and the page that signed out sends the browser there:
+
+```json
+{"next": "/signed-out"}
+```
+
+The answer is not a redirect, because a page's `fetch` cannot follow a redirect to the identity provider. The
+Workspace page signs out this way for **Sign out** in the Workspace's top bar.
+
+| Setting | Default | What it says |
+| --- | --- | --- |
+| `linked-archi.web.after-sign-out` | `/signed-out` | The page a browser lands on after sign-out: a fixed path on the application origin, as `after-sign-in` is |
+| `linked-archi.web.provider-sign-out` | `true` | Whether signing out also ends the identity provider's session |
+
+- **The identity provider's session ends too** when the provider's discovery document names an
+  `end_session_endpoint` and `provider-sign-out` is on. `next` is then the provider's address, with the account's
+  ID token as `id_token_hint` and the page after sign-out as `post_logout_redirect_uri`. The provider ends its
+  session and sends the browser back, so the next sign-in asks for an account again. A page sends the browser to
+  `next` and does not log or keep the address, because it carries the ID token.
+- **Register the page after sign-out with the provider**, as the callback is registered. Its address is
+  `after-sign-out` on the origin of the callback, for example `https://platform.example.org/signed-out`. A
+  provider refuses an address it does not know and leaves the browser on a page of its own. The
+  [starter](../examples/starter/README.md)'s `identity/realm.json` registers it for Keycloak, in the client's
+  `post.logout.redirect.uris`.
+- **The identity provider's session stays** when the provider names no such endpoint, or when
+  `provider-sign-out` is `false`. `next` is then the page after sign-out, and the next sign-in passes without a
+  password for as long as the provider's session lasts. Turn the setting off for an installation behind a single
+  sign-on that the platform must not end.
+- **The signed-out page**, `/signed-out`, is the platform's own: *You are signed out*, with a link to sign in. It
+  needs no session and has no script. When the identity provider's session stays, the page says so. A browser
+  that is signed in is sent from it to the landing page.
+- **A session that has already ended** has nothing to end: `POST /logout` answers 401. The identity provider's
+  session stays then, because the ID token that names it went with the platform's session.
+- **A request that is still under way** when the session ends can be answered 401. A page that signs out while it
+  is loading can receive such answers before the browser leaves it.
+
 ## Run the service's image
 
 `make hosted-image` builds the image `linked-archi-hosted:local` from `containers/hosted.Dockerfile`, with the
 pins of `config/runtime.env`. It holds the service's JAR, the operator's JAR with the
 [import](#import-a-canonical-model), the model codec with the packages it runs with, and a Workspace build
 made from `WORKSPACE_COMMIT` of the Workspace's repository. That build's version names the commit, as a
-pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.0640692f2b10`.
+pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.64d4320797f9`.
 
 The image brings its own settings: the Git model store and the bundle directory under `/var/lib/linked-archi`,
 the codec, and the [Workspace delivery](#serve-a-pinned-workspace-build) of that build with the codec's kernel
@@ -95,10 +139,11 @@ java -cp /opt/linked-archi/linked-archi-app.jar \
 The [starter](../examples/starter/README.md) runs the image on one computer, with PostgreSQL, an identity
 provider for development and a sample model. `make verify-starter` builds the image and runs the starter as
 its README says, alone and with its `own-ui/`, in a Compose project of its own that it removes at the end. It
-checks over HTTP what needs no browser: the seed, written once; `/workspace/delivery.json` and a 401 for the
-rest without a session; alex's sign-in through the identity provider, the page with the shell's files, the
-sample model read through the API, and signing out with the session's CSRF token; sam's sign-in; and with
-`own-ui/`, the page at `/portal/` with its content security policy and the return to it after signing in.
+checks over HTTP what needs no browser: the seed, written once; `/workspace/delivery.json`, a 401 for the
+rest without a session, and the way to sign-in for a browser that opens a page; alex's sign-in through the
+identity provider, the page with the shell's files, the sample model read through the API, and signing out,
+which ends the identity provider's session too; sam's sign-in in the same browser; and with `own-ui/`, the page
+at `/portal/` with its content security policy and the return to it after signing in and after signing out.
 GitHub CI runs it on pull requests and on pushes to `main`.
 
 ## Workspace API
@@ -124,7 +169,8 @@ GitHub CI runs it on pull requests and on pushes to `main`.
 | `DELETE /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/service-principals/{servicePrincipalId}/keys/{keyId}` | Revoke a key |
 | `GET /invitations/{token}` | The invitation link: leads through sign-in to the invitation page |
 | `GET /invitations/current` and `POST /invitations/current` | The signed-in invitee's invitation page, and accepting it |
-| `POST /logout` | End the application session |
+| `POST /logout` | End the session. The answer's `next` is the address the browser goes to ([Sign-out](#sign-out)) |
+| `GET /signed-out` | The page after sign-out, read without a session |
 
 Protected reads require an authenticated session, and writes require the session's CSRF header and token. A
 program sends a service principal's key instead, on the routes under `/api/v1/tenants`
@@ -1105,8 +1151,9 @@ linked-archi:
     extension-directory: /etc/linked-archi/extension   # optional: see Extend the Workspace page
 ```
 
-Proxy `/workspace/`, `/api/`, `/oauth2/` and the OIDC callback to the hosted service on the same
-HTTPS origin. Sign in at `/oauth2/authorization/platform`. Workspace opens the configured model. Each of
+Proxy `/workspace/`, `/api/`, `/oauth2/`, the OIDC callback, `/logout` and `/signed-out` to the hosted
+service on the same HTTPS origin. Open `/workspace/` and sign in. Workspace opens the configured model, and
+its top bar ends with **Sign out** ([Sign-out](#sign-out)). Each of
 its screens has an address under the fragment, such as `/workspace/#/inventory`.
 An authenticated link such as `/workspace/?tenant=example&model=another-model` opens another model
 when the account has access and its model version uses the installed bundle, or a sealed extension
@@ -1147,6 +1194,11 @@ make qualify-workspace-delivery \
 A pre-release candidate can be built in a clean Workspace checkout with `npm ci`, `npm run build`
 and `npm pack --ignore-scripts`. Record the checkout commit and the archive SHA-256 for the
 qualification. Repeat it with the published archive before promoting a release.
+
+The run ends with [sign-out](#sign-out) in the page. **Sign out** in the Workspace's bar ends the platform's
+session and the test issuer's, and the browser lands on the signed-out page. A page opened after that leads to
+the issuer, which asks for an account. A second account signs out after its session has already ended, and
+lands on the same page.
 
 Add `STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs` to include a model
 on a Studio-authored extension. The run then generates the extension with the released engine, seals
@@ -1230,10 +1282,12 @@ export function mounted(workspace) {  // the <la-workspace> element, in the page
 }
 ```
 
-`configure` may return a promise, or nothing to keep the configuration it was given. The Workspace's
+`configure` may return a promise, or nothing to keep the configuration it was given. That configuration has
+the page's `signOut`, the function behind **Sign out** in the Workspace's top bar ([Sign-out](#sign-out)). A
+configuration that `configure` returns without `signOut` has no such button. The Workspace's
 [guide to embedding](https://github.com/linked-archi/workspace/blob/main/docs/embedding.md) describes
-`branding`, `screens`, the theme properties and the events. When the module does not load or one of its
-functions throws, the Workspace opens with the page's own configuration and the status line says that the
+`branding`, `screens`, `signOut`, the theme properties and the events. When the module does not load or one of
+its functions throws, the Workspace opens with the page's own configuration and the status line says that the
 extension failed. The page's content security policy holds for the extension: scripts, styles and
 requests of this origin only.
 
@@ -1276,8 +1330,28 @@ document.body.append(workspace);
 Serve such a page under a policy like the Workspace page's: `script-src 'self' 'wasm-unsafe-eval'` for the
 Workspace's WebAssembly, and `connect-src 'self'`.
 
+To let people sign out there, give the Workspace a function as `signOut`. The Workspace's top bar then ends
+with **Sign out**, and the Workspace asks first when there is unsaved work. The function ends the session and
+sends the browser to the address the platform answers ([Sign-out](#sign-out)):
+
+```js
+workspace.config = {
+  // …as above, and:
+  signOut: async () => {
+    const { csrfHeader, csrfToken } = await (await fetch('/api/v1/session')).json();
+    const answer = await fetch('/logout', { method: 'POST', headers: { [csrfHeader]: csrfToken } });
+    if (!answer.ok) throw new Error(`The platform answered ${answer.status}.`);
+    location.assign((await answer.json()).next);
+  },
+};
+```
+
+When the function throws, the Workspace says that signing out failed, and the person can try again. Set
+`linked-archi.web.after-sign-out` to the page's path, so that the browser comes back to the page, and register
+that address with the identity provider.
+
 The [starter](../examples/starter/README.md#a-page-of-your-own)'s `own-ui/` is such a page, with a web server in
-front of the platform that serves it, to copy.
+front of the platform that serves it, to copy. Its `signOut` also handles a session that has already ended.
 
 ### Qualify the packaged hosted server
 

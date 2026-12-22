@@ -1,10 +1,35 @@
 const host = document.getElementById('workspace-host');
 const status = document.getElementById('status');
-const { tenant, model, build, metamodel, earlierMetamodels, extension } = host.dataset;
+const { tenant, model, build, metamodel, earlierMetamodels, extension, afterSignOut } = host.dataset;
 
 function say(text, problem = false) {
   status.textContent = text;
   status.classList.toggle('is-problem', problem);
+}
+
+// Signs the person out of the platform, for the Workspace's Sign out button. `POST /logout` ends the session and
+// answers with the address that the browser goes to next, which is the identity provider's sign-out address or
+// the page after sign-out. A failure is thrown, so that the Workspace says that signing out failed and the person
+// can try again.
+async function signOut() {
+  location.assign(await afterEndingSession());
+}
+
+// Ends the session and returns the address the browser goes to next.
+async function afterEndingSession() {
+  // `POST /logout` needs the session's CSRF token, which the session's description carries.
+  const session = await fetch('/api/v1/session', { headers: { Accept: 'application/json' } });
+  // A 401 means that the session has already ended, for example because it was idle for too long. There is
+  // nothing to end then, so the browser goes to the page after sign-out.
+  if (session.status === 401) return afterSignOut;
+  if (!session.ok) throw new Error(`The platform answered ${session.status} when asked for the session.`);
+  const { csrfHeader, csrfToken } = await session.json();
+  const answer = await fetch('/logout', { method: 'POST', headers: { Accept: 'application/json', [csrfHeader]: csrfToken } });
+  if (answer.status === 401) return afterSignOut;
+  if (!answer.ok) throw new Error(`The platform answered ${answer.status} to the sign-out.`);
+  const { next } = await answer.json();
+  if (typeof next !== 'string' || !next) throw new Error('The platform did not say where to go after the sign-out.');
+  return next;
 }
 
 // The installation's extension module, when its folder has one: it may change the configuration before the
@@ -33,6 +58,8 @@ try {
     assetBase: build,
     // Each screen has an address: /workspace/#/inventory.
     routing: { mode: 'hash' },
+    // The Workspace's top bar ends with Sign out, which calls this function.
+    signOut,
     source: {
       kind: 'platform',
       authentication: 'session',

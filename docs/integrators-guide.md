@@ -29,8 +29,9 @@ the ports 8080 and 8081 free.
    The first command returns once the platform answers, about twenty seconds later. The second writes the
    tenant, the workspace, the accounts' roles and the sample model's place; run again, it writes nothing.
 
-4. Open <http://localhost:8080/oauth2/authorization/platform> and sign in as `alex` (password `alex`), the
-   workspace's administrator, or as `sam` (`sam`), an editor.
+4. Open <http://localhost:8080/workspace/> and sign in as `alex` (password `alex`), the workspace's
+   administrator, or as `sam` (`sam`), an editor. **Sign out** at the end of the Workspace's bar also signs out
+   of the identity provider, so the other account can sign in with the same browser.
 
 The Workspace opens the sample model, *Acme online shop*, under the name *Acme Architecture*, with a screen
 of the installation's own, **Guidelines**, in its bar. `docker compose down` stops everything and keeps the
@@ -115,6 +116,11 @@ Open <http://localhost:8080/portal/> and sign in. What makes it work:
   own web server or application, in front of the platform on one HTTPS origin.
 - **Sign-in.** Signed out, the platform answers `/api/v1/session` with 401, and the page links to
   `/oauth2/authorization/platform`. `linked-archi.web.after-sign-in: /portal/` brings the browser back.
+- **Sign-out.** The page gives the Workspace a function as `signOut`, and the Workspace's bar then ends with
+  **Sign out**. The function sends `POST /logout` with the session's CSRF header and sends the browser to the
+  address in the answer, which is the identity provider's sign-out. `linked-archi.web.after-sign-out: /portal/`
+  brings the browser back, and `identity/realm.json` registers that address with the identity provider.
+  [Sign-out](hosted-foundation.md#sign-out) has the details.
 - **The Workspace build.** `GET /workspace/delivery.json` says where this installation's Workspace build and
   metamodel files are. The page imports the build and makes the element with the model to open
   (`own-ui/portal/portal.js`).
