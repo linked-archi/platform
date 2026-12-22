@@ -1,5 +1,8 @@
 package org.linkedarchi.platform.hosted
 
+import jakarta.servlet.FilterChain
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.net.URI
@@ -11,10 +14,15 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.sql.Connection
 import java.sql.DriverManager
 import java.time.Duration
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ConfigurableApplicationContext
+import org.springframework.web.filter.OncePerRequestFilter
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
 import tools.jackson.databind.JsonNode
@@ -28,7 +36,12 @@ internal object HostedTestRuntime {
         return PostgreSQLContainer(image)
     }
 
-    fun start(postgres: PostgreSQLContainer, issuer: SyntheticOidcIssuer, vararg properties: String): ConfigurableApplicationContext {
+    /**
+     * Starts the service on [postgres] with [issuer] as its identity provider. Each of [sources] becomes a bean of
+     * the service as well, for a test that needs a part of its own in it, such as [HeldRequests].
+     */
+    fun start(postgres: PostgreSQLContainer, issuer: SyntheticOidcIssuer, vararg properties: String,
+              sources: Array<Class<*>> = emptyArray()): ConfigurableApplicationContext {
         val defaults = listOf(
             "--server.port=0",
             "--server.servlet.session.cookie.secure=false",
@@ -42,7 +55,7 @@ internal object HostedTestRuntime {
         )
         // A property that a test gives replaces the default of the same name. Spring would otherwise join the two values.
         val given = properties.map { it.substringBefore('=') }.toSet()
-        return SpringApplicationBuilder(HostedPlatformApp::class.java)
+        return SpringApplicationBuilder(HostedPlatformApp::class.java, *sources)
             .run(*(defaults.filterNot { it.substringBefore('=') in given } + properties).toTypedArray())
             .also { issuer.allowRedirect(port(it)) }
     }
@@ -61,6 +74,50 @@ internal object HostedTestRuntime {
             values.forEachIndexed { index, value -> statement.setString(index + 1, value) }
             assertEquals(1, statement.executeUpdate())
         }
+    }
+}
+
+/**
+ * Holds every request that carries the header [HEADER] until a test lets it go. The security filters have let the
+ * request in by then, and its route has not run yet, because a servlet filter that is a bean without an order runs
+ * after the security filters. A test uses this to change something while a request is under way, for example to
+ * end the request's session.
+ */
+internal class HeldRequests : OncePerRequestFilter() {
+    private val held = LinkedBlockingQueue<CountDownLatch>()
+
+    /**
+     * The exceptions that the routes of held requests threw instead of answering. The status alone does not show
+     * such a failure, because the service's error page answers a request without a session with 401.
+     */
+    val failures = ConcurrentLinkedQueue<Exception>()
+
+    override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
+        if (request.getHeader(HEADER) == null) return chain.doFilter(request, response)
+        val released = CountDownLatch(1)
+        held.put(released)
+        check(released.await(WAIT_SECONDS, TimeUnit.SECONDS)) { "The test did not let the held request go." }
+        try {
+            chain.doFilter(request, response)
+        } catch (failure: Exception) {
+            failures += failure
+            throw failure
+        }
+    }
+
+    /** Waits until a request is held, runs [change], and then lets the request go on to its route. */
+    fun whileHeld(change: () -> Unit) {
+        val released = checkNotNull(held.poll(WAIT_SECONDS, TimeUnit.SECONDS)) { "No request with the header $HEADER arrived." }
+        try {
+            change()
+        } finally {
+            released.countDown()
+        }
+    }
+
+    companion object {
+        const val HEADER = "X-Held-By-Test"
+        const val WAIT_SECONDS = 15L
     }
 }
 

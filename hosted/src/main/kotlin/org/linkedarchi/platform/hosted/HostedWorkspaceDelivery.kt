@@ -64,11 +64,12 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
     @GetMapping("", "/")
     fun workspace(@RequestParam(name = "tenant", required = false) tenant: String?,
                   @RequestParam(name = "model", required = false) model: String?,
-                  @AuthenticationPrincipal user: OidcUser): ResponseEntity<String> {
+                  @AuthenticationPrincipal user: OidcUser?): ResponseEntity<String> {
+        val principal = user.signedIn().hostedPrincipal()
         val tenantId = tenant ?: settings.tenantId
         val modelId = model ?: settings.modelId
         if (!validId(tenantId) || !validId(modelId)) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid workspace model.")
-        if (registry.find(tenantId, modelId, user.hostedPrincipal()) == null) missing()
+        if (registry.find(tenantId, modelId, principal) == null) missing()
 
         // The integrator's stylesheet and module, when the folder has them at this request (WorkspaceExtensionFolder).
         val extensionStyles = if (extension?.has(EXTENSION_STYLES) == true)

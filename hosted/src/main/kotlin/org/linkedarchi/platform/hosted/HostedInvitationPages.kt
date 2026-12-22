@@ -51,18 +51,20 @@ internal class HostedInvitationPages(
     }
 
     @GetMapping(CURRENT)
-    fun current(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser, csrf: CsrfToken): ResponseEntity<String> {
+    fun current(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser?, csrf: CsrfToken): ResponseEntity<String> {
+        val account = user.signedIn()
         val hash = request.getSession(false)?.getAttribute(INVITATION_SESSION_ATTRIBUTE) as? String ?: return invalid(request)
-        val state = members.viewInvitation(hash, user.hostedPrincipal(), user.verifiedEmail())
+        val state = members.viewInvitation(hash, account.hostedPrincipal(), account.verifiedEmail())
         if (state !is InvitationState.Open) request.getSession(false)?.removeAttribute(INVITATION_SESSION_ATTRIBUTE)
         return render(state, request, csrf)
     }
 
     @PostMapping(CURRENT)
-    fun accept(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser): ResponseEntity<String> {
+    fun accept(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser?): ResponseEntity<String> {
+        val account = user.signedIn()
         val session = request.getSession(false)
         val hash = session?.getAttribute(INVITATION_SESSION_ATTRIBUTE) as? String ?: return invalid(request)
-        val state = members.acceptInvitation(hash, user.hostedPrincipal(), user.verifiedEmail())
+        val state = members.acceptInvitation(hash, account.hostedPrincipal(), account.verifiedEmail())
         session.removeAttribute(INVITATION_SESSION_ATTRIBUTE)
         if (state is InvitationState.Accepted && state.modelId != null && workspacePage)
             return ResponseEntity.status(HttpStatus.SEE_OTHER).headers(HostedPlainPage.headers())

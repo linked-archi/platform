@@ -5,6 +5,8 @@ import java.net.URI
 import java.net.URLDecoder
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets.UTF_8
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -143,6 +145,25 @@ class HostedSignOutIntegrationTest {
         }
 
     @Test
+    fun `a request that is under way when its session is signed out gets 401, and its route does not fail`() =
+        installation(Sessions.NONE, sources = arrayOf(HeldRequests::class.java)) { app, issuer ->
+            val requests = app.getBean(HeldRequests::class.java)
+            browser(app).use { browser ->
+                // Each of these routes takes the signed-in account. Signing out clears the account of every request
+                // of the session, also of one that the security filters have already let in.
+                for ((method, path) in listOf("GET" to SESSION, "GET" to "/invitations/current", "POST" to "/invitations/current")) {
+                    val csrf = browser.login(issuer, "viewer")
+                    val answer = CompletableFuture.supplyAsync {
+                        browser.response(path, method, csrf = csrf, headers = mapOf(HeldRequests.HEADER to "held")).statusCode()
+                    }
+                    requests.whileHeld { browser.signOut(csrf) }
+                    assertEquals(401, answer.get(HeldRequests.WAIT_SECONDS, TimeUnit.SECONDS), "$method $path")
+                    assertEquals(emptyList<String>(), requests.failures.map(Exception::toString), "$method $path")
+                }
+            }
+        }
+
+    @Test
     fun `the page after sign-out is a fixed path on the platform's own origin`() {
         for (path in listOf("/signed-out", "/portal/", "/", "/portal/index.html", "/a_b/c-d/"))
             assertTrue(path.matches(landingPath), path)
@@ -182,10 +203,11 @@ class HostedSignOutIntegrationTest {
      * both. [returnPaths] are the paths the provider sends a browser back to after sign-out.
      */
     private fun installation(sessions: Sessions, vararg properties: String, returnPaths: Set<String> = setOf("/signed-out"),
+                             sources: Array<Class<*>> = emptyArray(),
                              test: (ConfigurableApplicationContext, SyntheticOidcIssuer) -> Unit) {
         SyntheticOidcIssuer(sessions).use { issuer ->
             issuer.signOutReturnPaths = returnPaths
-            start(postgres, issuer, *properties).use { app -> test(app, issuer) }
+            start(postgres, issuer, *properties, sources = sources).use { app -> test(app, issuer) }
         }
     }
 

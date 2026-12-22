@@ -5,6 +5,8 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.sql.Connection
 import java.util.HexFormat
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
@@ -50,6 +52,7 @@ class HostedWorkspacePageIntegrationTest {
                     "--linked-archi.workspace-delivery.tenant-id=$TENANT",
                     "--linked-archi.workspace-delivery.model-id=$MODEL",
                     "--linked-archi.workspace-delivery.extension-directory=$folder",
+                    sources = arrayOf(HeldRequests::class.java),
                 ).use { app ->
                     db(postgres).use { seed(it, issuer.issuerUri) }
                     browser(app).use { anonymous ->
@@ -69,7 +72,7 @@ class HostedWorkspacePageIntegrationTest {
                         }
                     }
                     browser(app).use { member ->
-                        member.login(issuer, "viewer")
+                        val csrf = member.login(issuer, "viewer")
                         val page = page(member)
                         assertTrue(page.contains("<link rel=\"stylesheet\" href=\"/workspace/page.css\">"), page)
                         assertTrue(page.contains("<link rel=\"stylesheet\" href=\"/workspace/extension/extension.css\">"), page)
@@ -102,6 +105,16 @@ class HostedWorkspacePageIntegrationTest {
                         member.expectResponse(404, "/workspace/extension/extension.js")
                         Files.delete(folder.resolve("extension.css"))
                         assertFalse(page(member).contains("/workspace/extension/"))
+
+                        // The member signs out while a request for the page is under way. The security filters have
+                        // let that request in, and it has no account any more when the page's route runs (TEN-02).
+                        val late = CompletableFuture.supplyAsync {
+                            member.status("/workspace/", headers = mapOf("Accept" to "text/html", HeldRequests.HEADER to "held"))
+                        }
+                        val requests = app.getBean(HeldRequests::class.java)
+                        requests.whileHeld { member.signOut(csrf) }
+                        assertEquals(401, late.get(HeldRequests.WAIT_SECONDS, TimeUnit.SECONDS), "The page request under way at sign-out")
+                        assertEquals(emptyList<String>(), requests.failures.map(Exception::toString), "The page's route failed")
                     }
                 }
             }

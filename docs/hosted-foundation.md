@@ -106,6 +106,8 @@ Workspace page signs out this way for **Sign out** in the Workspace's top bar.
   that is signed in is sent from it to the landing page.
 - **A session that has already ended** has nothing to end: `POST /logout` answers 401. The identity provider's
   session stays then, because the ID token that names it went with the platform's session.
+- **A request that is still under way** when the session ends can be answered 401. A page that signs out while it
+  is loading can receive such answers before the browser leaves it.
 
 ## Run the service's image
 
