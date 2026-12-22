@@ -66,11 +66,11 @@ class HostedApiContractTest {
 
         /**
          * Pages, not the API: the Workspace application and what it loads, the invitation pages, the signed-out page
-         * and the page of a sign-in that did not succeed.
+         * and `/login`, which starts sign-in or is the page of a sign-in that did not succeed.
          */
         fun outsideApi(route: String): Boolean = route.substringAfter(' ').let { path ->
             path == "/workspace" || path.startsWith("/workspace/") || path.startsWith("/invitations/") ||
-                path == SIGNED_OUT_PATH || path == SIGN_IN_FAILED_PATH
+                path == SIGNED_OUT_PATH || path == LOGIN_PAGE_PATH
         }
 
         /** Variable names differ between the contract and the code, and Spring captures the rest of a path as {*name}. */

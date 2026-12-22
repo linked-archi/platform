@@ -1,5 +1,9 @@
 package org.linkedarchi.platform.hosted
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import java.net.ServerSocket
 import java.net.URI
 import java.net.URLDecoder
@@ -20,6 +24,7 @@ import org.linkedarchi.platform.hosted.HostedTestRuntime.origin
 import org.linkedarchi.platform.hosted.HostedTestRuntime.postgres
 import org.linkedarchi.platform.hosted.HostedTestRuntime.start
 import org.linkedarchi.platform.hosted.SyntheticOidcIssuer.Sessions
+import org.slf4j.LoggerFactory
 import org.springframework.context.ConfigurableApplicationContext
 import org.testcontainers.postgresql.PostgreSQLContainer
 
@@ -121,9 +126,10 @@ class HostedSignOutIntegrationTest {
                     "A request under /api/, whatever it accepts")
                 assertEquals(401, browser.status("/workspace/", "HEAD", mapOf("Accept" to BROWSER_ACCEPT)),
                     "A request that is not a GET")
-                // `/login` has a page only for a sign-in that did not succeed, so this request fails. The error page
-                // of a request that failed gets the 401 too. A redirect to sign-in would hide the failure.
-                assertEquals(401, browser.open("/login").statusCode())
+                // The error page of a request that failed gets the 401 too, here of a sign-in with a client that the
+                // installation does not have. A redirect to sign-in would hide the failure, and it would repeat
+                // without end when the request that failed is a step of sign-in.
+                assertEquals(401, browser.open("/oauth2/authorization/other").statusCode())
 
                 // Sign-in brings the browser back to the page that it asked for last. None of the other requests
                 // took that page's place. The signed-out page then sends the browser to the landing page.
@@ -189,6 +195,34 @@ class HostedSignOutIntegrationTest {
                 val signedIn = browser.open(SIGN_IN_FAILED)
                 assertEquals(303, signedIn.statusCode(), signedIn.body().decodeToString())
                 assertEquals(URI("${origin(app)}$SESSION"), browser.target(signedIn))
+            }
+        }
+
+    @Test
+    fun `opening the sign-in page by its address starts sign-in, and a browser that is signed in goes to the landing page`() =
+        installation(Sessions.NONE) { app, issuer ->
+            browser(app).use { browser ->
+                val warnings = webWarnings {
+                    // `/login` is the address of the sign-in page, not of the API, so it starts sign-in whatever the
+                    // request accepts.
+                    for (accept in listOf(BROWSER_ACCEPT, "*/*")) {
+                        val opened = browser.response("/login", headers = mapOf("Accept" to accept))
+                        assertEquals(302, opened.statusCode(), accept)
+                        assertEquals(SIGN_IN_PATH, header(opened, "Location"), accept)
+                        assertEquals("no-store", header(opened, "Cache-Control"), accept)
+                    }
+
+                    // The page that the browser asked for before stays in the session, so sign-in still lands on it.
+                    assertEquals(302, browser.open("/workspace/?model=sample").statusCode())
+                    assertEquals(SIGN_IN_PATH, header(browser.open("/login"), "Location"))
+                    assertEquals(URI("${origin(app)}/workspace/?model=sample"), browser.signIn(issuer, "viewer"))
+
+                    // A browser that is signed in goes to the landing page, as from the signed-out page.
+                    val signedIn = browser.open("/login")
+                    assertEquals(303, signedIn.statusCode(), signedIn.body().decodeToString())
+                    assertEquals(URI("${origin(app)}$SESSION"), browser.target(signedIn))
+                }
+                assertEquals(emptyList<String>(), warnings)
             }
         }
 
@@ -265,6 +299,22 @@ class HostedSignOutIntegrationTest {
         // The page's stylesheet is read without a session too.
         assertEquals(200, browser.status("/invitations/invitation.css", headers = mapOf("Accept" to "text/css")))
         return text
+    }
+
+    /**
+     * Runs [requests] and returns the warnings that Spring's web layer logged meanwhile. It logs one, for example,
+     * for a request that no route of the service accepts.
+     */
+    private fun webWarnings(requests: () -> Unit): List<String> {
+        val logger = LoggerFactory.getLogger("org.springframework.web") as Logger
+        val events = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(events)
+        try {
+            requests()
+        } finally {
+            logger.detachAppender(events)
+        }
+        return synchronized(events) { events.list.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage } }
     }
 
     /**
