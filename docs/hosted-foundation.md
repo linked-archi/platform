@@ -744,6 +744,27 @@ make qualify-hosted-editing \
   STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs
 ```
 
+### Read a branch's History
+
+`GET /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/versions` lists the branch's versions,
+newest first, with the concepts each one added, changed and removed ([PD-24](decisions.md#pd-24)). Every
+account that reads the model can read it, and the model's editing-access answer reports `history: true`. The
+model codec records a version's changes when it validates the change, so reading History runs no codec.
+
+- Without parameters, each entry gives the number of concepts added, changed and removed in `counts`. A version
+  whose changes were not recorded, for example one published before the platform recorded them, has
+  `recorded: false` instead, and the answer's `unrecorded` is true when the page passed such a version.
+- `element=<IRI>` lists only the versions that changed that element or a relationship with an end at it, each
+  with those `changes`, back to the version that added the element.
+- `limit` sets the number of versions on a page: 20 by default, at most 100. To read the next page, pass the
+  answer's `next` as `before`. One request reads at most 500 versions, so a page can be shorter than `limit`
+  and still have a `next`.
+
+An entry gives who published the version and when, and from its review the author, the origin, the message and
+when the change was proposed. A change with a line in a graph that the account does not read is left out, and
+so is a version left with no change to show. An entry names its review in `review` only for an account that
+may open the review: its author, and a curator or administrator who reads every graph.
+
 ### Manage members and model access
 
 A workspace administrator manages the workspace's members without an operator: in Workspace under

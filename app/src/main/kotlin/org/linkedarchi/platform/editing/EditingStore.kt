@@ -18,6 +18,12 @@ internal val gitObjectId = Regex("(?:[a-f0-9]{40}|[a-f0-9]{64})")
 internal val sourceRevisionId = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 internal val graphRoles = listOf("model", "semantic", "views", "provenance")
 
+/**
+ * An absolute IRI as N-Triples writes one: a scheme, a colon, and no space, control character or other character
+ * that N-Triples escapes in an IRI. The model codec records only IRIs that match it.
+ */
+internal val absoluteIri = Regex("[A-Za-z][A-Za-z0-9+.-]*:[^\\x00-\\x20<>\"{}|\\\\^`]*")
+
 internal fun sha256(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 internal fun sha256(text: String): String = sha256(text.toByteArray(UTF_8))
 
@@ -44,6 +50,39 @@ internal data class SourceRefresh(val revision: String, val sha256: String) {
     fun json() = mapOf("revision" to revision, "sha256" to sha256)
 }
 
+/**
+ * One concept's change in a version against its first parent, as the codec worked it out for the review the version
+ * was published from (PD-24). [graphs] are the roles of the graphs that hold the changed lines. [properties] are the
+ * predicates of a changed concept's values that changed, and [types], [source] and [target] belong to a relationship.
+ */
+internal data class ConceptChange(
+    val subject: String, val kind: String, val status: String, val graphs: List<String>,
+    val properties: List<String> = emptyList(), val types: List<String> = emptyList(),
+    val source: String? = null, val target: String? = null,
+) {
+    init {
+        require(kind in conceptKinds && status in changeStatuses && graphs.isNotEmpty() && graphs.all(graphRoles::contains) &&
+            (listOf(subject) + properties + types + listOfNotNull(source, target)).all(absoluteIri::matches)) { "Invalid concept change" }
+    }
+
+    /** Returns true when the change is to [element] itself, or to a relationship with an end at it. */
+    fun concerns(element: String): Boolean = subject == element || (kind == "relationship" && (source == element || target == element))
+
+    fun json(): Map<String, Any> = buildMap {
+        put("subject", subject)
+        put("kind", kind)
+        put("status", status)
+        put("graphs", graphs)
+        if (properties.isNotEmpty()) put("properties", properties)
+        if (types.isNotEmpty()) put("types", types)
+        source?.let { put("source", it) }
+        target?.let { put("target", it) }
+    }
+}
+
+internal val conceptKinds = setOf("model", "element", "relationship", "view", "folder", "other")
+internal val changeStatuses = listOf("added", "changed", "removed")
+
 internal data class Version(
     val id: String, val parents: List<String>, val trig: String, val gitCommit: String? = null,
     val reviewerId: String? = null, val assetBundle: AssetBundle? = null,
@@ -51,6 +90,10 @@ internal data class Version(
     val publicationOperationId: UUID? = null,
     /** For a version on a set of its own: the bundled set of the kernel that validated it, by its SHA-256. */
     val bundledAssetsSha256: String? = null,
+    /** The review it was published from. A version published before this was recorded names none, nor does a model's first. */
+    val reviewId: String? = null,
+    /** What it changed against its first parent, or `null` where that was not recorded (PD-24). */
+    val changes: List<ConceptChange>? = null,
 ) {
     fun pinnedAssets(definition: ModelDefinition): AssetBundle = assetBundle ?: definition.assetBundle
 
@@ -92,6 +135,15 @@ internal fun bundledAssetsChange(definition: ModelDefinition, target: Version, p
     val changed = now != null && before != null && now != before
     return now.takeIf { changed || adopted } to before.takeIf { changed }
 }
+
+/**
+ * A version without its RDF, as History lists it (PD-24). [publishedAt] is when it was published, or for a model's
+ * first version when it was stored, where the store recorded that.
+ */
+internal data class VersionRecord(
+    val id: String, val parents: List<String>, val publishedAt: Instant?, val publishedBy: String?,
+    val reviewId: String?, val changes: List<ConceptChange>?,
+)
 
 internal data class MergeResolutionGroup(val id: String, val conflictIndexes: List<Int>, val target: List<String>, val source: List<String>) {
     fun json() = mapOf("id" to id, "conflictIndexes" to conflictIndexes, "target" to target, "source" to source)
@@ -138,6 +190,8 @@ internal data class Review(
      * otherwise. A review made before this was recorded has none, and its version keeps the pin of its target.
      */
     val bundledAssetsSha256: String? = null,
+    /** What the candidate changes in the target, concept by concept, or `null` where the codec did not record it (PD-24). */
+    val changes: List<ConceptChange>? = null,
 ) {
     fun summary() = ReviewSummary(id, branchId, targetVersion, state, authorId, origin, createdAt, message)
 
@@ -165,9 +219,22 @@ internal interface EditingStore : AutoCloseable {
     fun version(key: ModelKey, id: String): Version?
     fun createBranch(key: ModelKey, branch: Branch): Boolean
     fun reviewSummaries(key: ModelKey, branchId: String): List<ReviewSummary>
+
+    /**
+     * Returns the summaries of the reviews [ids], by review id, without the reviews' candidates where the store keeps
+     * a summary apart. A review the model does not have is left out. A summary's state is the one it was saved with.
+     */
+    fun reviewSummariesOf(key: ModelKey, ids: Set<String>): Map<String, ReviewSummary>
     fun review(key: ModelKey, id: String): Review?
     fun saveReview(key: ModelKey, review: Review)
     fun publish(key: ModelKey, branchId: String, expectedHead: String, version: Version): Boolean
+
+    /**
+     * Reads the record of version [start] and then those of its first parents, newest first, without their RDF, and
+     * passes each to [visit] until [visit] returns false or [limit] records were read (PD-24). Reads nothing when the
+     * model has no version [start].
+     */
+    fun firstParents(key: ModelKey, start: String, limit: Int, visit: (VersionRecord) -> Boolean)
     override fun close() {}
 }
 
@@ -190,12 +257,32 @@ internal object EditingRecords {
         put("sourceRefresh", version.sourceRefresh?.json())
         version.publicationOperationId?.let { put("publicationOperationId", it.toString()) }
         version.bundledAssetsSha256?.let { put("bundledAssetsSha256", it) }
+        version.reviewId?.let { put("reviewId", it) }
+        version.changes?.let { changes -> put("changes", changes.map(ConceptChange::json)) }
     })
     fun decodeVersion(text: String, trig: String): Version = parse(text).let {
         Version(it.text("id"), strings(it.path("parents")), trig, it.optionalText("gitCommit"), it.optionalText("reviewerId"),
             if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, sourceRefresh(it),
-            it.optionalText("publicationOperationId")?.let(UUID::fromString), bundled(it))
+            it.optionalText("publicationOperationId")?.let(UUID::fromString), bundled(it), it.optionalText("reviewId"),
+            changes(it.path("changes")))
     }
+    /** Reads the fields of a version's record that History lists, with the time the store gives it. */
+    fun decodeVersionRecord(text: String, publishedAt: Instant?): VersionRecord = parse(text).let {
+        VersionRecord(it.text("id"), strings(it.path("parents")), publishedAt, it.optionalText("reviewerId"),
+            it.optionalText("reviewId"), changes(it.path("changes")))
+    }
+    /** Reads the list of changes that the model codec wrote. */
+    fun decodeChanges(text: String): List<ConceptChange> = reader.readTree(text).let {
+        require(it.isArray)
+        checkNotNull(changes(it))
+    }
+    /** Reads a recorded list of changes. A record made before changes were recorded has none: `null`. */
+    fun changes(node: JsonNode): List<ConceptChange>? = if (!node.isArray) null else node.values().map { change ->
+        ConceptChange(change.text("subject"), change.text("kind"), change.text("status"), strings(change.path("graphs")),
+            optionalStrings(change.path("properties")), optionalStrings(change.path("types")), change.optionalText("source"),
+            change.optionalText("target"))
+    }
+    private fun optionalStrings(node: JsonNode): List<String> = if (node.isMissingNode || node.isNull) emptyList() else strings(node)
     fun encodeBranch(branch: Branch): String = Json.encode(mapOf(
         "id" to branch.id, "name" to branch.name, "headVersion" to branch.headVersion,
     ))
@@ -213,6 +300,7 @@ internal object EditingRecords {
         "gitCommit" to review.gitCommit, "conflicts" to review.conflicts, "findings" to review.findings,
         "resolution" to review.resolution?.json(), "resolvedFrom" to review.resolvedFrom, "sourceRefresh" to review.sourceRefresh?.json(),
         "assetBundle" to review.assetBundle?.json(), "bundledAssetsSha256" to review.bundledAssetsSha256,
+        "changes" to review.changes?.map(ConceptChange::json),
     ))
     fun decodeReview(text: String): Review = parse(text).let {
         Review(it.text("id"), it.text("branchId"), it.text("baseVersion"), it.text("targetVersion"),
@@ -221,7 +309,7 @@ internal object EditingRecords {
             it.path("conflicts").values().map(::stringMap), it.path("findings").values().map(::stringMap),
             if (it.hasNonNull("resolution")) reviewResolution(it.path("resolution")) else null, it.optionalText("resolvedFrom"),
             sourceRefresh(it), it.optionalText("createdAt")?.let(Instant::parse), it.optionalText("message"),
-            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, bundled(it))
+            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, bundled(it), changes(it.path("changes")))
     }
     private fun bundled(node: JsonNode): String? =
         node.optionalText("bundledAssetsSha256")?.also { require(sha256Pattern.matches(it)) }

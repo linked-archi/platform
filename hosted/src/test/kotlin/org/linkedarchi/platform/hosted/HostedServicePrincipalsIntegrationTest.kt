@@ -302,6 +302,7 @@ class HostedServicePrincipalsIntegrationTest {
                 assertEquals(author, principal(list, "Importer").text("actorId"))
                 lateinit var proposals: String
                 lateinit var proposal: String
+                lateinit var history: String
 
                 Program(app, importer.key).use { program ->
                     // Its workspace, and of the workspace's models the one it is granted: a model open to every member
@@ -335,6 +336,7 @@ class HostedServicePrincipalsIntegrationTest {
                         listOf(review.text("state"), review.text("authorId"), review.text("authorName")))
                     proposals = "$model/branches/$branch/reviews"
                     proposal = "$model/reviews/${review.text("id")}"
+                    history = "$model/branches/$branch/versions"
                     assertEquals(listOf(review.text("id") to "Importer"),
                         program.expect(200, proposals).required("reviews").values().map { it.text("id") to it.text("authorName") })
 
@@ -344,6 +346,14 @@ class HostedServicePrincipalsIntegrationTest {
                     assertEquals("review_policy", program.expect(403, publish, "POST", """{$candidate,"mode":"direct"}""").text("code"))
                     assertEquals("forbidden", program.expect(403, publish, "POST", "{$candidate}").text("code"))
                     admin.expectResponse(201, publish, "POST", "{$candidate}", csrf)
+
+                    // History names the program that proposed the version and the person who published it (PD-24). The
+                    // program reads History as well, with its own review.
+                    val published = admin.expect(200, history).required("versions").values().first()
+                    assertEquals(listOf("Importer", author, HostedPrincipal(issuer.issuerUri, "admin").editingActorId()),
+                        listOf(published.text("authorName"), published.text("authorId"), published.text("publishedBy")))
+                    assertEquals(listOf(review.text("id"), "Importer"),
+                        program.expect(200, history).required("versions").values().first().let { listOf(it.text("review"), it.text("authorName")) })
 
                     // It shares a report definition as its service principal.
                     val reports = program.expect(200, "$model/report-definitions")
@@ -416,6 +426,7 @@ class HostedServicePrincipalsIntegrationTest {
                     admin.expect(200, principals).text("revision"))
                 assertEquals("Importer", admin.expect(200, proposal).text("authorName"))
                 assertEquals(listOf("Importer"), admin.expect(200, proposals).required("reviews").values().map { it.text("authorName") })
+                assertEquals("Importer", admin.expect(200, history).required("versions").values().first().text("authorName"))
             }
         }
 

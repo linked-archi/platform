@@ -23,9 +23,12 @@ import org.linkedarchi.platform.RdfStore
 
 internal data class MergeResult(val trig: String?, val conflicts: List<Map<String, String>> = emptyList(),
                                 val resolutionGroups: List<MergeResolutionGroup> = emptyList())
-/** [bundledAssets] is the bundled set of the installed kernel the validation ran with, where the codec ran it. */
+/**
+ * [bundledAssets] is the bundled set of the installed kernel the validation ran with, where the codec ran it.
+ * [changes] is what the model changes in the version it was made from, where the codec recorded that (PD-24).
+ */
 internal data class Validation(val blocked: Boolean, val findings: List<Map<String, String>>, val canonical: String? = null,
-                               val bundledAssets: String? = null)
+                               val bundledAssets: String? = null, val changes: List<ConceptChange>? = null)
 
 internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = null) {
     private val cli = cli?.toRealPath()
@@ -44,7 +47,7 @@ internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = 
      * Validates [trig] against the bundle of [definition]. With [adoption] the edit puts the model of
      * [targetTriG] on that bundle: the codec holds it to the rule of an adoption. With [reveal] the codec's
      * reason for refusing the edit is told: whoever puts a model on a set, or on another revision of it,
-     * reads the whole model.
+     * reads the whole model. With [targetTriG] the codec also records what [trig] changes in it, for History.
      */
     fun validate(trig: String, definition: ModelDefinition, targetTriG: String? = null, adoption: Boolean = false,
                  reveal: Boolean = adoption): Validation {
@@ -56,9 +59,9 @@ internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = 
         val bundle = definition.assetBundle
         val result = codecOperation(definition, reveal = reveal) {
             canonical.convert(trig, "trig", "trig", bundle.id, bundle.sha256, validate = true,
-                reportValidation = true, baseline = targetTriG, adoption = adoption)
+                reportValidation = true, baseline = targetTriG, adoption = adoption, changes = targetTriG != null)
         }
-        return checkNotNull(result.validation)
+        return checkNotNull(result.validation).copy(changes = result.changes)
     }
 
     fun merge(base: String, target: String, source: String, definition: ModelDefinition,

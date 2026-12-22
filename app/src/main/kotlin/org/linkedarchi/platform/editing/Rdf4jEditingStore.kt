@@ -152,6 +152,18 @@ internal class Rdf4jEditingStore private constructor(
         }
     }
 
+    override fun reviewSummariesOf(key: ModelKey, ids: Set<String>): Map<String, ReviewSummary> {
+        val context = modelContext(key)
+        return repository.connection.use { connection ->
+            ids.mapNotNull { id ->
+                val subject = entry(context, "review", id)
+                // A review saved before the summary index has only its full record, which holds the candidate.
+                (connection.record(context, subject, REVIEW_SUMMARY) ?: connection.record(context, subject, REVIEW))
+                    ?.let(EditingRecords::decodeReviewSummary)?.takeIf { it.id == id }
+            }.associateBy(ReviewSummary::id)
+        }
+    }
+
     override fun saveReview(key: ModelKey, review: Review) {
         val context = modelContext(key)
         val subject = entry(context, "review", review.id)
@@ -190,6 +202,38 @@ internal class Rdf4jEditingStore private constructor(
         )
     }
 
+    override fun firstParents(key: ModelKey, start: String, limit: Int, visit: (VersionRecord) -> Boolean) {
+        require(limit > 0) { "Invalid history limit" }
+        val context = modelContext(key)
+        // A version's first parent is known only from its record, so the walk reads one version at a time. The query
+        // leaves out the version's RDF, which the same subject holds.
+        val query = """
+            SELECT ?record ?at WHERE { GRAPH ?context {
+                ?version <$VERSION> ?record . OPTIONAL { ?version <$PUBLISHED_AT> ?at }
+            } }
+        """.trimIndent()
+        repository.connection.use { connection ->
+            val read = connection.prepareTupleQuery(query).apply { setBinding("context", context) }
+            var id: String? = start
+            var count = 0
+            while (id != null && count < limit) {
+                read.setBinding("version", entry(context, "version", id))
+                val row = read.evaluate().use { rows ->
+                    if (!rows.hasNext()) return@use null
+                    val first = rows.next()
+                    check(!rows.hasNext()) { "Duplicate stored version field" }
+                    first
+                } ?: return
+                val at = row.getValue("at")?.stringValue()?.let(Instant::parse)
+                val record = EditingRecords.decodeVersionRecord(row.getValue("record").stringValue(), at)
+                check(record.id == id) { "Stored version record has a different identifier" }
+                count++
+                if (!visit(record)) return
+                id = record.parents.firstOrNull()
+            }
+        }
+    }
+
     private fun RepositoryConnection.putVersion(context: IRI, definition: ModelDefinition, version: Version) {
         val subject = entry(context, "version", version.id)
         check(!hasVersion(context, version.id)) { "Version identifier already exists" }
@@ -223,10 +267,9 @@ internal class Rdf4jEditingStore private constructor(
         putRecord(context, subject, CANONICAL_TRIG, version.trig)
         putRecord(context, subject, DIGEST, sha256(version.trig))
         for (graph in contexts) add(subject, PHYSICAL_GRAPH, graph, context)
-        version.reviewerId?.let { actor ->
-            putRecord(context, subject, PUBLISHED_BY, actor)
-            add(subject, PUBLISHED_AT, VF.createLiteral(Instant.now().toString(), XSD.DATETIME), context)
-        }
+        // A model's first version has no publisher, but History shows when it was stored, as the Git store does (PD-24).
+        add(subject, PUBLISHED_AT, VF.createLiteral(Instant.now().toString(), XSD.DATETIME), context)
+        version.reviewerId?.let { actor -> putRecord(context, subject, PUBLISHED_BY, actor) }
     }
 
     private fun RepositoryConnection.readVersion(context: IRI, id: String): Version? {

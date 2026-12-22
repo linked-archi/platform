@@ -7,6 +7,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.HexFormat
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -132,6 +133,30 @@ internal class GitEditingStore(root: Path) : EditingStore {
         return summaries.map { if ("version version-${it.id}" in published) it.copy(state = "published") else it }
     }
 
+    override fun reviewSummariesOf(key: ModelKey, ids: Set<String>): Map<String, ReviewSummary> {
+        val repo = repository(key) ?: return emptyMap()
+        if (ids.isEmpty()) return emptyMap()
+        val wanted = ids.map(::safeId).toSet()
+        val oids = runGit(repo, listOf("for-each-ref", "--format=%(refname) %(objectname)", SUMMARIES), outputLimit = BLOB_LIMIT)
+            .checked().lineSequence().filter(String::isNotEmpty)
+            .filter { it.substringBefore(' ').substringAfterLast('/') in wanted }.map { it.substringAfter(' ') }.toList()
+        val summaries = mutableMapOf<String, ReviewSummary>()
+        if (oids.isNotEmpty()) {
+            // cat-file --batch emits one header, the single-line JSON blob and a newline per object.
+            val result = runGit(repo, listOf("cat-file", "--batch"), utf8(oids.joinToString("\n", postfix = "\n")),
+                outputLimit = BLOB_LIMIT).checked().lineSequence().iterator()
+            for (oid in oids) {
+                check(result.next().startsWith("$oid blob ")) { "Missing review summary" }
+                EditingRecords.decodeReviewSummary(result.next()).takeIf { it.id in ids }?.let { summaries[it.id] = it }
+            }
+        }
+        // Pre-index repositories keep all fields, including the candidate, in a single blob.
+        for (id in ids - summaries.keys) readGitRef(repo, reviewRef(id))?.let { oid ->
+            summaries[id] = EditingRecords.decodeReviewSummary(readBlob(repo, oid))
+        }
+        return summaries
+    }
+
     override fun saveReview(key: ModelKey, review: Review) {
         val repo = repository(key) ?: throw IOException("Editing model does not exist")
         val blob = writeGitBlob(repo, EditingRecords.encodeReview(review))
@@ -164,6 +189,27 @@ internal class GitEditingStore(root: Path) : EditingStore {
         if (readGitRef(repo, branch) != oldHead) return false
         result.checked()
         return false
+    }
+
+    override fun firstParents(key: ModelKey, start: String, limit: Int, visit: (VersionRecord) -> Boolean) {
+        require(limit > 0) { "Invalid history limit" }
+        val repo = repository(key) ?: return
+        val oid = publishedCommit(repo, start) ?: return
+        // The first parent of a version's commit is the commit of the version's first parent. A commit is dated when
+        // its version was published, or for a model's first version when it was stored.
+        val commits = runGit(repo, listOf("log", "--first-parent", "--format=%H %ct", "--max-count=$limit", gitOid(oid), "--"))
+            .checked().lineSequence().filter(String::isNotEmpty).map { it.split(' ', limit = 2) }.toList()
+        // A record can hold a long list of changes, so the records are read a few at a time and only as far as needed.
+        for (chunk in commits.chunked(RECORDS_PER_READ)) {
+            // cat-file --batch emits one header, the single-line JSON blob and a newline per object.
+            val records = runGit(repo, listOf("cat-file", "--batch"),
+                utf8(chunk.joinToString("") { (commit, _) -> "$commit:$VERSION_METADATA\n" }), outputLimit = BLOB_LIMIT)
+                .checked().lineSequence().iterator()
+            for ((_, time) in chunk) {
+                check(records.next().contains(" blob ")) { "Missing version record" }
+                if (!visit(EditingRecords.decodeVersionRecord(records.next(), Instant.ofEpochSecond(time.toLong())))) return
+            }
+        }
     }
 
     private fun repositoryPath(key: ModelKey): Path =
@@ -230,6 +276,12 @@ internal class GitEditingStore(root: Path) : EditingStore {
         const val BRANCH_RECORDS = "$PREFIX/branch-records"
         const val VERSION_METADATA = "version.json"
         const val VERSION_RDF = "model.trig"
+
+        /**
+         * Number of version records read by one Git process. A record holds at most 4 MiB of changes, so eight of
+         * them stay well under the output limit of a Git read.
+         */
+        const val RECORDS_PER_READ = 8
         val ID = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 
         fun branchRef(id: String) = "$BRANCHES/${safeId(id)}"

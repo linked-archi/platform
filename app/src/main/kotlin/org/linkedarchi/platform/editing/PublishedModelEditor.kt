@@ -60,6 +60,13 @@ class PublishedModelEditor internal constructor(
 
     fun listReviews(branchId: String): List<Map<String, Any>> = service.listReviews(key, actor, pathId(branchId))
 
+    /**
+     * Lists the versions of a branch for History (PD-24): at most [limit] of them, after version [before] when it is
+     * given, and with [element] only those that changed that element.
+     */
+    fun versions(branchId: String, element: String?, before: String?, limit: Int): Map<String, Any> =
+        service.versions(key, actor, pathId(branchId), element, before?.let(::requestId), limit)
+
     fun getReview(id: String): Map<String, Any> = service.getReview(key, actor, pathId(id))
 
     fun resolveMerge(id: String, expectedHeadVersion: String, expectedSourceHeadVersion: String,

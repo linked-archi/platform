@@ -716,6 +716,7 @@ class HostedTenantBoundaryIntegrationTest {
                 encode(mapOf("sourceBranchId" to it.branch, "sourceVersion" to it.version, "expectedHeadVersion" to it.version))
             }) { "${it.modelPath}/branches/${it.main}/merges" },
             Probe("GET", 200, setOf(Leaf.BRANCH)) { "${it.modelPath}/branches/${it.branch}/reviews" },
+            Probe("GET", 200, setOf(Leaf.BRANCH)) { "${it.modelPath}/branches/${it.branch}/versions" },
             Probe("GET", 200, setOf(Leaf.REVIEW)) { "${it.modelPath}/reviews/${it.review}" },
             Probe("GET", 200, setOf(Leaf.REVIEW), accept = TRIG) { "${it.modelPath}/reviews/${it.review}/rdf" },
             Probe("POST", null, setOf(Leaf.REVIEW, Leaf.VERSION), body = {
