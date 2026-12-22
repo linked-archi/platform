@@ -72,6 +72,9 @@ A sign-in that does not succeed ends on `/login?error`: *Sign-in did not succeed
 with a link to try again. A sign-in does not succeed when the person cancels it, when it takes longer than the
 session lasts, or when the identity provider's answer is refused.
 
+`/login` itself, opened by its address or from a bookmark, starts sign-in. A browser that is signed in goes to the
+landing page instead.
+
 Provision each workspace and its memberships after the migration. For example, an operator can use `psql`
 with `issuer` and `admin_subject` set to the exact issuer URI and the provider's subject for the account.
 
@@ -190,6 +193,7 @@ for it signed out. GitHub CI runs it on pull requests and on pushes to `main`.
 | `GET /invitations/current` and `POST /invitations/current` | The signed-in invitee's invitation page, and accepting it |
 | `POST /logout` | End the session. The answer's `next` is the address the browser goes to ([Sign-out](#sign-out)) |
 | `GET /signed-out` | The page after sign-out, read without a session |
+| `GET /login` | Start sign-in, or go to the landing page when signed in |
 | `GET /login?error` | The page of a sign-in that did not succeed, read without a session |
 
 Protected reads require an authenticated session, and writes require the session's CSRF header and token. A

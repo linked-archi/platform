@@ -29,10 +29,10 @@ import org.springframework.web.bind.annotation.RestController
 internal const val SIGN_IN_PATH = "/oauth2/authorization/platform"
 
 /**
- * The address a sign-in ends on when it did not succeed. Spring Security sends the browser there with the `error`
- * parameter.
+ * The address of Spring Security's sign-in page. A sign-in that did not succeed ends there, with the `error`
+ * parameter ([HostedSignInFailedPage]). Without the parameter, the address starts sign-in ([HostedLoginPage]).
  */
-internal const val SIGN_IN_FAILED_PATH = "/login"
+internal const val LOGIN_PAGE_PATH = "/login"
 
 /** The platform's own page for a person who has signed out. */
 internal const val SIGNED_OUT_PATH = "/signed-out"
@@ -167,13 +167,31 @@ internal class HostedSignedOutPage(
 }
 
 /**
+ * Answers `/login` without the `error` parameter. Spring Security names `/login` as its sign-in page, so a person
+ * may open it by its address or keep it as a bookmark. A browser that is signed out goes to sign-in, and a browser
+ * that is signed in goes to the landing page. A page that the browser asked for before stays in the session, so
+ * sign-in still lands on it.
+ */
+@RestController
+internal class HostedLoginPage(@param:Value(AFTER_SIGN_IN_SETTING) private val afterSignIn: String) {
+    @GetMapping(LOGIN_PAGE_PATH, params = ["!error"])
+    fun login(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser?): ResponseEntity<String> {
+        if (user != null) return toLandingPage(request, afterSignIn)
+        // The address is a path, as in the answer to a signed-out page, so the browser stays on the scheme and the
+        // host that it used.
+        return ResponseEntity.status(HttpStatus.FOUND).headers(HostedPlainPage.headers())
+            .location(URI(request.contextPath + SIGN_IN_PATH)).build()
+    }
+}
+
+/**
  * The page of a sign-in that did not succeed: the person cancelled it, it took longer than the session lasts, or
  * the identity provider's answer was refused. The page is open without a session and has no script, as the
  * signed-out page has none.
  */
 @RestController
 internal class HostedSignInFailedPage(@param:Value(AFTER_SIGN_IN_SETTING) private val afterSignIn: String) {
-    @GetMapping(SIGN_IN_FAILED_PATH, params = ["error"])
+    @GetMapping(LOGIN_PAGE_PATH, params = ["error"])
     fun signInFailed(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser?): ResponseEntity<String> {
         // A browser that is signed in comes here when it sends an answer of the identity provider a second time,
         // as the Back button does. The first answer signed the person in, so the page's statement would not be true.
