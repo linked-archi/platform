@@ -115,7 +115,9 @@ Open <http://localhost:8080/portal/> and sign in. What makes it work:
   the page under `/portal/` and passes every other request to the platform. In your installation that is your
   own web server or application, in front of the platform on one HTTPS origin.
 - **Sign-in.** Signed out, the platform answers `/api/v1/session` with 401, and the page links to
-  `/oauth2/authorization/platform`. `linked-archi.web.after-sign-in: /portal/` brings the browser back.
+  `/oauth2/authorization/platform`. `linked-archi.web.after-sign-in: /portal/` brings the browser back. A browser
+  that opened a page of the platform itself while it was signed out, such as `/workspace/`, comes back to that
+  page instead.
 - **Sign-out.** The page gives the Workspace a function as `signOut`, and the Workspace's bar then ends with
   **Sign out**. The function sends `POST /logout` with the session's CSRF header and sends the browser to the
   address in the answer, which is the identity provider's sign-out. `linked-archi.web.after-sign-out: /portal/`

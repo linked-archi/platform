@@ -129,8 +129,9 @@ internal class HostedInvitationPages(
 }
 
 /**
- * Keeps a member's verified address and sign-in time, then lands on the invitation the session holds, or on the
- * configured page.
+ * Keeps a member's verified address and sign-in time, then sends the browser on. The browser lands on the
+ * invitation that the session holds. Without one it lands on the page that it asked for before sign-in, and
+ * without that on the configured landing page.
  */
 internal class HostedSignInHandler(afterSignIn: String, private val members: WorkspaceMembers) :
     SimpleUrlAuthenticationSuccessHandler(afterSignIn) {
@@ -141,9 +142,15 @@ internal class HostedSignInHandler(afterSignIn: String, private val members: Wor
     override fun onAuthenticationSuccess(request: HttpServletRequest, response: HttpServletResponse, authentication: Authentication) {
         (authentication.principal as? OidcUser)?.let { members.signedIn(it.hostedPrincipal(), it.verifiedEmail()) }
         super.onAuthenticationSuccess(request, response, authentication)
+        // The page is for this sign-in alone, also when an invitation came first. A later sign-in of the same
+        // session lands on the landing page.
+        request.getSession(false)?.removeAttribute(ASKED_PAGE_SESSION_ATTRIBUTE)
     }
 
-    override fun determineTargetUrl(request: HttpServletRequest, response: HttpServletResponse, authentication: Authentication?): String =
-        if (request.getSession(false)?.getAttribute(INVITATION_SESSION_ATTRIBUTE) != null) "/invitations/current"
-        else super.determineTargetUrl(request, response, authentication)
+    override fun determineTargetUrl(request: HttpServletRequest, response: HttpServletResponse, authentication: Authentication?): String {
+        val session = request.getSession(false)
+        if (session?.getAttribute(INVITATION_SESSION_ATTRIBUTE) != null) return "/invitations/current"
+        return session?.getAttribute(ASKED_PAGE_SESSION_ATTRIBUTE) as? String
+            ?: super.determineTargetUrl(request, response, authentication)
+    }
 }
