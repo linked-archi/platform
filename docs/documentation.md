@@ -22,6 +22,14 @@ make docs DOCS_ADDR=127.0.0.1:8100
 
 Versions are pinned in `requirements-docs.txt`. Theme colours use the same navy and teal as the workspace. Fonts use the system defaults; no remote font request is required.
 
+## Publishing
+
+The site is published on GitHub Pages at <https://linked-archi.github.io/platform/>. The [Documentation workflow](../.github/workflows/docs.yml) builds it from `main` after every push and deploys it, and it can also be started by hand from the repository's Actions tab. CI builds the documentation in strict mode on every pull request, so a change that breaks the build cannot be merged.
+
+The workflow sets `DOCS_SITE_URL` to the address that GitHub Pages reports, and `mkdocs.yml` uses it as `site_url`. With that address, the published pages get canonical links, the sitemap lists their full addresses, and the 404 page finds its styles and links under `/platform/`. Without the variable, as in `make docs` and `make docs-build`, the site is built to be served from the root of its host.
+
+If GitHub Pages is not enabled for the repository, with GitHub Actions as its source, the workflow builds the site and a notice in the run says that it was not published.
+
 ## Troubleshooting startup
 
 If port 8000 is occupied, `make docs` automatically tries 8001, then 8002, and so on. Existing processes are left running. Open the URL printed by MkDocs, which may differ from the default URL in these guides. If all 20 ports are occupied, choose a different starting port. To identify the listener on macOS:
@@ -60,6 +68,6 @@ Update [repository and runtime](repository.md), the relevant module guide and th
 
 `scripts/docs_hooks.py` adds only `ui/README.md`, `app/README.md` and `integration/README.md` as virtual MkDocs pages. It rewrites links between published Markdown pages while preserving their original repository paths in source. Source-code and sibling-workspace references are displayed as paths in the generated site; they are not broken website links or copied source files.
 
-Only `docs/`, those three explicit guides and the nine public contract files listed in `scripts/docs_hooks.py` are published. The contract files provide downloadable OpenAPI, schemas, a synthetic example manifest and synthetic converter and rule qualification evidence. `.local/`, model uploads, Docker volumes, snapshots and sibling/private reference repositories are not build inputs. Keep model data, credentials and proprietary notes out of these public-facing documentation sources. A build does not publish the site to a hosting service.
+Only `docs/`, those three explicit guides and the nine public contract files listed in `scripts/docs_hooks.py` are published. The contract files provide downloadable OpenAPI, schemas, a synthetic example manifest and synthetic converter and rule qualification evidence. `.local/`, model uploads, Docker volumes, snapshots and sibling/private reference repositories are not build inputs. Keep model data, credentials and proprietary notes out of these public-facing documentation sources. A local build publishes nothing. Only the Documentation workflow publishes the site ([Publishing](#publishing)).
 
 The build uses strict mode. Before committing documentation, run `make docs-build`, inspect the changed diagrams, and check that navigation and local links work. Generated HTML remains ignored under `.local/docs-site/`.

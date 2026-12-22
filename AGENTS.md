@@ -86,3 +86,5 @@ JDK 25, Docker with Compose v2, Python 3, and Node 22.12 or later on the 22.x li
 
 GitHub CI runs the app's tests and JAR, `make qualify-hosted-foundation`, `make verify-contracts` and
 `make docs-build` on pull requests and on pushes to `main`, and beside them `make verify-starter`.
+After every push to `main`, the Documentation workflow publishes the site on GitHub Pages at
+<https://linked-archi.github.io/platform/>.
