@@ -83,6 +83,16 @@ class ServicePrincipals(private val jdbc: JdbcClient) {
         return read(tenantId, workspaceId)
     }
 
+    /**
+     * Returns the names of the workspace's service principals, keyed by the author id that their changes carry
+     * (PD-23). Removed service principals are included, so that a review still names the program that wrote it.
+     */
+    fun names(tenantId: String, workspaceId: String): Map<String, String> = jdbc.sql("""
+        SELECT issuer, subject, name FROM service_principals WHERE tenant_id = :tenantId AND workspace_id = :workspaceId
+    """.trimIndent()).param("tenantId", tenantId).param("workspaceId", workspaceId)
+        .query { row, _ -> HostedPrincipal(row.getString(1), row.getString(2)).editingActorId() to row.getString(3) }
+        .list().toMap()
+
     /** Creates a service principal with its role, its grants and its first key, which the response gives this once. */
     @Transactional
     fun create(tenantId: String, workspaceId: String, principal: HostedPrincipal, revision: String,

@@ -300,6 +300,8 @@ class HostedServicePrincipalsIntegrationTest {
                 val reader = Issued.of(list)
                 val author = actorId(importer.servicePrincipal)
                 assertEquals(author, principal(list, "Importer").text("actorId"))
+                lateinit var proposals: String
+                lateinit var proposal: String
 
                 Program(app, importer.key).use { program ->
                     // Its workspace, and of the workspace's models the one it is granted: a model open to every member
@@ -329,9 +331,12 @@ class HostedServicePrincipalsIntegrationTest {
                     editor.expectResponse(403, "$model/branches", "POST", """{"name":"session","fromVersion":"$base"}""")
                     val branch = program.expect(201, "$model/branches", "POST", """{"name":"import","fromVersion":"$base"}""").text("id")
                     val review = program.expect(201, "$model/branches/$branch/change-sets", "POST", rename(base))
-                    assertEquals(listOf("ready", author), listOf(review.text("state"), review.text("authorId")))
-                    assertEquals(listOf(review.text("id")),
-                        program.expect(200, "$model/branches/$branch/reviews").required("reviews").values().map { it.text("id") })
+                    assertEquals(listOf("ready", author, "Importer"),
+                        listOf(review.text("state"), review.text("authorId"), review.text("authorName")))
+                    proposals = "$model/branches/$branch/reviews"
+                    proposal = "$model/reviews/${review.text("id")}"
+                    assertEquals(listOf(review.text("id") to "Importer"),
+                        program.expect(200, proposals).required("reviews").values().map { it.text("id") to it.text("authorName") })
 
                     // A person publishes it: a key does not, directly or after review, though review is optional here.
                     val publish = "$model/reviews/${review.text("id")}/publish"
@@ -405,6 +410,12 @@ class HostedServicePrincipalsIntegrationTest {
                 val used = Instant.parse(principal(admin.expect(200, principals), "Importer").required("keys").single().text("lastUsedAt"))
                 assertEquals(0, used.epochSecond % 60)
                 assertTrue(Duration.between(used, Instant.now()) < Duration.ofMinutes(5), "$used")
+
+                // A review names the program that proposed it, also after the program is removed (PD-23).
+                change(admin, 200, "DELETE", "$principals/${importer.servicePrincipal}", null, csrf,
+                    admin.expect(200, principals).text("revision"))
+                assertEquals("Importer", admin.expect(200, proposal).text("authorName"))
+                assertEquals(listOf("Importer"), admin.expect(200, proposals).required("reviews").values().map { it.text("authorName") })
             }
         }
 

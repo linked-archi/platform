@@ -18,11 +18,19 @@ internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
 
     @GetMapping("/api/v1/session")
     fun session(@AuthenticationPrincipal user: OidcUser?, csrf: CsrfToken): Map<String, String> {
-        val principal = user.signedIn().hostedPrincipal()
-        return mapOf(
-            "issuer" to principal.issuer, "subject" to principal.subject,
-            "csrfToken" to csrf.token, "csrfHeader" to csrf.headerName,
-        )
+        val account = user.signedIn()
+        val principal = account.hostedPrincipal()
+        return buildMap {
+            put("issuer", principal.issuer)
+            put("subject", principal.subject)
+            // The author id that the account's own reviews and report definitions carry, so that a page can tell them
+            // from others'. The address lets a page say who is signed in. It is left out when the identity provider
+            // did not verify one (TEN-02).
+            put("actorId", principal.editingActorId())
+            account.verifiedEmail()?.let { put("email", it) }
+            put("csrfToken", csrf.token)
+            put("csrfHeader", csrf.headerName)
+        }
     }
 
     @GetMapping("/api/v1/tenants/{tenantId}/workspaces")

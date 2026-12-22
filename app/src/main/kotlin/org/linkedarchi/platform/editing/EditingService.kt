@@ -22,10 +22,13 @@ internal data class WorkspaceReview(val selfPublish: Boolean, val sourceBranchId
 /**
  * [revisions] answers which revision of a published metamodel set a bundle is, for the sets of the model's
  * workspace: a model on a set moves to another revision of it, and a branch takes a merge from an earlier one.
+ * [authorNames] answers the name of a review's author by the author's id, or `null` when the caller knows no
+ * name. Every review that this service returns carries that name.
  */
 internal class EditingService(
     private val store: EditingStore, private val rdf: EditingRdf, private val gitOutbox: GitOutbox? = null,
     private val revisions: (String) -> SetRevision? = { null },
+    private val authorNames: (String) -> String? = { null },
 ) : AutoCloseable {
     fun bootstrap(key: ModelKey, editor: Editor, modelIri: String, trig: String, sha: String, gitSeed: String?): Branch {
         editor.requirePrivilege("provision")
@@ -246,7 +249,7 @@ internal class EditingService(
             .map { if (it.state != "published" && it.targetVersion != branch.headVersion) it.copy(state = "stale") else it }
             .sortedWith(compareBy<ReviewSummary> { it.state == "published" || it.state == "stale" }
                 .thenByDescending { it.createdAt }.thenBy { it.id })
-            .map(ReviewSummary::json).toList()
+            .map { it.json(authorNames(it.authorId)) }.toList()
     }
 
     private fun canSeeReview(editor: Editor, authorId: String, fullRead: Boolean): Boolean {
@@ -256,7 +259,10 @@ internal class EditingService(
     }
 
     fun getReview(key: ModelKey, editor: Editor, reviewId: String): Map<String, Any> =
-        visibleReview(key, editor, reviewId).json(key)
+        reviewJson(key, visibleReview(key, editor, reviewId))
+
+    /** Returns the fields of [review] for an answer, with the author's name when [authorNames] knows it. */
+    fun reviewJson(key: ModelKey, review: Review): Map<String, Any> = review.json(key, authorNames(review.authorId))
 
     fun reviewRdf(key: ModelKey, editor: Editor, reviewId: String): String {
         val review = visibleReview(key, editor, reviewId)

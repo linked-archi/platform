@@ -26,7 +26,8 @@ internal data class ModelWriteTarget(val branchId: String? = null, val reviewId:
 
 @Service
 internal class HostedModelWrites(private val registry: HostedModelRegistry, private val backends: HostedModelBackends,
-                                 private val git: HostedGitBindings, private val assetBundles: PublishedAssetBundles) {
+                                 private val git: HostedGitBindings, private val assetBundles: PublishedAssetBundles,
+                                 private val servicePrincipals: ServicePrincipals) {
     @Transactional
     fun <T> perform(tenant: String, model: String, principal: HostedPrincipal, expectedWorkspace: String, expectedReviewPolicy: String?,
                     write: (PublishedModelEditor) -> T): T {
@@ -48,6 +49,8 @@ internal class HostedModelWrites(private val registry: HostedModelRegistry, priv
             ?: throw EditingFailure(503, "unavailable", "The model storage is unavailable.")
         if (store.modelIri(tenant, model) != binding.modelIri)
             throw EditingFailure(503, "unavailable", "The model storage is unavailable.")
+        // Read at most once a request, and only when a review that a program wrote is answered.
+        val programs by lazy { servicePrincipals.names(tenant, binding.workspaceId) }
         return store.editor(tenant, model, principal.editingActorId(), binding.readRoles, binding.writeRoles,
             canEdit = binding.canDraft, canPublish = binding.canReview,
             selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec, git = git.find(tenant, model),
@@ -55,15 +58,22 @@ internal class HostedModelWrites(private val registry: HostedModelRegistry, priv
             // A program's changes are always reviewed, also where review is optional (MOD-06, PD-23).
             optionalReview = binding.reviewPolicy == "optional" && !principal.isService,
             // The revisions of the sets the model's own workspace published: a model moves between them.
-            revisions = { bundleId -> assetBundles.revision(tenant, binding.workspaceId, bundleId) })
+            revisions = { bundleId -> assetBundles.revision(tenant, binding.workspaceId, bundleId) },
+            // A review that a program wrote carries the program's name, as its workspace's administrators set it
+            // (PD-23). A review that a person wrote carries no name, because only administrators see the addresses
+            // of a workspace's members.
+            authorNames = { id -> if (id.startsWith(SERVICE_ACTOR_PREFIX)) programs[id] else null })
     }
 }
+
+/** The start of the author id of a service principal's changes. A person's starts with `oidc-` (PD-23). */
+internal const val SERVICE_ACTOR_PREFIX = "svc-"
 
 /** The editing stores, the review screen and Git tell a program's changes from a person's by the prefix (PD-23). */
 internal fun HostedPrincipal.editingActorId(): String {
     val digest = MessageDigest.getInstance("SHA-256")
         .digest(Json.encode(listOf(issuer, subject)).toByteArray(Charsets.UTF_8))
-    return (if (isService) "svc-" else "oidc-") + HexFormat.of().formatHex(digest)
+    return (if (isService) SERVICE_ACTOR_PREFIX else "oidc-") + HexFormat.of().formatHex(digest)
 }
 
 @Service

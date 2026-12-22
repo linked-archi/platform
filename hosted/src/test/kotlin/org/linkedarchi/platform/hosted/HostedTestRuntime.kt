@@ -131,6 +131,7 @@ internal class HostedTestBrowser(private val base: URI) : AutoCloseable {
         val session = expect(200, SESSION_PATH)
         assertEquals(issuer.issuerUri, session.required("issuer").asString())
         assertEquals(subject, session.required("subject").asString())
+        assertEquals(HostedPrincipal(issuer.issuerUri, subject).editingActorId(), session.required("actorId").asString())
         assertTrue(cookies.cookieStore.cookies.any { it.name == "JSESSIONID" && it.isHttpOnly }, "Session is carried by an HTTP-only cookie")
         val csrf = HostedCsrf(session.required("csrfHeader").asString(), session.required("csrfToken").asString())
         assertTrue(csrf.header.isNotBlank() && csrf.token.isNotBlank())
