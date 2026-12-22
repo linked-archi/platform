@@ -33,6 +33,9 @@ async function open() {
   // Signed in? The platform answers 401 without a session. Its sign-in comes back to this page, as
   // linked-archi.web.after-sign-in says.
   const session = await fetch('/api/v1/session');
+  // Only the status is of use here, so the answer's body is cancelled. A browser counts a request as under way
+  // until the body of its answer is read or cancelled, and a test that waits for a quiet network would not end.
+  await session.body?.cancel();
   if (session.status === 401) {
     document.getElementById('signed-out').hidden = false;
     return;
