@@ -64,9 +64,13 @@ class HostedApiContractTest {
         /** Sign-out is answered by the security filters, not by a controller. */
         val filterRoutes = setOf("POST /logout")
 
-        /** Pages, not the API: the Workspace application and what it loads, the invitation pages and the signed-out page. */
+        /**
+         * Pages, not the API: the Workspace application and what it loads, the invitation pages, the signed-out page
+         * and the page of a sign-in that did not succeed.
+         */
         fun outsideApi(route: String): Boolean = route.substringAfter(' ').let { path ->
-            path == "/workspace" || path.startsWith("/workspace/") || path.startsWith("/invitations/") || path == SIGNED_OUT_PATH
+            path == "/workspace" || path.startsWith("/workspace/") || path.startsWith("/invitations/") ||
+                path == SIGNED_OUT_PATH || path == SIGN_IN_FAILED_PATH
         }
 
         /** Variable names differ between the contract and the code, and Spring captures the rest of a path as {*name}. */

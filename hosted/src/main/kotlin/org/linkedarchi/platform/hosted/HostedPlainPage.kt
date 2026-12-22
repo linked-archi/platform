@@ -9,8 +9,9 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.util.HtmlUtils
 
 /**
- * The pages the server renders itself, without script: the invitation pages and the signed-out page. A person
- * needs only a browser to read them. They share one stylesheet, which the invitation pages serve.
+ * The pages the server renders itself, without script: the invitation pages, the signed-out page and the page of a
+ * sign-in that did not succeed. A person needs only a browser to read them. They share one stylesheet, which the
+ * invitation pages serve.
  */
 internal object HostedPlainPage {
     private val html: MediaType = MediaType.parseMediaType("text/html; charset=UTF-8")

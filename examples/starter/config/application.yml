@@ -9,7 +9,7 @@ server:
 
 linked-archi:
   web:
-    # Where a browser goes after signing in.
+    # Where a browser goes after signing in, unless it asked for another page of the platform while signed out.
     after-sign-in: /workspace/
     # The address people reach the installation at. With it, an administrator publishes metamodel sets, which
     # are then read at <public-origin>/meta/<tenant>/<workspace>/….

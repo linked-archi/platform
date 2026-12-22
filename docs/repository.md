@@ -136,7 +136,7 @@ The earlier interface is in `app/src/main/resources/web/`. The new interface is 
 | Graph manifests, RDF4J loading and reads | `RdfStore.kt` |
 | Bounded semantic views and import-wide search | `ModelViews.kt` |
 | The Workspace page, its stylesheet and script, an integrator's folder, `delivery.json` | `hosted/src/main/kotlin/org/linkedarchi/platform/hosted/HostedWorkspaceDelivery.kt`, `WorkspaceExtensionFolder.kt`, `hosted/src/main/resources/workspace-delivery/` |
-| Sign-in and sign-out of the hosted service, the signed-out page, the answer to a request without a session | `hosted/src/main/kotlin/org/linkedarchi/platform/hosted/HostedPlatformApp.kt`, `HostedSignOut.kt` |
+| Sign-in and sign-out of the hosted service, the page that sign-in lands on, the signed-out page, the page of a sign-in that did not succeed, the answer to a request without a session | `hosted/src/main/kotlin/org/linkedarchi/platform/hosted/HostedPlatformApp.kt`, `HostedSignOut.kt`, `HostedSignInHandler` in `HostedInvitationPages.kt` |
 | The hosted service's image | `containers/hosted.Dockerfile`, its pins in `config/runtime.env` |
 | The starter installation | `examples/starter/` |
 | Current runtime documentation | This page and [local development](local-development.md) |

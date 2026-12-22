@@ -45,17 +45,32 @@ java -jar hosted/build/libs/linked-archi-hosted.jar
 ```
 
 The listener is on `127.0.0.1`. Serve it through an HTTPS reverse proxy for browser sign-in. Visit
-`/oauth2/authorization/platform` to sign in. A browser that opens a page without a session is sent there. Every
-other request without a session is answered with HTTP 401, and so is every request under `/api/`, so that a
-page's own requests and a program get a status. The application session uses an HttpOnly, Secure, SameSite=Lax
-cookie, with a 30-minute idle timeout. Sign in again after an application restart.
+`/oauth2/authorization/platform` to sign in. A browser that opens a page without a session is sent there, and
+sign-in brings it back to that page. Every other request without a session is answered with HTTP 401, and so is
+every request under `/api/`, so that a page's own requests and a program get a status. The application session
+uses an HttpOnly, Secure, SameSite=Lax cookie, with a 30-minute idle timeout. Sign in again after an application
+restart.
 
 The application requests the `openid` and `email` scopes. The identity provider releases the account's
 `email` and `email_verified` claims for `email`: an invitation is accepted with a verified address, and the
 member list shows members by that address. A configuration that sets
 `spring.security.oauth2.client.registration.platform.scope` keeps `email` in it.
 
-The default landing path is `/api/v1/session`. To land in Workspace, [install its pinned package](#serve-a-pinned-workspace-build).
+Sign-in lands on the landing page, `linked-archi.web.after-sign-in`: a fixed path on the application origin, by
+default `/api/v1/session`. To land in Workspace, [install its pinned package](#serve-a-pinned-workspace-build).
+Sign-in lands elsewhere in two cases:
+
+- **The browser asked for a page while it was signed out.** Sign-in lands on that page, with the query of its
+  address, so a link to a model opens that model for a person who has to sign in first. The fragment of the
+  address, which names the Workspace's screen, does not reach the service. The browser keeps it through a sign-in
+  that the identity provider completes without showing a page of its own, and drops it otherwise. The service
+  keeps the page's address for the browser's session and for one sign-in. It keeps no address of more than 2,000
+  characters.
+- **The browser opened an invitation link.** Sign-in lands on the invitation.
+
+A sign-in that does not succeed ends on `/login?error`: *Sign-in did not succeed*, a page of the platform's own
+with a link to try again. A sign-in does not succeed when the person cancels it, when it takes longer than the
+session lasts, or when the identity provider's answer is refused.
 
 Provision each workspace and its memberships after the migration. For example, an operator can use `psql`
 with `issuer` and `admin_subject` set to the exact issuer URI and the provider's subject for the account.
@@ -97,6 +112,9 @@ Workspace page signs out this way for **Sign out** in the Workspace's top bar.
   provider refuses an address it does not know and leaves the browser on a page of its own. The
   [starter](../examples/starter/README.md)'s `identity/realm.json` registers it for Keycloak, in the client's
   `post.logout.redirect.uris`.
+- **An identity provider that signs people in through another one** ends its own session only. A provider that
+  offers sign-in with an account of another provider is such a one. The other provider's session stays, so the
+  next sign-in asks for an account again and can then pass without a password.
 - **The identity provider's session stays** when the provider names no such endpoint, or when
   `provider-sign-out` is `false`. `next` is then the page after sign-out, and the next sign-in passes without a
   password for as long as the provider's session lasts. Turn the setting off for an installation behind a single
@@ -142,9 +160,10 @@ its README says, alone and with its `own-ui/`, in a Compose project of its own t
 checks over HTTP what needs no browser: the seed, written once; `/workspace/delivery.json`, a 401 for the
 rest without a session, and the way to sign-in for a browser that opens a page; alex's sign-in through the
 identity provider, the page with the shell's files, the sample model read through the API, and signing out,
-which ends the identity provider's session too; sam's sign-in in the same browser; and with `own-ui/`, the page
-at `/portal/` with its content security policy and the return to it after signing in and after signing out.
-GitHub CI runs it on pull requests and on pushes to `main`.
+which ends the identity provider's session too; sam's sign-in in the same browser through a link to the model,
+which sign-in comes back to; and with `own-ui/`, the page at `/portal/` with its content security policy, the
+return to it after signing in and after signing out, and the return to `/workspace/` for a browser that asked
+for it signed out. GitHub CI runs it on pull requests and on pushes to `main`.
 
 ## Workspace API
 
@@ -171,6 +190,7 @@ GitHub CI runs it on pull requests and on pushes to `main`.
 | `GET /invitations/current` and `POST /invitations/current` | The signed-in invitee's invitation page, and accepting it |
 | `POST /logout` | End the session. The answer's `next` is the address the browser goes to ([Sign-out](#sign-out)) |
 | `GET /signed-out` | The page after sign-out, read without a session |
+| `GET /login?error` | The page of a sign-in that did not succeed, read without a session |
 
 Protected reads require an authenticated session, and writes require the session's CSRF header and token. A
 program sends a service principal's key instead, on the routes under `/api/v1/tenants`
@@ -1151,9 +1171,9 @@ linked-archi:
     extension-directory: /etc/linked-archi/extension   # optional: see Extend the Workspace page
 ```
 
-Proxy `/workspace/`, `/api/`, `/oauth2/`, the OIDC callback, `/logout` and `/signed-out` to the hosted
-service on the same HTTPS origin. Open `/workspace/` and sign in. Workspace opens the configured model, and
-its top bar ends with **Sign out** ([Sign-out](#sign-out)). Each of
+Proxy `/workspace/`, `/api/`, `/oauth2/`, `/login` with the OIDC callback under it, `/logout`, `/signed-out` and
+`/invitations/` to the hosted service on the same HTTPS origin. Open `/workspace/` and sign in. Workspace opens
+the configured model, and its top bar ends with **Sign out** ([Sign-out](#sign-out)). Each of
 its screens has an address under the fragment, such as `/workspace/#/inventory`.
 An authenticated link such as `/workspace/?tenant=example&model=another-model` opens another model
 when the account has access and its model version uses the installed bundle, or a sealed extension

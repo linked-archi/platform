@@ -23,7 +23,10 @@ import org.linkedarchi.platform.hosted.SyntheticOidcIssuer.Sessions
 import org.springframework.context.ConfigurableApplicationContext
 import org.testcontainers.postgresql.PostgreSQLContainer
 
-/** Signing out of the hosted service, and the answer to a browser that is signed out (TEN-02). */
+/**
+ * Signing out of the hosted service, the answer to a browser that is signed out, and the page that sign-in lands
+ * on (TEN-02).
+ */
 class HostedSignOutIntegrationTest {
     @Test
     fun `signing out ends the identity provider's session, and another account signs in with the same browser`() =
@@ -103,7 +106,7 @@ class HostedSignOutIntegrationTest {
     fun `a browser that opens a page signed out is sent to sign-in, and every other request gets 401`() =
         installation(Sessions.NONE) { app, issuer ->
             browser(app).use { browser ->
-                for (page in listOf("/workspace/", "/workspace/?model=sample", "/portal/index.html")) {
+                for (page in listOf("/workspace/", "/portal/index.html", "/workspace/?model=sample")) {
                     val opened = browser.open(page)
                     assertEquals(302, opened.statusCode(), page)
                     // The address is a path, so the browser stays on the scheme and the host that it used, also
@@ -118,12 +121,72 @@ class HostedSignOutIntegrationTest {
                     "A request under /api/, whatever it accepts")
                 assertEquals(401, browser.status("/workspace/", "HEAD", mapOf("Accept" to BROWSER_ACCEPT)),
                     "A request that is not a GET")
-                // A failed sign-in ends here. The address has no page, and it must not start sign-in again.
-                assertEquals(401, browser.open("/login?error").statusCode())
+                // `/login` has a page only for a sign-in that did not succeed, so this request fails. The error page
+                // of a request that failed gets the 401 too. A redirect to sign-in would hide the failure.
+                assertEquals(401, browser.open("/login").statusCode())
 
-                // Sign-in from there ends signed in, and the signed-out page then sends the browser to the landing page.
-                browser.login(issuer, "viewer")
+                // Sign-in brings the browser back to the page that it asked for last. None of the other requests
+                // took that page's place. The signed-out page then sends the browser to the landing page.
+                assertEquals(URI("${origin(app)}/workspace/?model=sample"), browser.signIn(issuer, "viewer"))
                 val signedIn = browser.open("/signed-out")
+                assertEquals(303, signedIn.statusCode(), signedIn.body().decodeToString())
+                assertEquals(URI("${origin(app)}$SESSION"), browser.target(signedIn))
+            }
+        }
+
+    @Test
+    fun `sign-in lands once on the page that the browser asked for, and on the landing page after that`() =
+        installation(Sessions.NONE) { app, issuer ->
+            browser(app).use { browser ->
+                // The query comes back as the browser sent it.
+                val page = "/workspace/?tenant=example&model=shop%20floor"
+                assertEquals(302, browser.open(page).statusCode())
+                assertEquals(URI("${origin(app)}$page"), browser.signIn(issuer, "viewer"))
+                assertEquals(URI("${origin(app)}$SESSION"), browser.signIn(issuer, "viewer"), "A second sign-in of the same session")
+            }
+            browser(app).use { browser ->
+                // An address that is too long to keep is not kept, and it still takes the place of the page before it.
+                assertEquals(302, browser.open("/workspace/?model=sample").statusCode())
+                assertEquals(302, browser.open("/workspace/?note=" + "a".repeat(ASKED_PAGE_LENGTH)).statusCode())
+                assertEquals(URI("${origin(app)}$SESSION"), browser.signIn(issuer, "viewer"))
+            }
+        }
+
+    @Test
+    fun `the page that sign-in lands on is an address on the platform's own origin`() {
+        assertEquals("/", askedPage("/", null))
+        assertEquals("/portal/index.html", askedPage("/portal/index.html", null))
+        assertEquals("/workspace/?tenant=example&model=shop%20floor", askedPage("/workspace/", "tenant=example&model=shop%20floor"))
+        // A query may hold any address. It is this origin's page that reads it.
+        assertEquals("/workspace/?next=https://elsewhere.example/a?b", askedPage("/workspace/", "next=https://elsewhere.example/a?b"))
+        val longest = "a".repeat(ASKED_PAGE_LENGTH - "/?".length)
+        assertEquals("/?$longest", askedPage("/", longest))
+        assertNull(askedPage("/", longest + "a"), "An address of more than $ASKED_PAGE_LENGTH characters")
+
+        for ((path, query) in listOf<Pair<String, String?>>("//elsewhere.example/" to null, "/portal//elsewhere.example/" to null,
+            "/\\elsewhere.example/" to null, "https://elsewhere.example/" to null, "portal/" to null, "" to null,
+            "/por tal/" to null, "/portal/\r\nSet-Cookie:a=b" to null, "/portal/" to "note=a b", "/portal/" to "a\\b",
+            "/portal/" to "a#b", "/portal/" to "a\"b"))
+            assertNull(askedPage(path, query), "$path with the query $query")
+    }
+
+    @Test
+    fun `a sign-in that does not succeed ends on a page that offers to try again`() =
+        installation(Sessions.NONE) { app, issuer ->
+            browser(app).use { browser ->
+                assertEquals(302, browser.open("/workspace/?model=sample").statusCode())
+                // The platform refuses an ID token of another issuer and sends the browser to the page.
+                val refused = browser.rejectLogin(issuer, tokenIssuer = "https://wrong-issuer.example", audience = issuer.clientId)
+                assertEquals(302, refused.statusCode(), refused.body().decodeToString())
+                assertEquals(URI("${origin(app)}$SIGN_IN_FAILED"), browser.target(refused))
+                val text = plainPage(browser, SIGN_IN_FAILED, "Sign-in did not succeed", "Try again")
+                assertTrue("You are not signed in." in text, text)
+                browser.expect(401, SESSION)
+
+                // Trying again lands on the page that the browser asked for before the sign-in that failed.
+                assertEquals(URI("${origin(app)}/workspace/?model=sample"), browser.signIn(issuer, "viewer"))
+                // The browser is signed in now, so the page's statement is not true of it. It goes to the landing page.
+                val signedIn = browser.open(SIGN_IN_FAILED)
                 assertEquals(303, signedIn.statusCode(), signedIn.body().decodeToString())
                 assertEquals(URI("${origin(app)}$SESSION"), browser.target(signedIn))
             }
@@ -182,16 +245,22 @@ class HostedSignOutIntegrationTest {
             failure.toString())
     }
 
-    /** Opens the signed-out page without a session and returns its text. The page has no script and links to sign-in. */
-    private fun signedOutPage(browser: HostedTestBrowser): String {
-        val page = browser.open("/signed-out")
+    /** Opens the signed-out page without a session and returns its text. */
+    private fun signedOutPage(browser: HostedTestBrowser): String = plainPage(browser, "/signed-out", "You are signed out", "Sign in")
+
+    /**
+     * Opens the platform's own page at [address] without a session and returns its text. The page has [heading], a
+     * link named [link] that starts sign-in, and no script.
+     */
+    private fun plainPage(browser: HostedTestBrowser, address: String, heading: String, link: String): String {
+        val page = browser.open(address)
         assertEquals(200, page.statusCode(), page.body().decodeToString())
         assertEquals("text/html;charset=UTF-8", header(page, "Content-Type").replace(" ", ""))
         assertEquals("no-store", header(page, "Cache-Control"))
         assertTrue("default-src 'none'" in header(page, "Content-Security-Policy"))
         val text = page.body().decodeToString()
-        assertTrue("<h1>You are signed out</h1>" in text, text)
-        assertTrue("""<a href="$SIGN_IN_PATH">Sign in</a>""" in text, text)
+        assertTrue("<h1>$heading</h1>" in text, text)
+        assertTrue("""<a href="$SIGN_IN_PATH">$link</a>""" in text, text)
         assertFalse("<script" in text, text)
         // The page's stylesheet is read without a session too.
         assertEquals(200, browser.status("/invitations/invitation.css", headers = mapOf("Accept" to "text/css")))
@@ -219,6 +288,9 @@ class HostedSignOutIntegrationTest {
 
     companion object {
         private const val SESSION = "/api/v1/session"
+
+        /** The address that Spring Security sends a browser to when its sign-in did not succeed. */
+        private const val SIGN_IN_FAILED = "/login?error"
         private const val PROVIDER_STAYS = "Your identity provider may still have you signed in."
 
         /** The database of the class. Every test starts the service on it with an identity provider of its own. */

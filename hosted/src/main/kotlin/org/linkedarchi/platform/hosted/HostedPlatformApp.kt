@@ -67,7 +67,7 @@ internal class HostedSecurity(@param:Value(AFTER_SIGN_IN_SETTING) private val af
     @Order(2)
     fun hostedSecurityFilterChain(http: HttpSecurity, members: WorkspaceMembers, signOut: HostedSignOut): SecurityFilterChain = http
         .authorizeHttpRequests { it
-            .requestMatchers("/health", SIGN_IN_PATH, "/login/oauth2/code/platform", "/login").permitAll()
+            .requestMatchers("/health", SIGN_IN_PATH, "/login/oauth2/code/platform", SIGN_IN_FAILED_PATH).permitAll()
             // A browser lands on this page after signing out, so the page is read without a session.
             .requestMatchers(HttpMethod.GET, SIGNED_OUT_PATH).permitAll()
             // The Workspace's checksummed build and metamodel files, and the description of where they are, for a page

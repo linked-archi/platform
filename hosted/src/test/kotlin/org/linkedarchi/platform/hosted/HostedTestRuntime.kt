@@ -127,10 +127,7 @@ internal class HostedTestBrowser(private val base: URI) : AutoCloseable {
         .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10)).build()
 
     fun login(issuer: SyntheticOidcIssuer, subject: String): HostedCsrf {
-        issuer.selectUser(subject)
-        val callback = completeLogin(issuer)
-        assertEquals(302, callback.statusCode(), callback.body().decodeToString())
-        assertEquals(SESSION_PATH, redirect(callback).path)
+        assertEquals(SESSION_PATH, signIn(issuer, subject).path)
         val session = expect(200, SESSION_PATH)
         assertEquals(issuer.issuerUri, session.required("issuer").asString())
         assertEquals(subject, session.required("subject").asString())
@@ -140,13 +137,29 @@ internal class HostedTestBrowser(private val base: URI) : AutoCloseable {
         return csrf
     }
 
-    fun rejectLogin(issuer: SyntheticOidcIssuer, tokenIssuer: String, audience: String) {
+    /**
+     * Starts sign-in at the platform as [subject], and returns the address that the platform sends the browser to
+     * once it is signed in.
+     */
+    fun signIn(issuer: SyntheticOidcIssuer, subject: String): URI {
+        issuer.selectUser(subject)
+        val callback = completeLogin(issuer)
+        assertEquals(302, callback.statusCode(), callback.body().decodeToString())
+        return redirect(callback)
+    }
+
+    /**
+     * Signs in with an ID token that names [tokenIssuer] and [audience], which the platform refuses. Returns the
+     * platform's answer to the identity provider's.
+     */
+    fun rejectLogin(issuer: SyntheticOidcIssuer, tokenIssuer: String, audience: String): HttpResponse<ByteArray> {
         issuer.selectUser("viewer", issuer = tokenIssuer, audience = audience)
         val callback = completeLogin(issuer)
         assertTrue(callback.statusCode() == 401 ||
             (callback.statusCode() == 302 && redirect(callback).query?.contains("error") == true),
             "Invalid ID token was not refused at login (${callback.statusCode()})")
         expect(401, SESSION_PATH)
+        return callback
     }
 
     /**
@@ -192,10 +205,7 @@ internal class HostedTestBrowser(private val base: URI) : AutoCloseable {
         val opened = send(base.resolve(path), "GET", headers = mapOf("Accept" to "text/html"))
         assertEquals(303, opened.statusCode(), opened.body().decodeToString())
         assertEquals("/oauth2/authorization/platform", redirect(opened).path)
-        issuer.selectUser(subject)
-        val callback = completeLogin(issuer)
-        assertEquals(302, callback.statusCode(), callback.body().decodeToString())
-        return redirect(callback)
+        return signIn(issuer, subject)
     }
 
     /** Starts sign-in at the platform and returns the issuer's answer to the authorization request. */

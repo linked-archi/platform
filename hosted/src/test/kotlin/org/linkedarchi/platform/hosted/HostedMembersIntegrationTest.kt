@@ -263,6 +263,8 @@ class HostedMembersIntegrationTest {
 
             // The invited account accepts with the page's form and becomes a member with the invitation's settings.
             browser(app).use { invitee ->
+                // Sign-in lands on the invitation, also when the browser asked for a page before it opened the link.
+                invitee.expectResponse(302, "/workspace/", headers = mapOf("Accept" to "text/html"))
                 assertEquals("/invitations/current", invitee.signInThrough(issuer, "invitee", "/invitations/${tokens["invitee"]}").path)
                 invitee.expect(404, "/api/v1/tenants/test/workspaces/architecture")
                 val offer = invitee.expectResponse(200, "/invitations/current", headers = mapOf("Accept" to "text/html"))
@@ -280,6 +282,8 @@ class HostedMembersIntegrationTest {
                 assertEquals("editor", invitee.expect(200, "/api/v1/tenants/test/workspaces/architecture").required("role").asString())
                 assertEquals(listOf("legacy", "shop"), models(invitee))
                 page(invitee, 404, "/invitations/${tokens["invitee"]}")
+                // The page that the browser asked for went with the sign-in that landed on the invitation.
+                assertEquals("/api/v1/session", invitee.signIn(issuer, "invitee").path)
             }
 
             directory = admin.expect(200, members)

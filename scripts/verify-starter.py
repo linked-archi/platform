@@ -97,8 +97,9 @@ class Browser:
         return json.loads(body)
 
     def sign_in(self, user, password, start):
-        """Opens the page `start` signed out, signs in through the identity provider's form, and returns where the
-        platform sent the browser. The form is there only if the identity provider has no session for this browser."""
+        """Opens the page `start` signed out and signs in through the identity provider's form. Returns the address
+        the platform sent the browser to, as a path with its query, and the page there. The form is there only if
+        the identity provider has no session for this browser."""
         status, url, _, body = self.get(start, headers=PAGE)
         expect(status == 200 and url.startswith(IDENTITY), f"the sign-in went to {status} {url.split('?')[0]}")
         form = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', body.decode("utf-8"))
@@ -107,7 +108,7 @@ class Browser:
         status, url, _, body = self.request("POST", html.unescape(form.group(1)), data=fields,
                                             headers={"Content-Type": "application/x-www-form-urlencoded"})
         expect(status == 200 and url.startswith(ORIGIN), f"after the form: {status} {url.split('?')[0]}")
-        return urllib.parse.urlsplit(url).path, body.decode("utf-8")
+        return url[len(ORIGIN):], body.decode("utf-8")
 
     def sign_out(self, session, landing):
         """Signs out as a page does: ends the platform's session, then goes where the platform's answer says. That
@@ -188,11 +189,13 @@ def check_the_platform(browser):
     expect("identity provider" not in page, "the signed-out page says that the identity provider's session stays")
     ok("alex signs out: the platform's session and the identity provider's end, and the browser lands on /signed-out")
 
-    # The identity provider's session has ended, so it asks the same browser for an account again.
-    path, _ = browser.sign_in("sam", "sam", "/workspace/")
-    expect(path == "/workspace/", f"sam was sent to {path} after signing in")
+    # The identity provider's session has ended, so it asks the same browser for an account again. A browser that
+    # asked for a page comes back to that page, with the query of its address.
+    link = "/workspace/?tenant=example&model=shop"
+    path, _ = browser.sign_in("sam", "sam", link)
+    expect(path == link, f"sam was sent to {path} after signing in")
     browser.sign_out(signed_in(browser, "sam"), "/signed-out")
-    ok("sam signs in and out in the same browser")
+    ok("sam signs in through a link to the model and comes back to it, then signs out, in the same browser")
 
 
 def check_own_ui(browser):
@@ -214,6 +217,11 @@ def check_own_ui(browser):
     location = urllib.parse.urljoin(ORIGIN + "/workspace/", headers.get("Location", ""))
     expect(status == 302 and location == ORIGIN + SIGN_IN, f"/workspace/ answered {status} to a browser signed out")
     ok("signed out: a browser that opens /workspace/ is sent to sign-in on the web server's address")
+    # The browser asked for a page of the platform itself, so sign-in comes back to that page.
+    path, _ = browser.sign_in("alex", "alex", "/workspace/")
+    expect(path == "/workspace/", f"alex was sent to {path} after signing in")
+    browser.sign_out(signed_in(browser, "alex"), "/portal/")
+    ok("alex opens /workspace/ signed out and comes back to it after signing in")
 
     # The page's own sign-in link starts here.
     path, _ = browser.sign_in("alex", "alex", SIGN_IN)

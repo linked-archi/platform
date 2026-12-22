@@ -28,6 +28,12 @@ import org.springframework.web.bind.annotation.RestController
 /** The address that starts sign-in with the identity provider. */
 internal const val SIGN_IN_PATH = "/oauth2/authorization/platform"
 
+/**
+ * The address a sign-in ends on when it did not succeed. Spring Security sends the browser there with the `error`
+ * parameter.
+ */
+internal const val SIGN_IN_FAILED_PATH = "/login"
+
 /** The platform's own page for a person who has signed out. */
 internal const val SIGNED_OUT_PATH = "/signed-out"
 
@@ -39,6 +45,36 @@ internal const val AFTER_SIGN_OUT_SETTING = "\${linked-archi.web.after-sign-out:
 
 /** A landing page is a fixed path on the platform's own origin, so that a setting cannot send a browser elsewhere. */
 internal val landingPath = Regex("/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*)?")
+
+/** The session keeps the page that a signed-out browser asked for, until a sign-in succeeds. */
+internal const val ASKED_PAGE_SESSION_ATTRIBUTE = "org.linkedarchi.platform.hosted.askedPage"
+
+/** The longest address, in characters, that the session keeps for sign-in to land on. */
+internal const val ASKED_PAGE_LENGTH = 2000
+
+/**
+ * The characters of a path segment and of a query, as RFC 3986 lists them, for a character class. A space, a
+ * backslash and `#` are not among them.
+ */
+private const val ADDRESS_CHARACTERS = "A-Za-z0-9._~!\$&'()*+,;=:@%-"
+
+/** A path that starts with `/`, then a query or none. */
+private val localAddress = Regex("/[$ADDRESS_CHARACTERS/]*(?:\\?[$ADDRESS_CHARACTERS/?]*)?")
+
+/**
+ * Returns the address that sign-in lands on for a page asked for at [path] with [query]: the path, then `?` and
+ * the query if there is one. [path] is the page's path on the platform, without the context path.
+ *
+ * Returns `null` for an address that the session must not keep, and sign-in then lands on the landing page:
+ * - The path has an empty segment, as `//elsewhere.example/` has. A browser reads an address that starts with
+ *   two slashes as the address of another site.
+ * - The address holds a character that an address does not hold. A backslash is one, and a browser reads it as a
+ *   slash.
+ * - The address is longer than [ASKED_PAGE_LENGTH] characters.
+ */
+internal fun askedPage(path: String, query: String?): String? =
+    (if (query == null) path else "$path?$query")
+        .takeIf { it.length <= ASKED_PAGE_LENGTH && "//" !in path && it.matches(localAddress) }
 
 /**
  * Answers `POST /logout` once the security filters have ended the session (TEN-02).
@@ -121,8 +157,7 @@ internal class HostedSignedOutPage(
     @GetMapping(SIGNED_OUT_PATH)
     fun signedOut(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser?): ResponseEntity<String> {
         // A person who is signed in would read a statement that is not true of them, so they go to the landing page.
-        if (user != null) return ResponseEntity.status(HttpStatus.SEE_OTHER).headers(HostedPlainPage.headers())
-            .location(URI(request.contextPath + afterSignIn)).build()
+        if (user != null) return toLandingPage(request, afterSignIn)
         val provider = if (signOut.endsProviderSession) "" else
             "<p>Your identity provider may still have you signed in. If it does, signing in here again does not ask " +
                 "for your password. On a shared computer, sign out of the identity provider too.</p>"
@@ -132,22 +167,53 @@ internal class HostedSignedOutPage(
 }
 
 /**
+ * The page of a sign-in that did not succeed: the person cancelled it, it took longer than the session lasts, or
+ * the identity provider's answer was refused. The page is open without a session and has no script, as the
+ * signed-out page has none.
+ */
+@RestController
+internal class HostedSignInFailedPage(@param:Value(AFTER_SIGN_IN_SETTING) private val afterSignIn: String) {
+    @GetMapping(SIGN_IN_FAILED_PATH, params = ["error"])
+    fun signInFailed(request: HttpServletRequest, @AuthenticationPrincipal user: OidcUser?): ResponseEntity<String> {
+        // A browser that is signed in comes here when it sends an answer of the identity provider a second time,
+        // as the Back button does. The first answer signed the person in, so the page's statement would not be true.
+        if (user != null) return toLandingPage(request, afterSignIn)
+        return HostedPlainPage.render(request, HttpStatus.OK, "Sign-in did not succeed",
+            "<p>You are not signed in. The sign-in was cancelled, took too long, or was refused.</p>" +
+                "<p><a href=\"${HostedPlainPage.e(request.contextPath + SIGN_IN_PATH)}\">Try again</a></p>")
+    }
+}
+
+/** Sends a browser that is signed in to the landing page, from a page that is for a person who is not. */
+private fun toLandingPage(request: HttpServletRequest, afterSignIn: String): ResponseEntity<String> =
+    ResponseEntity.status(HttpStatus.SEE_OTHER).headers(HostedPlainPage.headers())
+        .location(URI(request.contextPath + afterSignIn)).build()
+
+/**
  * Answers a request that needs a session and has none.
  *
- * A browser that asks for a page is sent to sign-in. Every other request is answered with HTTP 401 and no body,
- * and so is every request under `/api/`, so that a page's `fetch` and a program get a status they can act on.
- * A request asks for a page when it is a `GET` whose `Accept` header names `text/html`, as a browser's navigation
- * does and a `fetch` or a command-line client does not.
+ * A browser that asks for a page is sent to sign-in, and the session keeps the page's address, so that sign-in
+ * lands on that page ([HostedSignInHandler]). Every other request is answered with HTTP 401 and no body, and so
+ * is every request under `/api/`, so that a page's `fetch` and a program get a status they can act on. A request
+ * asks for a page when it is a `GET` whose `Accept` header names `text/html`, as a browser's navigation does and
+ * a `fetch` or a command-line client does not.
  *
- * The error page of a request that failed comes here too when nobody is signed in, and it gets the 401. A failed
- * sign-in ends on `/login?error`, which has no page, so a redirect from its error page would start sign-in again
- * and could repeat without end.
+ * The error page of a request that failed comes here too when nobody is signed in, and it gets the 401. The
+ * browser then shows that the request failed. A redirect would hide the failure, and it could repeat without end
+ * when the request that failed is a step of sign-in itself.
  */
 internal class HostedSignedOutEntryPoint : AuthenticationEntryPoint {
     private val unauthorized = HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)
 
     override fun commence(request: HttpServletRequest, response: HttpServletResponse, failure: AuthenticationException) {
         if (!asksForPage(request)) return unauthorized.commence(request, response, failure)
+        // The session keeps the path and the query only. Spring Security's own record of the request holds a whole
+        // address, with the scheme and the host as the service sees them behind a proxy, and it also records a
+        // request for a script or an image.
+        val page = askedPage(request.requestURI.removePrefix(request.contextPath), request.queryString)
+        // A page that cannot be kept still replaces the page that was asked for before it, so the session keeps none.
+        if (page == null) request.getSession(false)?.removeAttribute(ASKED_PAGE_SESSION_ATTRIBUTE)
+        else request.getSession(true).setAttribute(ASKED_PAGE_SESSION_ATTRIBUTE, page)
         // The address is a path, which the browser resolves against the page's own address. Behind a proxy that
         // ends TLS the service does not know the public scheme, so a whole address could name `http`.
         response.status = HttpStatus.FOUND.value()
