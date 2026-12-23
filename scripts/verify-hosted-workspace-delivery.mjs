@@ -839,7 +839,7 @@ async function qualifyStudio(browser, model, publication, latest) {
     // The studio opens revision 2 as the platform keeps it, read through the administrator's session, and finds it
     // writes its documents again as they are, apart from the descriptions it writes in its own words. Metamodel
     // Studio 0.3.3 words those differently from the fixture's documents, so it hands nothing over until their version
-    // is other than revision 2's, 1.1.0.
+    // is other than revision 2's, 1.1.0 (PD-25).
     await checks.editNextRevision(admin.workspace, publication.namespace, 2);
     assert(admin.responses.has(`${setsPath}/${latest.id}`), 'Workspace read the index of the latest revision');
     for (const document of stored.documents)

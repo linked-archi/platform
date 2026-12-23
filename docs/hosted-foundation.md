@@ -1232,7 +1232,10 @@ organisation's generated set under **Administration → Metamodel sets**
 [puts a model on a published set](#put-a-model-on-a-published-set) from the same section. There, a
 Workspace build that has the Metamodel Studio's page opens it to make a new extension, or the next
 revision of a set from the documents the workspace keeps. The documents the studio hands over are
-published as chosen files are ([PD-21](decisions.md#pd-21)).
+published as chosen files are ([PD-21](decisions.md#pd-21)). The studio opens a revision only when it
+can write the revision's documents again as they are, apart from the descriptions it writes in its own
+words. The next revision takes the studio's current wording of those descriptions
+([PD-25](decisions.md#pd-25)).
 
 To qualify the same bytes intended for deployment, pass the archive and its pin directly. The
 Workspace checkout supplies the browser test dependencies and the installed kernel assets.
