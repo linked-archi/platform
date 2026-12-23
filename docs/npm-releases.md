@@ -15,7 +15,7 @@ build and tests for its packages.
 | 6 | `@linked.archi/capability-map` | `0.1.0` | `linked-archi-platform` on GitLab, `ui/packages/capability-map` |
 | 7 | `@linked.archi/report-view` | `0.1.1` | `linked-archi-platform` on GitLab, `ui/packages/report-view` |
 | 8 | `@linked.archi/metamodel-engine` | `0.1.0` | `metamodel-studio` on GitHub, `packages/engine` |
-| 9 | `@linked.archi/metamodel-studio` | `0.3.1`, since 16 December 2026 | `metamodel-studio` on GitHub, repository root |
+| 9 | `@linked.archi/metamodel-studio` | `0.3.3`, since 23 December 2026 | `metamodel-studio` on GitHub, repository root |
 | CLI | `@linked.archi/la-gram-git` | `0.1.2` | `la-gram` on GitHub, `packages/la-gram-git` |
 | with la-gram | `@linked.archi/la-gram-canvas` | `0.6.0` | `la-gram` on GitHub, built from the repository; manifest in `packages/la-gram-canvas` |
 | with la-gram | `@linked.archi/la-gram-session` | `0.6.0` | `la-gram` on GitHub, built from the repository; manifest in `packages/la-gram-session` |
@@ -23,10 +23,11 @@ build and tests for its packages.
 
 All 13 versions in the table resolve on public npm. The workspace installs each one it uses from npm by exact
 version: the kernel; la-gram's canvas and session, released with la-gram since 0.6.0
-([PD-19](decisions.md#pd-19)); the view contracts, capability map and report view; and rdf2docs'
-diagram viewport. The Portal, static explorer and view adapters use the scope through local
-workspace links. The workspace lockfile integrities
-for all seven packages agree with the registry. Canvas and session both declare kernel `0.1.8` as
+([PD-19](decisions.md#pd-19)); the view contracts, capability map and report view; Metamodel
+Studio, which Administration frames to edit extensions ([PD-21](decisions.md#pd-21)); and
+rdf2docs' diagram viewport. The Portal, static explorer and view adapters use the scope through
+local workspace links. The workspace lockfile integrities
+for all eight packages agree with the registry. Canvas and session both declare kernel `0.1.8` as
 an exact peer. The workspace and the model codec take kernel `0.1.14` ahead of la-gram's release on
 it: an npm override gives the canvas and the session the workspace's kernel, and the workspace makes
 no npm release while it stands ([PD-22](decisions.md#pd-22)).
@@ -123,14 +124,26 @@ with 2FA. The first pair, `0.6.0`, is published. The bootstrap and later release
 ## Metamodel Studio's package
 
 `@linked.archi/metamodel-studio` carries the Metamodel Studio's page, its command line and engine,
-and the contract for a page that frames it: what Administration is to frame to edit an extension
-([PD-21](decisions.md#pd-21)). The workspace does not install it yet.
+and the contract for a page that frames it, as Administration does to edit an extension
+([PD-21](decisions.md#pd-21)). The workspace installs it by exact version, `0.3.3` since
+23 December 2026.
 
 Studio release tags trigger GitHub Actions to test the Studio, build its two packages and attach
 them to a GitHub release. A reviewer approves the `npm` environment so the workflow can stage the
 npm package's file through trusted publishing, with provenance. A maintainer approves publication
 on npm with 2FA.
 [The studio's package on npm](https://github.com/linked-archi/metamodel-studio#the-studios-package-on-npm)
+
+`@linked.archi/metamodel-studio@0.3.3` was published on 23 December 2026 from tag `v0.3.3`, commit
+`353f91d`. The registry tarball is the file attached to the GitHub release byte for byte and has
+SHA-256 `95caecf84b6f9624043f19ac87bdc44dd02d47522607334ea0c8b290a2e4b455`. Its provenance names
+the release workflow at that tag and commit, and `npm audit signatures` verifies it. Installed by
+name in a clean project, it passes the Studio's kernel checks.
+[Metamodel Studio on npm](https://www.npmjs.com/package/@linked.archi/metamodel-studio/v/0.3.3)
+[Release run](https://github.com/linked-archi/metamodel-studio/actions/runs/51226747454)
+
+`0.3.2`, published earlier the same day, refused to edit a revision with a shapes document that an
+earlier release wrote ([PD-25](decisions.md#pd-25)), so the workspace went from `0.3.1` to `0.3.3`.
 
 `@linked.archi/metamodel-studio@0.3.1` was published on 16 December 2026 from tag `v0.3.1`, commit
 `61336b9`. The registry tarball is the file attached to the GitHub release byte for byte and has
