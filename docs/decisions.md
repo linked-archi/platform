@@ -478,8 +478,7 @@ gives.
 **Consequences.**
 
 - F05 becomes storing, versioning and serving asset sets; W08 builds its screens on the engine.
-- The studio's steps, tickets A1–A4, detailed in its
-  `.agents/specs/studio/plan.md`:
+- The studio's steps, tickets A1–A4:
   - A1 aligned it with core 0.6.0, core-vis and the kernel (done 2026-11-21);
   - A2 makes the engine the package;
   - A3 adds extension projects;
