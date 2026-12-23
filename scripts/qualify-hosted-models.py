@@ -206,7 +206,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--la-gram-cli", type=Path, help="Installed la-gram-git 0.1.2 entry point")
     parser.add_argument("--model-codec", type=Path, help="Built model-codec Node entry point")
-    parser.add_argument("--studio-engine", type=Path, help="Published @linked.archi/metamodel-engine 0.1.0 entry point")
+    parser.add_argument("--studio-engine", type=Path, help="Published @linked.archi/metamodel-engine 0.1.1 entry point")
     parser.add_argument("--editing", action="store_true", help="Also qualify hosted editing and review")
     parser.add_argument("--source-refresh", action="store_true", help="Qualify reviewed source refresh over both model stores")
     parser.add_argument("--publication-recovery", action="store_true",

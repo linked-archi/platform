@@ -1013,8 +1013,10 @@ what the stored documents do. Since then:
 - Other text that the studio writes in its own words is still compared, such as the message of each relationship
   shape. A release that words one of those differently would again refuse the revisions that hold the earlier
   wording.
-- With `STUDIO_ENGINE`, the Workspace delivery qualification edits a revision that engine 0.1.0 wrote, and expects
-  the studio's sentence about its own descriptions.
+- With `STUDIO_ENGINE`, the Workspace delivery qualification edits a revision that engine 0.1.1 wrote. That engine
+  writes the documents as Metamodel Studio 0.3.3 does, these descriptions included, so the studio finds that nothing
+  has changed. When the Workspace takes a studio release that writes the documents differently, the qualification
+  needs an engine release that writes them as that studio release does.
 
 **Alternatives.**
 
