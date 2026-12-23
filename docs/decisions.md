@@ -33,10 +33,11 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-18](#pd-18) | Preserve model provenance separately from platform audit | Accepted, 2026-12-15 | — |
 | [PD-19](#pd-19) | la-gram's preview and editing packages are released with la-gram, under its version | Accepted, 2026-12-05; the workspace's kernel superseded by PD-22 | — |
 | [PD-20](#pd-20) | Independent model branches and reviewed graph-aware merges | Accepted, 2026-12-15 | — |
-| [PD-21](#pd-21) | Administration edits extensions in the Metamodel Studio's own page | Accepted, 2026-12-15 | — |
+| [PD-21](#pd-21) | Administration edits extensions in the Metamodel Studio's own page | Accepted, 2026-12-15; which revisions the studio opens superseded by PD-25 | — |
 | [PD-22](#pd-22) | The workspace may take a newer kernel before la-gram's packages are released on it | Accepted, 2026-12-17 | — |
 | [PD-23](#pd-23) | Service principals belong to a workspace, get keys from its administrators, and only propose | Accepted, 2026-12-18 | — |
 | [PD-24](#pd-24) | History is recorded when a change is validated, and read along a branch's first parents | Accepted, 2026-12-22 | — |
+| [PD-25](#pd-25) | The studio may replace the descriptions it writes in its own words when it edits a revision | Accepted, 2026-12-23 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -685,7 +686,8 @@ stores built and qualified; Flexo and other backend candidates can be evaluated 
 
 **Status:** Accepted, 2026-12-15. It supersedes [PD-16](#pd-16)'s "W08 builds its screens on the engine". One
 engine, the kernel as its contract, a platform that stores rather than generates, and extensions only in
-Administration stand.
+Administration stand. Which revisions the studio opens is superseded by [PD-25](#pd-25), 2026-12-23: the studio
+leaves the descriptions it writes in its own words out of its comparison, and replaces them in the next revision.
 
 **Context.** PD-16 made the Metamodel Studio's engine the one authoring engine, and had the workspace's
 Administration (its Req 14, ticket W08) build screens of its own on it. Since then:
@@ -963,3 +965,63 @@ a model, and in one element. Until now:
 - *Work out the changes in Kotlin*: model logic belongs to the kernel ([PD-07](#pd-07), [PD-14](#pd-14)).
 - *Work out the lists of earlier versions on upgrade*: a run of the codec for every version published before, for
   a gap that new versions close.
+
+## PD-25 The studio may replace the descriptions it writes in its own words when it edits a revision {#pd-25}
+
+**Status:** Accepted, 2026-12-23. It supersedes [PD-21](#pd-21)'s "a revision is edited only when nothing would be
+lost" for the descriptions that the studio writes in its own words. For every other statement, that rule stands.
+
+**Context.** Under PD-21, the studio opens a revision only when importing it and generating it again states exactly
+what the stored documents do. Since then:
+
+- The studio writes some descriptions in its own words: the `dct:description` of the viewpoint catalog, of the
+  metamodel, and of the head of every document except the ontology. It makes them from the set's title and the
+  documents in the set, and its project has no field for them. Only the metamodel's description also holds an
+  author's text: it ends with the project's own description, which is also the ontology's description.
+- Metamodel Studio 0.3.2 reworded the shapes document's description. In a page that framed it, 0.3.2 therefore
+  refused every revision with a shapes document that an earlier release wrote, because generating the revision
+  again would replace a statement that no author wrote.
+- Each later release that words one of these descriptions differently would refuse, in the same way, every revision
+  written before it that has that description.
+
+**Decision.**
+
+- **The studio leaves its own descriptions out of the comparison.** The studio opens a revision when importing it
+  and generating it again states what the stored documents do, apart from these descriptions. It leaves them out
+  whatever they say. Every other statement is compared as before, among them each document's title, the ontology's
+  description and a description that an author gave a type. Metamodel Studio does this from release 0.3.3, under
+  its decision SD-26.
+- **The next revision takes the studio's current wording** of these descriptions, also where one of them was edited
+  or added by hand. When these descriptions are the only difference, the studio says that it words its own
+  descriptions differently from the stored revision. It then hands the documents over only with a version other
+  than that revision's.
+- **A revision that would lose or gain any other statement is still refused.** Administration then says how many
+  other statements the studio would drop and add, and that the set's next revision is to be published from files.
+
+**Consequences.**
+
+- The Workspace pins Metamodel Studio 0.3.3. A revision written by Metamodel Studio 0.3.1 or an earlier release, or
+  by `@linked.archi/metamodel-engine` 0.1.0, still opens there. Opened unchanged, one with a shapes document needs a
+  new version, because the studio words that document's description differently.
+- A hand edit to one of these descriptions is replaced in the next revision made in the studio. The studio does not
+  say so: while nothing else has changed, it says only that it words its own descriptions differently. The
+  revision rules protect terms, not every statement, so they do not stop the replacement either. The help for
+  **Edit next revision** names these descriptions and says that the studio replaces them. To keep such an edit, the
+  set's next revision is published from files.
+- The platform stores and checks a revision as PD-21 has it: the documents that the studio hands over go through
+  the kernel and the revision rules before anything is stored.
+- Other text that the studio writes in its own words is still compared, such as the message of each relationship
+  shape. A release that words one of those differently would again refuse the revisions that hold the earlier
+  wording.
+- With `STUDIO_ENGINE`, the Workspace delivery qualification edits a revision that engine 0.1.0 wrote, and expects
+  the studio's sentence about its own descriptions.
+
+**Alternatives.**
+
+- *Compare every statement, as PD-21 had it*: after each release that rewords one of these descriptions, every set
+  written before it with that description would be refused until its next revision was published from files, as
+  sets with a shapes document were on 0.3.2.
+- *Leave out only the wordings that releases wrote*: a list of every release's wording, kept by hand, and a
+  description edited by hand would still stop the studio.
+- *Keep the stored descriptions in the next revision*: the studio's project would have to hold descriptions that it
+  has no field for, and that the studio makes from the set itself.

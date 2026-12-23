@@ -837,14 +837,17 @@ async function qualifyStudio(browser, model, publication, latest) {
     const stored = before.bundles.find(bundle => bundle.id === latest.id);
 
     // The studio opens revision 2 as the platform keeps it, read through the administrator's session, and finds it
-    // writes its documents again as they are: nothing has changed until their version does.
+    // writes its documents again as they are, apart from the descriptions it writes in its own words. Metamodel
+    // Studio 0.3.3 words those differently from the fixture's documents, so it hands nothing over until their version
+    // is other than revision 2's, 1.1.0 (PD-25).
     await checks.editNextRevision(admin.workspace, publication.namespace, 2);
     assert(admin.responses.has(`${setsPath}/${latest.id}`), 'Workspace read the index of the latest revision');
     for (const document of stored.documents)
       assert(admin.responses.has(`${setsPath}/${latest.id}/documents/${document.sha256}`), `Workspace read ${document.path}`);
     // Read while the page is in its frame: a frame that has gone may take its responses with it.
     await checkStudioPage(admin, anonymous);
-    await checks.checkStudioBlocked(admin.workspace, heading, ['Nothing has changed since revision 2.']);
+    await checks.checkStudioBlocked(admin.workspace, heading, [
+      'The studio words its own descriptions of these documents differently from revision 2, so they need a version other than 1.1.0.']);
     await checks.setStudioDocumentVersion(admin.workspace, heading, '1.1.1');
     const sendRevision = await checks.useStudioDocuments(admin.workspace, heading, { ...shown, latestRevision: 2 });
     await checks.continueInStudio(admin.workspace, heading, '1.1.1');
