@@ -14,7 +14,7 @@ build and tests for its packages.
 | 5 | `@linked.archi/graph-view` | `0.1.0` | `linked-archi-platform` on GitLab, `ui/packages/graph-view` |
 | 6 | `@linked.archi/capability-map` | `0.1.0` | `linked-archi-platform` on GitLab, `ui/packages/capability-map` |
 | 7 | `@linked.archi/report-view` | `0.1.1` | `linked-archi-platform` on GitLab, `ui/packages/report-view` |
-| 8 | `@linked.archi/metamodel-engine` | `0.1.0` | `metamodel-studio` on GitHub, `packages/engine` |
+| 8 | `@linked.archi/metamodel-engine` | `0.1.1`, since 23 December 2026 | `metamodel-studio` on GitHub, `packages/engine` |
 | 9 | `@linked.archi/metamodel-studio` | `0.3.3`, since 23 December 2026 | `metamodel-studio` on GitHub, repository root |
 | CLI | `@linked.archi/la-gram-git` | `0.1.2` | `la-gram` on GitHub, `packages/la-gram-git` |
 | with la-gram | `@linked.archi/la-gram-canvas` | `0.6.0` | `la-gram` on GitHub, built from the repository; manifest in `packages/la-gram-canvas` |

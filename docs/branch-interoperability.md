@@ -184,7 +184,7 @@ records after restart. Run the live forge qualification
 with its configured identities and the published package to establish deployment readiness.
 
 Add `STUDIO_ENGINE=/path/to/node_modules/@linked.archi/metamodel-engine/index.cjs`, the released engine
-`0.1.0`, to end the scenario on a
+`0.1.1`, to end the scenario on a
 [published metamodel set](hosted-foundation.md#put-a-model-on-a-published-set). An administrator then
 publishes a generated set under **Administration → Metamodel sets** and puts the model of each backend
 on it. The curator publishes that change and delivers it to Git: the delivered file declares the set's
