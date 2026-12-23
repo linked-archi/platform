@@ -136,7 +136,7 @@ Workspace page signs out this way for **Sign out** in the Workspace's top bar.
 pins of `config/runtime.env`. It holds the service's JAR, the operator's JAR with the
 [import](#import-a-canonical-model), the model codec with the packages it runs with, and a Workspace build
 made from `WORKSPACE_COMMIT` of the Workspace's repository. That build's version names the commit, as a
-pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.7fabd8a87a93`.
+pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.ba9165ce558b`.
 
 The image brings its own settings: the Git model store and the bundle directory under `/var/lib/linked-archi`,
 the codec, and the [Workspace delivery](#serve-a-pinned-workspace-build) of that build with the codec's kernel
@@ -1202,10 +1202,12 @@ Proxy `/workspace/`, `/api/`, `/oauth2/`, `/login` with the OIDC callback under 
 the configured model, and its top bar ends with **Sign out** ([Sign-out](#sign-out)). Before it, the top bar
 shows the signed-in account by the address in the session's `email`, when the identity provider verified one.
 Home lists the reviews on the open branch: the account's own, the latest published, and, for an account that may
-publish, those waiting for review. An element's fact sheet has **History**, which lists the open branch's versions
-that changed the element or a relationship with an end at it, newest first. Each entry says when the version was
-published and what it changed ([Read a branch's History](#read-a-branchs-history)). Each Workspace screen has an
-address under the fragment, such as `/workspace/#/inventory`.
+publish, those waiting for review. When the session has an `email` and a fact sheet's form in the model has a field
+of subscription records, Home also lists under **Your subscriptions** the fact sheets that the account subscribes
+to. The account is the subscriber in the model with that address. An element's fact sheet has **History**, which
+lists the open branch's versions that changed the element or a relationship with an end at it, newest first. Each
+entry says when the version was published and what it changed ([Read a branch's History](#read-a-branchs-history)).
+Each Workspace screen has an address under the fragment, such as `/workspace/#/inventory`.
 An authenticated link such as `/workspace/?tenant=example&model=another-model` opens another model
 when the account has access and its model version uses the installed bundle, or a sealed extension
 bundle of it that the service can read.
