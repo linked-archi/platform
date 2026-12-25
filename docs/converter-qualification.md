@@ -1,6 +1,6 @@
 # Structurizr, Backstage and LeanIX qualification
 
-Qualification recorded on **18 October 2026**, using synthetic platform fixtures and checksum-pinned, prebuilt converter JARs. These three converters now have repeatable fixture-level evidence for integration. They remain `platformStatus: planned`: this work does not add them to the current upload API or UI.
+Qualification last recorded on **25 December 2026**, using synthetic platform fixtures and checksum-pinned, prebuilt converter JARs. These three converters now have repeatable fixture-level evidence for integration. They remain `platformStatus: planned`: this work does not add them to the current upload API or UI.
 
 The [machine-readable report](../contracts/qualification/converters.json) records each probe, counts, original graph IRIs, validation coverage, mapping diagnostics and integration gates. The report pins the fixture contents, verifier and dependency lock by SHA-256. `make verify-contracts` rejects stale or incomplete evidence.
 

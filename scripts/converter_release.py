@@ -21,7 +21,7 @@ import tempfile
 import urllib.request
 
 PROJECT = Path(__file__).resolve().parents[1]
-RELEASE = "1.4.0"
+RELEASE = "1.4.1"
 REPOSITORY = "https://github.com/linked-archi/converters"
 # The converters the platform runs, by the names its scripts give them, each with its file in the release.
 JARS = {

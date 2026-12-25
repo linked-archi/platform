@@ -3,15 +3,15 @@
   "converters": {
     "archimate-exchange": {
       "filename": "archimate2linkedarchi.jar",
-      "sha256": "0db936b98a8411bb8ccaeb7b84dc1b2f7347f9fb6d20f3b1fb3e6bf4ad83bcba"
+      "sha256": "1204db4ea5a30bdad465b43d54c93b2280d83dc6a3e3ef502cbd0b18fee2c58a"
     },
     "bpmn": {
       "filename": "bpmn2linkedarchi.jar",
-      "sha256": "8493ba7fa96fd15b609be46123f987801181415683ca1e1c186cca2116f48130"
+      "sha256": "f2555135173ad0cc3a532611c41f396b4038b91207851f47318157b1bafac941"
     },
     "plantuml": {
       "filename": "plantuml2linkedarchi.jar",
-      "sha256": "280262fbef5dc57594572655233f8ef46040db0a4bb7360aaac30fd6fdc916a4"
+      "sha256": "d504f054d75c31145d43796bf7efc3b1a57fe2633292f9c1dd5d323fb3bd865d"
     }
   },
   "semanticAssets": {
@@ -37,18 +37,18 @@
   "sourceObservations": {
     "converters": {
       "archimate-exchange": {
-        "release": "1.4.0",
-        "revision": "a6c664224f5a20db10f086bdab03221886b03106",
+        "release": "1.4.1",
+        "revision": "8b8814e2524e40d66a61415f9144edb3c9f35149",
         "repository": "https://github.com/linked-archi/converters"
       },
       "bpmn": {
-        "release": "1.4.0",
-        "revision": "a6c664224f5a20db10f086bdab03221886b03106",
+        "release": "1.4.1",
+        "revision": "8b8814e2524e40d66a61415f9144edb3c9f35149",
         "repository": "https://github.com/linked-archi/converters"
       },
       "plantuml": {
-        "release": "1.4.0",
-        "revision": "a6c664224f5a20db10f086bdab03221886b03106",
+        "release": "1.4.1",
+        "revision": "8b8814e2524e40d66a61415f9144edb3c9f35149",
         "repository": "https://github.com/linked-archi/converters"
       }
     },
