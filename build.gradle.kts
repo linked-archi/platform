@@ -3,8 +3,8 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
 plugins {
     base
-    kotlin("jvm") version "2.3.21" apply false
-    id("com.gradleup.shadow") version "9.3.1" apply false
+    kotlin("jvm") version "2.4.21" apply false
+    id("com.gradleup.shadow") version "9.6.1" apply false
 }
 
 subprojects {
@@ -38,9 +38,13 @@ subprojects {
             testLogging { events("failed", "skipped") }
         }
         tasks.withType<ShadowJar>().configureEach {
-            // RDF4J discovers parsers, writers and query engines through ServiceLoader.
+            // RDF4J discovers parsers, writers and query engines through ServiceLoader, so the libraries' service
+            // files are merged. Shadow merges Kotlin's module files as well. It can only merge the copies that it is
+            // given, and it warns about each of these files unless duplicates are included.
             mergeServiceFiles()
-            filesMatching("META-INF/services/**") { duplicatesStrategy = DuplicatesStrategy.INCLUDE }
+            filesMatching(listOf("META-INF/services/**", "META-INF/*.kotlin_module")) {
+                duplicatesStrategy = DuplicatesStrategy.INCLUDE
+            }
             exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
         }
     }
