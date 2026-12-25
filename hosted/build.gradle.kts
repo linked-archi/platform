@@ -57,9 +57,11 @@ mapOf("testModelReads" to "hosted-models", "testCanonicalModels" to "hosted-cano
     }
 }
 
-tasks.named<Test>("testWorkspaceOidc") {
-    // The Workspace qualification drives a browser through sign-in, review and publication on both stores. Its
-    // test lets the browser run for up to 420 s, and the test has taken 298 s on a busy computer. Both are more
-    // than the 240 s every test task has, so this task gets 600 s.
-    timeout.set(Duration.ofSeconds(600))
+listOf("testWorkspaceOidc", "testHostedGit").forEach { name ->
+    tasks.named<Test>(name) {
+        // The Workspace and two-tool qualifications drive a browser through sign-in, review and publication on both
+        // stores. Their tests let the browser run for up to 420 s, and have taken 298 s and 338 s on a busy
+        // computer. That is more than the 240 s every test task has, so these two tasks get 600 s.
+        timeout.set(Duration.ofSeconds(600))
+    }
 }
