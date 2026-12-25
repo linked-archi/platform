@@ -33,6 +33,15 @@ stop: check-docker
 logs: check-docker
 	$(COMPOSE) logs --follow app rdf4j
 
+# The build stage of the app's image (containers/app.Dockerfile): it tests the app and builds its JAR in the pinned
+# JDK image, which has no Node. The rest of the image needs the converters and Meta's files, so `make up` builds it.
+# The result stays in Docker's build cache. An image would take 1.8 GB, and every run would leave one behind.
+.PHONY: verify-app-image
+verify-app-image: check-docker
+	set -a && . config/runtime.env && set +a && docker build --file containers/app.Dockerfile --target build \
+		--output type=cacheonly \
+		--build-arg BUILD_JDK_IMAGE="$$BUILD_JDK_IMAGE" --build-arg TOMCAT_IMAGE="$$TOMCAT_IMAGE" .
+
 verify:
 	bash scripts/verify-rdf4j.sh
 

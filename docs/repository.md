@@ -70,6 +70,7 @@ From the platform root:
 ```sh
 ./gradlew :app:test :app:shadowJar :integration:shadowJar
 make verify-api-contracts       # The app tests that start no git program, in the pinned JDK container + schema validation
+make verify-app-image          # The app tests that need no Node, and the app's JAR, inside its image; CI runs it too
 make record-rule-qualification # Separate hash-checked, asset-dependent qualification
 make verify                    # Isolated HTTP, restart, kill and cold-restore proof
 make verify-upload             # Isolated three-format import proof
