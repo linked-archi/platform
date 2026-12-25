@@ -1,6 +1,6 @@
 # Validation and derivation qualification
 
-Qualification baseline: **19 November 2026 — RDF4J 6.1.0, Java 25**. Use RDF4J `ShaclSail` for validation and an explicit bounded SPARQL CONSTRUCT adapter for derivation. The independent `qualification/rules/` module exercises this choice against pinned public semantic assets and synthetic models. It is **not integrated into the application, catalog, worker or MCP service**.
+Qualification last recorded on **25 December 2026**, with RDF4J 6.1.0 and Java 25. Use RDF4J `ShaclSail` for validation and an explicit bounded SPARQL CONSTRUCT adapter for derivation. The independent `qualification/rules/` module exercises this choice against pinned public semantic assets and synthetic models. It is **not integrated into the application, catalog, worker or MCP service**.
 
 The [machine-readable evidence](../contracts/qualification/rules.json) records the checks, dependency-lock hash, qualification-source hash and outstanding gates. The sibling semantic repository, converter code and private architecture repositories are unchanged.
 

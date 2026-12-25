@@ -1,7 +1,7 @@
 plugins { kotlin("jvm"); application; id("com.gradleup.shadow") }
 application { mainClass.set("org.linkedarchi.platform.LocalPlatformApp") }
 dependencies {
-    implementation("tools.jackson.core:jackson-databind:3.2.1")
+    implementation("tools.jackson.core:jackson-databind")
     implementation("org.eclipse.rdf4j:rdf4j-repository-http")
     implementation("org.eclipse.rdf4j:rdf4j-model")
     implementation("org.eclipse.rdf4j:rdf4j-queryparser-sparql")
