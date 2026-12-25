@@ -14,8 +14,8 @@ build and tests for its packages.
 | 5 | `@linked.archi/graph-view` | `0.1.0` | `linked-archi-platform` on GitLab, `ui/packages/graph-view` |
 | 6 | `@linked.archi/capability-map` | `0.1.0` | `linked-archi-platform` on GitLab, `ui/packages/capability-map` |
 | 7 | `@linked.archi/report-view` | `0.1.1` | `linked-archi-platform` on GitLab, `ui/packages/report-view` |
-| 8 | `@linked.archi/metamodel-engine` | `0.1.1`, since 23 December 2026 | `metamodel-studio` on GitHub, `packages/engine` |
-| 9 | `@linked.archi/metamodel-studio` | `0.3.3`, since 23 December 2026 | `metamodel-studio` on GitHub, repository root |
+| 8 | `@linked.archi/metamodel-engine` | `0.3.4`, since 23 December 2026 | `metamodel-studio` on GitHub, `packages/engine` |
+| 9 | `@linked.archi/metamodel-studio` | `0.3.4`, since 23 December 2026 | `metamodel-studio` on GitHub, repository root |
 | CLI | `@linked.archi/la-gram-git` | `0.1.2` | `la-gram` on GitHub, `packages/la-gram-git` |
 | with la-gram | `@linked.archi/la-gram-canvas` | `0.6.0` | `la-gram` on GitHub, built from the repository; manifest in `packages/la-gram-canvas` |
 | with la-gram | `@linked.archi/la-gram-session` | `0.6.0` | `la-gram` on GitHub, built from the repository; manifest in `packages/la-gram-session` |
@@ -47,8 +47,9 @@ maintainer guide is [Releasing la-gram](https://github.com/linked-archi/la-gram/
 2. Install the tarball in a clean consumer and run the owning repository's tests and relevant consumer
    checks. Review the archive contents and digest before authorizing publication.
 3. Publish that exact tarball to npm. The kernel, la-gram and Metamodel Studio release workflows
-   stage their packages for maintainer approval. An authorized maintainer publishes the platform
-   renderers, Studio engine and diagram viewport with their owning repository's documented procedure.
+   stage their packages for maintainer approval, the Studio engine among them. An authorized
+   maintainer publishes the platform renderers and the diagram viewport with their owning repository's
+   documented procedure.
 4. Download the exact registry version and compare it against the reviewed archive. Install by name
    and version in clean consumers. For Phase C, run the workspace host and la-gram interoperability
    checks, the Portal and static explorer checks, and Studio's kernel checks with the published packages.
@@ -121,18 +122,41 @@ the review that approves la-gram's GitHub Release, and a maintainer approves eac
 with 2FA. The first pair, `0.6.0`, is published. The bootstrap and later release steps are in
 [Releasing la-gram](https://github.com/linked-archi/la-gram/blob/main/RELEASING.md#the-packages-on-npm).
 
-## Metamodel Studio's package
+## Metamodel Studio's packages {#metamodel-studios-package}
 
 `@linked.archi/metamodel-studio` carries the Metamodel Studio's page, its command line and engine,
 and the contract for a page that frames it, as Administration does to edit an extension
-([PD-21](decisions.md#pd-21)). The workspace installs it by exact version, `0.3.3` since
-23 December 2026.
+([PD-21](decisions.md#pd-21)). The workspace installs it by exact version, `0.3.4` since
+25 December 2026.
 
-Studio release tags trigger GitHub Actions to test the Studio, build its two packages and attach
-them to a GitHub release. A reviewer approves the `npm` environment so the workflow can stage the
-npm package's file through trusted publishing, with provenance. A maintainer approves publication
-on npm with 2FA.
+`@linked.archi/metamodel-engine` is the same engine without the page, with TypeScript types, for an
+application with screens of its own ([PD-16](decisions.md#pd-16)). The platform's qualification runs
+write their metamodel sets with it. Since `0.3.4` it is released with the Studio, under the Studio's
+version, and writes the documents that the Studio of that version writes. Before that it had
+versions of its own: `0.1.1` writes as Studio `0.3.2` and `0.3.3` do, and `0.1.0` as Studio `0.2.0`
+to `0.3.1` do.
+
+Studio release tags trigger GitHub Actions to test the Studio and both npm packages, and to attach
+the Studio's npm package and a zip of its page to a GitHub release. A reviewer approves the `npm`
+environment once so the workflow can stage both npm packages through trusted publishing, with
+provenance. A maintainer approves each package on npm with 2FA.
 [The studio's package on npm](https://github.com/linked-archi/metamodel-studio#the-studios-package-on-npm)
+
+`@linked.archi/metamodel-studio@0.3.4` and `@linked.archi/metamodel-engine@0.3.4` were published on
+23 December 2026 from tag `v0.3.4`, commit `b16bb84`, the first tag that released both. The Studio's
+registry tarball is the file attached to the GitHub release byte for byte and has SHA-256
+`c25ba9b878cfb122c7c33fd129d98a66219ce22cec1b3f72d686ef7a40f69f83`. The engine's is the archive that
+the release run tested, byte for byte, and has SHA-256
+`2dad5b1b6a18b9bda68919b519002d4d774e2806fd75fa6beddc03634348fb07`. The provenance of both names the
+release workflow at that tag and commit, and `npm audit signatures` verifies it. Installed by name in
+a clean project, each passes the Studio's kernel checks.
+[Metamodel Studio on npm](https://www.npmjs.com/package/@linked.archi/metamodel-studio/v/0.3.4)
+[Metamodel engine on npm](https://www.npmjs.com/package/@linked.archi/metamodel-engine/v/0.3.4)
+[Release run](https://github.com/linked-archi/metamodel-studio/actions/runs/51453541180)
+
+`0.3.4` writes the same documents as `0.3.3`. It changes the slug that the Studio takes from the file
+names of an imported set, so a set published from files such as `Service_Operations-onto.ttl` can be
+edited to its next revision.
 
 `@linked.archi/metamodel-studio@0.3.3` was published on 23 December 2026 from tag `v0.3.3`, commit
 `353f91d`. The registry tarball is the file attached to the GitHub release byte for byte and has

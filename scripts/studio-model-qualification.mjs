@@ -14,10 +14,10 @@ const require = createRequire(import.meta.url);
 const CONCEPT = 'SupportedElements';
 const studio = require(enginePath);
 const enginePackage = JSON.parse(await readFile(join(dirname(enginePath), 'package.json'), 'utf8'));
-// Engine 0.1.1 writes the documents as Metamodel Studio 0.3.3 does, and 0.3.3 is the studio in the Workspace build
-// that the platform pins. The round trip of the later revision, checked below, depends on that.
+// The engine is released with Metamodel Studio, under the same version, and writes the documents as that studio does.
+// So this is the version of the studio in the Workspace build that the platform pins, and it moves with that pin.
 assert.equal(enginePackage.name, '@linked.archi/metamodel-engine');
-assert.equal(enginePackage.version, '0.1.1');
+assert.equal(enginePackage.version, '0.3.4');
 
 /**
  * The extension, generated with its documents under `baseIri`. A revision of it says what it changes: the
@@ -159,7 +159,8 @@ const revisions = {
 // The Workspace delivery qualification publishes the later revision as revision 2, opens it in the studio and
 // expects "Nothing has changed since revision 2." The studio says that only when importing the documents and
 // generating them again gives them back byte for byte. That needs the studio's wording of its own descriptions,
-// which engine 0.1.1 has (PD-25), and the project's parts made in the order that the studio's import gives them.
+// which the engine of the same version has (PD-25), and the project's parts made in the order that the studio's
+// import gives them.
 const reopened = studio.importer.roundTrip(
   revisions.later.documents.map(({ name, content }) => ({ name, text: content })));
 assert.deepEqual(reopened.files.map(file => file.content).sort(),

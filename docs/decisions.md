@@ -1000,9 +1000,9 @@ what the stored documents do. Since then:
 
 **Consequences.**
 
-- The Workspace pins Metamodel Studio 0.3.3. A revision written by Metamodel Studio 0.3.1 or an earlier release, or
-  by `@linked.archi/metamodel-engine` 0.1.0, still opens there. Opened unchanged, one with a shapes document needs a
-  new version, because the studio words that document's description differently.
+- The Workspace pins Metamodel Studio 0.3.3 or a later release. A revision written by Metamodel Studio 0.3.1 or an
+  earlier release, or by `@linked.archi/metamodel-engine` 0.1.0, still opens there. Opened unchanged, one with a
+  shapes document needs a new version, because the studio words that document's description differently.
 - A hand edit to one of these descriptions is replaced in the next revision made in the studio. The studio does not
   say so: while nothing else has changed, it says only that it words its own descriptions differently. The
   revision rules protect terms, not every statement, so they do not stop the replacement either. The help for
@@ -1013,10 +1013,11 @@ what the stored documents do. Since then:
 - Other text that the studio writes in its own words is still compared, such as the message of each relationship
   shape. A release that words one of those differently would again refuse the revisions that hold the earlier
   wording.
-- With `STUDIO_ENGINE`, the Workspace delivery qualification edits a revision that engine 0.1.1 wrote. That engine
-  writes the documents as Metamodel Studio 0.3.3 does, these descriptions included, so the studio finds that nothing
-  has changed. When the Workspace takes a studio release that writes the documents differently, the qualification
-  needs an engine release that writes them as that studio release does.
+- With `STUDIO_ENGINE`, the Workspace delivery qualification edits a revision that the engine package wrote, and
+  expects the studio to find that nothing has changed. For that, the engine has to write the documents as the studio
+  in the Workspace does, these descriptions included. From 0.3.4 on, the engine package is released with the studio
+  under the same version, so the qualification takes the engine that has the version of the pinned Workspace's
+  studio.
 
 **Alternatives.**
 

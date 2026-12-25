@@ -136,7 +136,7 @@ Workspace page signs out this way for **Sign out** in the Workspace's top bar.
 pins of `config/runtime.env`. It holds the service's JAR, the operator's JAR with the
 [import](#import-a-canonical-model), the model codec with the packages it runs with, and a Workspace build
 made from `WORKSPACE_COMMIT` of the Workspace's repository. That build's version names the commit, as a
-pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.e41f9b690d85`.
+pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.76bb46f58e0b`.
 
 The image brings its own settings: the Git model store and the bundle directory under `/var/lib/linked-archi`,
 the codec, and the [Workspace delivery](#serve-a-pinned-workspace-build) of that build with the codec's kernel

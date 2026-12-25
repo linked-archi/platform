@@ -837,8 +837,8 @@ async function qualifyStudio(browser, model, publication, latest) {
     const stored = before.bundles.find(bundle => bundle.id === latest.id);
 
     // The studio opens revision 2 as the platform keeps it, read through the administrator's session. The documents
-    // of revision 2 were written by scripts/studio-model-qualification.mjs with engine 0.1.1, which writes them as
-    // Metamodel Studio 0.3.3 does, its own descriptions included (PD-25). So the studio says that nothing has
+    // of revision 2 were written by scripts/studio-model-qualification.mjs with the engine of this studio's version,
+    // which writes them as the studio does, its own descriptions included (PD-25). So the studio says that nothing has
     // changed, and it hands nothing over until the documents have a version other than 1.1.0.
     await checks.editNextRevision(admin.workspace, publication.namespace, 2);
     assert(admin.responses.has(`${setsPath}/${latest.id}`), 'Workspace read the index of the latest revision');
