@@ -1,0 +1,70 @@
+# Tells GitHub which Java libraries the platform ships.
+#
+# GitHub reads a repository's npm, Python and Actions dependencies from their files, but it does not
+# read Gradle builds. Without this workflow, Dependabot alerts would never mention a library in the
+# app's or the hosted service's JAR. Build tools and test libraries are left out, because no one who
+# runs the platform gets them. The exception is Gradle itself, which the action always adds.
+#
+# The work is split into two jobs, so that the build's own code never runs in a job that can write to
+# the repository. The first job resolves the libraries and keeps the list as an artifact. The second
+# job sends the list to GitHub, and runs on main only. A pull request that changes this file runs the
+# first job, so that the change is tried before it reaches main.
+name: Dependency graph
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.gradle.kts'
+      - gradle.properties
+      - gradle/wrapper/gradle-wrapper.properties
+      - .github/workflows/dependency-graph.yml
+  pull_request:
+    paths: [.github/workflows/dependency-graph.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-dependency-graph-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No Gradle cache here. CI's check job uses the same key, and the smaller cache of this job
+      # could be saved first and take the place of the one that check needs.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: List the libraries of both JARs
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          dependency-graph: generate-and-upload
+          dependency-graph-include-projects: ':app|:hosted'
+          dependency-graph-include-configurations: runtimeClasspath
+          cache-disabled: true
+          artifact-retention-days: 7
+
+  submit:
+    needs: list
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Send the list to GitHub
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          dependency-graph: download-and-submit
+          cache-disabled: true

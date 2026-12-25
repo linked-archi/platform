@@ -165,9 +165,11 @@ From this directory with JDK 25 installed:
 ```
 
 [GitHub CI](.github/workflows/ci.yml) runs the app tests, application JAR build, contract checks and strict
-documentation build on pull requests and pushes to `main`, and beside them `make verify-starter`, which builds
+documentation build on pull requests and pushes to `main`. Beside them it runs `make verify-starter`, which builds
 the hosted service's image and runs the [starter](examples/starter/README.md) on it, alone and with its page of
-its own. The local Git and RDF4J qualification is in [Branch interoperability](docs/branch-interoperability.md).
+its own, and `make verify-app-image`, which tests the app and builds its JAR the way `make up` does, inside the
+app's image. The local Git and RDF4J qualification is in
+[Branch interoperability](docs/branch-interoperability.md).
 
 No Maven installation or POM is required. The wrapper pins Gradle 9.3.0; the build pins Kotlin
 2.3.21 and RDF4J 6.1.0. Existing `make up`, `make verify`, `make verify-upload` and

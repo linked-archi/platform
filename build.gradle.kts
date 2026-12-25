@@ -17,6 +17,14 @@ subprojects {
         if (path != ":hosted") {
             dependencies {
                 "implementation"(platform("org.eclipse.rdf4j:rdf4j-bom:${property("rdf4jVersion")}"))
+                // RDF4J's BOM sets versions of Jackson, Guava and Apache HttpClient that have published security
+                // advisories. The versions below have the fixes. The hosted service gets them too, because it
+                // depends on :app and Gradle takes the highest version that anything asks for.
+                "implementation"(platform("tools.jackson:jackson-bom:3.3.1"))
+                constraints {
+                    "implementation"("com.google.guava:guava:33.8.0-jre")
+                    "implementation"("org.apache.httpcomponents.client5:httpclient5:5.6.5")
+                }
                 "runtimeOnly"("org.slf4j:slf4j-simple:2.0.17")
                 "testImplementation"(platform("org.junit:junit-bom:5.11.4"))
                 "testImplementation"("org.junit.jupiter:junit-jupiter")

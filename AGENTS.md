@@ -85,6 +85,9 @@ JDK 25, Docker with Compose v2, Python 3, and Node 22.12 or later on the 22.x li
    strict: a warning fails it.
 
 GitHub CI runs the app's tests and JAR, `make qualify-hosted-foundation`, `make verify-contracts` and
-`make docs-build` on pull requests and on pushes to `main`, and beside them `make verify-starter`.
+`make docs-build` on pull requests and on pushes to `main`, and beside them `make verify-starter` and
+`make verify-app-image`, which builds the app inside its image, where there is no Node.
 After every push to `main`, the Documentation workflow publishes the site on GitHub Pages at
-<https://linked-archi.github.io/platform/>.
+<https://linked-archi.github.io/platform/>. When a push to `main` changes a Gradle build file, the
+Dependency graph workflow tells GitHub which Java libraries the app's and the hosted service's JARs
+hold, so that Dependabot alerts cover them: GitHub does not read Gradle builds.

@@ -3,13 +3,13 @@
   "rdf4jVersion": "6.1.0",
   "buildJdkImage": "tomcat:11.0.26-jdk25-temurin-noble@sha256:66187349bb14ae64bd1cc44372447424b8d2a722b1dcc2366310a8a2b47bbeea",
   "buildFiles": {
-    "build.gradle.kts": "b58d7d177ae2c6a7992c5e595aa259cd048b5cfc9f0e397d195dac48122cad4c",
+    "build.gradle.kts": "54e4f1983c9c553bb5a13a4eca92fd736d6d350b2006ee12ea3371a45557c1fd",
     "settings.gradle.kts": "24aaa41ab3f87d4e025bc648ccdf42b04f8323445841b646d21257f65538e686",
     "gradle.properties": "774f6e24567d28fa0576eab6c1ab8f725af223ea9914f2f0fed9a61de03ac378",
     "gradlew": "fb68debc1b1acf8ec55dc0d5e5495e1dedd0bd6b61f304bee61613eeb2bd9b92",
     "gradle/wrapper/gradle-wrapper.properties": "9319699775c0a0366681bfc4432dd60aac45d370f4e85d21995ff42c6aede302",
     "gradle/wrapper/gradle-wrapper.jar": "b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13",
-    "app/build.gradle.kts": "bc49836804c9ae22fda4e7b5a7dedf79726fecd2733e9e523f81875e4a60f537",
+    "app/build.gradle.kts": "5b8a2bf3c7bdaa14ec0665dde05e600da6c7ef2f7b773dd6a34dbbddd9efa351",
     "integration/build.gradle.kts": "587a787ccb24fbd9c8c64fe47aa9d46eb835c37a1d90599c599d34b202addd52",
     "qualification/rules/build.gradle.kts": "1ccfcc745dcc7a84a4e58148abd311a6354557fd659c423b31c182bc83098d78"
   },
