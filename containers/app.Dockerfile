@@ -11,7 +11,9 @@ COPY hosted/build.gradle.kts hosted/
 COPY integration/build.gradle.kts integration/
 COPY qualification/rules/build.gradle.kts qualification/rules/
 COPY app/src app/src
-RUN ./gradlew --no-daemon --console=plain :app:test :app:shadowJar
+# This image has no Node, so the tests that start it are left out here. They run with the host's
+# `./gradlew :app:test`, which CI runs too.
+RUN LINKED_ARCHI_TEST_WITHOUT_NODE=1 ./gradlew --no-daemon --console=plain :app:test :app:shadowJar
 
 FROM ${TOMCAT_IMAGE}
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv \

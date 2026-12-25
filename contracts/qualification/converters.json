@@ -1,9 +1,9 @@
 {
   "schemaVersion": "linked-archi.converter-qualification-report/v1",
   "synthetic": true,
-  "createdAt": "2026-12-15T09:11:56.794819+00:00",
+  "createdAt": "2026-12-25T07:31:28.251372+00:00",
   "java": "openjdk version \"25.0.4.1\" 2026-08-18 LTS",
-  "dependencyLockSha256": "5b95d89bd676c67853eca1310b3577d1980e0fd6e828eba948d9682a322f2879",
+  "dependencyLockSha256": "6264c05ad37bd76810dba647921cd12d77b64017e7cb7f3b56754342a9f6ac06",
   "verifierSha256": "240cacbf69800754002115fef65dc5cd470cfd6f32902e2f95ce6c16714e5254",
   "fixtureSha256": {
     "backstage/catalog.yaml": "4759c29f5dc7fbc53fd21f58fd2b7af2abe199b1dbc7429356666a92f1abb934",

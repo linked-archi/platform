@@ -3,18 +3,18 @@
   "converters": {
     "structurizr": {
       "filename": "structurizr2linkedarchi.jar",
-      "sha256": "b9930c0a0aad2d6630d64a4aa3d28bb22eba1d474e248134af41ad56a66a2594",
-      "version": "1.4.0"
+      "sha256": "29675c20b3c7bff12d80dbc50078e8c0d069b4deb571b2ba57e5551aef2a4003",
+      "version": "1.4.1"
     },
     "backstage": {
       "filename": "backstage2linkedarchi.jar",
-      "sha256": "ddd180fd235f8517e236d7b81575c9df60d7c52c274e91e9e39171a6e28a0b8e",
-      "version": "1.4.0"
+      "sha256": "93eef6116c73f4d6021fd5f27a951388df35b713c040ddd64db72a075a4a1fd1",
+      "version": "1.4.1"
     },
     "leanix": {
       "filename": "leanix2linkedarchi.jar",
-      "sha256": "038da09bd4ac22cb2c73bfcaeeaead341025d5fdb6c9ed18b1eeaa349194737d",
-      "version": "1.4.0"
+      "sha256": "8d7898727408cd9a54dada452deb6059bf1e4508b8fa72a475fdd31195128f58",
+      "version": "1.4.1"
     }
   },
   "semanticAssets": {
@@ -35,18 +35,18 @@
   "sourceObservations": {
     "converters": {
       "structurizr": {
-        "release": "1.4.0",
-        "revision": "a6c664224f5a20db10f086bdab03221886b03106",
+        "release": "1.4.1",
+        "revision": "8b8814e2524e40d66a61415f9144edb3c9f35149",
         "repository": "https://github.com/linked-archi/converters"
       },
       "backstage": {
-        "release": "1.4.0",
-        "revision": "a6c664224f5a20db10f086bdab03221886b03106",
+        "release": "1.4.1",
+        "revision": "8b8814e2524e40d66a61415f9144edb3c9f35149",
         "repository": "https://github.com/linked-archi/converters"
       },
       "leanix": {
-        "release": "1.4.0",
-        "revision": "a6c664224f5a20db10f086bdab03221886b03106",
+        "release": "1.4.1",
+        "revision": "8b8814e2524e40d66a61415f9144edb3c9f35149",
         "repository": "https://github.com/linked-archi/converters"
       }
     },

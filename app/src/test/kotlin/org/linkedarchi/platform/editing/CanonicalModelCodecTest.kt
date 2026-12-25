@@ -12,7 +12,8 @@ import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable
 import org.junit.jupiter.api.io.TempDir
 import org.linkedarchi.platform.Json
 
-// Starts the node program, which the pinned build image does not have: make verify-api-contracts sets the variable.
+// These tests start the node program, which the pinned build image does not have. The app's image build
+// (containers/app.Dockerfile) and make verify-api-contracts set the variable to leave them out.
 @DisabledIfEnvironmentVariable(named = "LINKED_ARCHI_TEST_WITHOUT_NODE", matches = "1")
 class CanonicalModelCodecTest {
     @TempDir
