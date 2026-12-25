@@ -171,8 +171,8 @@ its own, and `make verify-app-image`, which tests the app and builds its JAR the
 app's image. The local Git and RDF4J qualification is in
 [Branch interoperability](docs/branch-interoperability.md).
 
-No Maven installation or POM is required. The wrapper pins Gradle 9.3.0; the build pins Kotlin
-2.3.21 and RDF4J 6.1.0. Existing `make up`, `make verify`, `make verify-upload` and
+No Maven installation or POM is required. The wrapper pins Gradle 9.9.4; the build pins Kotlin
+2.4.21 and RDF4J 6.1.0. Existing `make up`, `make verify`, `make verify-upload` and
 `make verify-api-contracts` commands use the Gradle build inside the pinned JDK container.
 Run `./gradlew clean` once when upgrading an existing checkout, then refresh your IDE as a
 Gradle project. Rule qualification remains a separate asset-dependent command:

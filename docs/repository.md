@@ -10,9 +10,9 @@ This independent Git repository lives at `tools/platform/linked-archi-platform` 
 linked-archi-platform/
 ├── package.json                 Root commands delegating to ui/
 ├── Makefile                     Backend, verification and documentation commands
-├── gradlew / gradlew.bat        Checksum-pinned Gradle 9.3.0 wrapper
+├── gradlew / gradlew.bat        Checksum-pinned Gradle 9.9.4 wrapper
 ├── settings.gradle.kts          app, integration and qualification:rules modules
-├── build.gradle.kts             Kotlin 2.3.21, Java 25, common JVM test/package settings
+├── build.gradle.kts             Kotlin 2.4.21, Java 25, common JVM test/package settings
 ├── gradle.properties            RDF4J version and build JVM settings
 ├── compose.yaml                 App and RDF4J containers and named volumes
 ├── containers/                  Container builds and health checks; hosted.Dockerfile is the hosted service's image
@@ -48,8 +48,10 @@ The platform uses one Gradle multi-project build with Kotlin DSL. Main code live
 `src/main/kotlin`; the existing Java/JUnit tests remain regression checks under `src/test/java`.
 The wrapper downloads a checksum-pinned Gradle distribution. Kotlin and Shadow plugin versions
 are pinned in the root build; `gradle.properties` pins the RDF4J BOM. JDK 25 is required locally.
-The selected versions support that runtime: [Gradle compatibility](https://docs.gradle.org/9.3.0/userguide/compatibility.html)
-and [Kotlin Gradle compatibility](https://kotlinlang.org/docs/gradle-configure-project.html).
+The selected versions support that runtime: [Gradle compatibility](https://docs.gradle.org/9.9.4/userguide/compatibility.html)
+and [Kotlin Gradle compatibility](https://kotlinlang.org/docs/gradle-configure-project.html). For Kotlin 2.4.21,
+Kotlin's page lists Gradle versions up to 9.7.0. Gradle 9.9 is newer, but it is tested with Kotlin 2.4.21 and compiles
+its build scripts with it.
 
 ```mermaid
 flowchart TD

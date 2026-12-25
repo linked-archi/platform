@@ -2,7 +2,7 @@ import java.time.Duration
 
 plugins {
     kotlin("jvm")
-    kotlin("plugin.spring") version "2.3.21"
+    kotlin("plugin.spring") version "2.4.21"
     id("org.springframework.boot") version "4.1.4"
 }
 
