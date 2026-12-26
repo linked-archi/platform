@@ -8,15 +8,15 @@ through an HTTP API.
 People work in the [Linked.Archi Workspace](https://github.com/linked-archi/workspace), which the platform serves: an
 app with an inventory, fact sheets, diagrams, reports and reviews.
 
-The platform runs, and has no release yet. Its image is built from the
-[repository](https://github.com/linked-archi/platform). [Releases and compatibility](releases.md) says what a release
-will hold and what can change from one to the next.
+A release of the platform is an image, and a starter that runs it. The releases and the source are on
+[GitHub](https://github.com/linked-archi/platform). [Releases and compatibility](releases.md) says how to take a release
+and what can change from one to the next.
 
 ## Where to start
 
 | You want to | Read |
 | --- | --- |
-| try the platform on your computer | [Starter](../examples/starter/README.md) |
+| try the platform on your computer | [Start a new installation](releases.md#start-a-new-installation), [Starter](../examples/starter/README.md) |
 | run it for your organisation | [Run the service's image](hosted-foundation.md#run-the-services-image) |
 | add your name, colours and screens, or show the Workspace in a page of your own | [Integrator's guide](integrators-guide.md) |
 | write a program that reads models or proposes changes | [A program with a key](integrators-guide.md#a-program-with-a-key), [Editing API](../contracts/openapi-editing.json) |

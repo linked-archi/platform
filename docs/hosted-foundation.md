@@ -140,18 +140,21 @@ Workspace page signs out this way for **Sign out** in the Workspace's top bar.
 
 ## Run the service's image
 
-`make hosted-image` builds the image `linked-archi-hosted:local` from `containers/hosted.Dockerfile`, with the
-pins of `config/runtime.env`. It holds the service's JAR, the operator's JAR with the
-[import](#import-a-canonical-model), the model codec with the packages it runs with, and a Workspace build
-made from `WORKSPACE_COMMIT` of the Workspace's repository. That build's version names the commit, as a
-pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.6b4bbd8ed1e5`.
+The image of a [release](releases.md) is `ghcr.io/linked-archi/platform`, for amd64 and arm64. The text of the
+release gives its full name, with the digest.
 
-The last stage installs the updates that Ubuntu published after the base image was made. `NOTICE`, in
-`/opt/linked-archi`, says where the licences of everything in the image are.
+The image holds the service's JAR, the operator's JAR with the [import](#import-a-canonical-model), the model codec
+with the packages it runs with, and a Workspace build made from `WORKSPACE_COMMIT` of the Workspace's repository. That
+build's version names the commit, as a pre-release of the version after the Workspace's latest release, such as
+`0.1.1-commit.6b4bbd8ed1e5`. `NOTICE`, in `/opt/linked-archi`, says where the licences of everything in the image are.
 
-`make hosted-image VERSION=0.1.0` builds the image as a version. The two JARs, the service's first log line and the
-image's label `org.opencontainers.image.version` then name it. Without `VERSION`, the JARs are `0.0.0-SNAPSHOT` and
-the label is empty. The image of a [release](releases.md) is built in the same way, for amd64 and arm64.
+In a checkout of the repository, `make hosted-image` builds the image as `linked-archi-hosted:local`, from
+`containers/hosted.Dockerfile` with the pins of `config/runtime.env`. The last stage installs the updates that Ubuntu
+published after the base image was made.
+
+`make hosted-image VERSION=0.1.0` builds the image as a version, as the release workflow does. The two JARs, the
+service's first log line and the image's label `org.opencontainers.image.version` then name it. Without `VERSION`, the
+JARs are `0.0.0-SNAPSHOT` and the label is empty.
 
 The image brings its own settings: the Git model store and the bundle directory under `/var/lib/linked-archi`,
 the codec, and the [Workspace delivery](#serve-a-pinned-workspace-build) of that build with the codec's kernel
@@ -1206,7 +1209,8 @@ The branch API supplies the opaque branch ID and its current `headVersion`.
    `current` (at the delivery), `behind` (at an earlier delivery or a reviewed submission) or `ahead`
    (a commit to submit). A member who may deliver or submit, with full graph read grants, can read it.
 2. The editor starts from that delivered commit, saves the model in la-gram, and pushes a single
-   child commit containing the updated TriG to the bound working ref. For a later edit, start
+   child commit containing the updated TriG to the bound working ref. The
+   [changelog](../CHANGELOG.md) says which la-gram fits a release of the platform. For a later edit, start
    from its newly delivered base. If the working ref still points to a previously reviewed
    submission, the next delivery moves it where the binding sets `start-working-refs`. Otherwise
    its owner can recreate it from that base or replace it with an explicit lease against the

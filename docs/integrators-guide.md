@@ -13,29 +13,33 @@ work in the Workspace, the app the platform serves. Three ways to build on it, a
 
 ## Run the starter
 
-You need Docker with Compose 2.24.4 or later, a checkout of this repository to build the platform's image, and
-the ports 8080 and 8081 free.
+You need Docker with Compose 2.24.4 or later, and the ports 8080 and 8081 free.
 
-1. Build the image, once, in the checkout: `make hosted-image`. The first build takes about a quarter of an hour.
-2. Copy `examples/starter/` to a folder of your own. The copy names the image and does not build it, so it runs
-    outside the checkout.
-3. In the copy, start it and write the sample registry:
+1. Download the starter of a release and unpack it.
+    [Start a new installation](releases.md#start-a-new-installation) has the commands, up to the `cd` into the
+    folder. The folder is yours to change. It names the platform's image and does not build it, so you need no
+    checkout of this repository.
+2. In the folder, start it and write the sample registry:
 
     ```sh
     docker compose up --wait
     docker compose run --rm registry
     ```
 
-    The first command returns once the platform answers, about twenty seconds later. The second writes the
-    tenant, the workspace, the accounts' roles and the sample model's place; run again, it writes nothing.
+    The first command downloads the images, and returns once the platform answers, about twenty seconds after the
+    images are there. The second writes the tenant, the workspace, the accounts' roles and the sample model's
+    place; run again, it writes nothing.
 
-4. Open <http://localhost:8080/workspace/> and sign in as `alex` (password `alex`), the workspace's
+3. Open <http://localhost:8080/workspace/> and sign in as `alex` (password `alex`), the workspace's
     administrator, or as `sam` (`sam`), an editor. **Sign out** at the end of the Workspace's bar also signs out
     of the identity provider, so the other account can sign in with the same browser.
 
 The Workspace opens the sample model, *Acme online shop*, under the name *Acme Architecture*, with a screen
 of the installation's own, **Guidelines**, in its bar. `docker compose down` stops everything and keeps the
 data; `docker compose down --volumes` removes it, and the next start begins again with the sample model.
+
+To try a change that no release has yet, [build the image](../examples/starter/README.md#run-it) in a checkout of
+this repository, and work in a copy of `examples/starter/`.
 
 ## Your name, colours and screens
 
@@ -103,10 +107,12 @@ The Workspace can be one part of a page of your own, beside your own header and 
 `own-ui/` is such a page, *Acme intranet*:
 
 ```sh
-export COMPOSE_FILE=compose.yaml:own-ui/compose.yaml    # on Windows: compose.yaml;own-ui/compose.yaml
+export COMPOSE_FILE=compose.yaml:own-ui/compose.yaml
 docker compose up --wait
 docker compose run --rm registry
 ```
+
+On Windows, a semicolon stands between the two file names.
 
 Open <http://localhost:8080/portal/> and sign in. What makes it work:
 
@@ -221,6 +227,5 @@ folder, your page and your programs use. It says how the version numbers tell yo
 take a newer platform. After that, `delivery.json` names the new Workspace version. Reload your pages and look at your
 screens.
 
-The platform has no releases yet. Its image is built from a commit of this repository, with the Workspace of
-the commit that `config/runtime.env` names, and the Editing API's description is a draft. A route or a payload
-changes in the same commit as its description in `contracts/`.
+The Editing API's description is a draft until version 1.0.0. A route or a payload changes in the same commit as its
+description in `contracts/`. So the description that fits your release is the one at the tag of that release.

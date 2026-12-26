@@ -12,8 +12,7 @@ Report it here also when it is in another part of the platform's image, such as 
 
 ## Which versions get fixes
 
-Fixes go into the latest release only. [Releases and compatibility](docs/releases.md#fixes) says how to take it. Until
-the first release, fixes go into the branch `main`.
+Fixes go into the latest release only. [Releases and compatibility](docs/releases.md#fixes) says how to take it.
 
 ## Parts that are not for production
 

@@ -102,10 +102,12 @@ server at <http://localhost:8080/>, which serves the page under `/portal/` and p
 the platform, which is then reached through it.
 
 ```sh
-export COMPOSE_FILE=compose.yaml:own-ui/compose.yaml    # on Windows: compose.yaml;own-ui/compose.yaml
+export COMPOSE_FILE=compose.yaml:own-ui/compose.yaml
 docker compose up --wait
 docker compose run --rm registry
 ```
+
+On Windows, a semicolon stands between the two file names.
 
 Open <http://localhost:8080/portal/> and sign in: the platform comes back to the page, as
 `linked-archi.web.after-sign-in` says in `own-ui/compose.yaml`. **Sign out** in the Workspace's bar comes back to
