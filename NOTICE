@@ -10,7 +10,8 @@ Its builds also carry the work of others:
   - the npm packages of the model codec. model-codec/dist/third-party-licences.txt lists them with their licences.
     One of them is @linked.archi/kernel, whose metamodel files are under Creative Commons licences, as its NOTICE
     says;
-  - in workspace/, the package of the Linked.Archi Workspace, with its own LICENSE and NOTICE;
+  - in workspace/, the package of the Linked.Archi Workspace, with its own LICENSE and NOTICE. Its
+    dist/third-party-licences.txt lists the npm packages in it with their licences;
   - Node.js, under the licences in node-LICENSE;
   - the Eclipse Temurin Java runtime, under the licences in /opt/java/openjdk/legal/. Its source code is published
     at https://adoptium.net/;

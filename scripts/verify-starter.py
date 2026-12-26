@@ -206,6 +206,12 @@ def check_the_platform(browser):
     delivery = browser.json("/workspace/delivery.json")
     expect(all(delivery.get(key) for key in ("version", "build", "metamodel")), f"delivery.json is {delivery}")
     ok(f"signed out: /health, /workspace/delivery.json (Workspace {delivery['version']})")
+    status, _, headers, licences = browser.get(delivery["build"] + "third-party-licences.txt")
+    content_type = headers.get("Content-Type", "").replace(" ", "").lower()
+    expect(status == 200 and content_type == "text/plain;charset=utf-8",
+           f"the licences of the Workspace's packages answered {status}, {content_type}")
+    expect(b"\n@vue/runtime-core " in licences, "the list of the Workspace's packages lacks @vue/runtime-core")
+    ok("signed out: the licences of the npm packages in the Workspace's build, as text")
     for path in ("/api/v1/session", "/workspace/extension/extension.js"):
         status, _, _, _ = browser.get(path, follow=False)
         expect(status == 401, f"{path} answered {status} signed out")
