@@ -1,8 +1,16 @@
 # Hosted foundation
 
-The `hosted/` Spring Boot service provides the F01 workspace registry. PostgreSQL stores tenants, workspace
-roles and server-owned audit events. The existing `app/` still starts the upload prototype and the Editing
-API qualification service.
+The hosted service is the platform that people sign in to. It keeps workspaces with their members and models, takes
+changes through a review, publishes versions, and serves the Linked.Archi Workspace. This page describes how to run
+the service, and each of its parts with its settings and requests.
+
+- To try it on one computer, use the [starter](../examples/starter/README.md).
+- To run it for an organisation, begin with [Run the service's image](#run-the-services-image).
+- To add your own look, screens, page or program, read the [integrator's guide](integrators-guide.md).
+
+The service is a Spring Boot application in `hosted/`. PostgreSQL holds the workspaces, their members and access, the
+published metamodel sets and the audit trail. The models are in Git repositories of the service's own, or in RDF4J. The
+code that stores, changes and reviews models is in `app/`, which also holds the upload prototype.
 
 ## Run the qualification
 
@@ -1421,7 +1429,7 @@ screen of the installation's own, to copy.
 
 `GET /workspace/delivery.json` says where this installation's Workspace build and bundled metamodel set
 are. It needs no session, as the files it names, and is described by
-`contracts/schemas/workspace-delivery.schema.json`:
+[its schema](../contracts/schemas/workspace-delivery.schema.json):
 
 ```json
 {

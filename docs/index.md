@@ -1,37 +1,61 @@
 # Linked.Archi Platform
 
-The current platform is a **local upload-and-explore prototype** with a modular Vue workspace, a Kotlin API, background conversion/validation and snapshot workers, and RDF4J storage. This documentation distinguishes that implementation from the planned shared, authenticated platform.
+The platform keeps an organisation's architecture models in one place, so that people and programs can work on them
+together. It signs people in with the organisation's identity provider and checks every change against the model's
+metamodel. A curator reviews the change and publishes it as a new version of the model. Programs use the same models
+through an HTTP API.
 
-## Which page should I open?
+People work in the [Linked.Archi Workspace](https://github.com/linked-archi/workspace), which the platform serves: an
+app with an inventory, fact sheets, diagrams, reports and reviews.
 
-| Address | What runs there | Start command |
-| --- | --- | --- |
-| <http://127.0.0.1:5174/> | Current Vue workspace: imports, graphs, capability maps and reports | `npm run dev` |
-| <http://127.0.0.1:18082/> | Java backend, `/api` routes and the earlier static upload interface | `make up` |
-| <http://127.0.0.1:18080/rdf4j-server/repositories/linked-archi> | RDF4J repository endpoint; not a workspace UI | `make up` |
-| <http://127.0.0.1:8000/> | This MkDocs documentation site | `make docs` |
+The platform runs, and has no release yet. Its image is built from the
+[repository](https://github.com/linked-archi/platform).
 
-Run commands from `tools/platform/linked-archi-platform`. Install frontend dependencies once with `npm run setup`. See [local development](local-development.md) for backend prerequisites and [documentation setup](documentation.md) for the separate documentation environment.
+## Where to start
 
-The Vue workspace proxies `/api` to port 18082. The older page and Vue therefore use the same backend imports. The backend does **not** serve the Vue build yet; opening port 18082 will not show the new workspace.
-
-## Start here
-
-- [Repository and runtime](repository.md): directories, entry points, ports, module boundaries and data flow, with Mermaid diagrams.
-- [Integrator's guide](integrators-guide.md): building on the hosted platform: the starter, the Workspace with your name, colours and screens, a page of your own, and programs with a key.
-- [Vue workspace guide](../ui/README.md): import formats, source views, live search, fullscreen, exports and standalone viewer.
-- [Backend and API](../app/README.md): HTTP routes, workers and storage limits.
-- [Requirements](requirements.md) and [target architecture](architecture.md): the proposed full platform.
-
-## Implemented versus planned
-
-| Implemented locally | Still planned |
+| You want to | Read |
 | --- | --- |
-| ArchiMate Exchange, BPMN and PlantUML uploads | Remaining converter inputs and direct RDF upload/integration |
-| Offline SHACL validation during imports | Editable validation/derivation catalogs and execution workbenches |
-| Persistent RDF4J imports and matching graph snapshots | Tenant/workspace authorization, OIDC and durable distributed jobs |
-| Vue graph explorer, capability maps and inventory reports | Shared query/visualization catalogs and hosted MCP integration |
-| Browser-local capability-view definitions and exports | Cloud deployment and coordinated production recovery |
-| Portable projector, graph core and standalone viewer | Semantic model editing and modeller integration: the editing track, now planned beside V1 |
+| try the platform on your computer | [Starter](../examples/starter/README.md) |
+| run it for your organisation | [Run the service's image](hosted-foundation.md#run-the-services-image) |
+| add your name, colours and screens, or show the Workspace in a page of your own | [Integrator's guide](integrators-guide.md) |
+| write a program that reads models or proposes changes | [A program with a key](integrators-guide.md#a-program-with-a-key), [Editing API](../contracts/openapi-editing.json) |
+| change the platform itself | [Repository and runtime](repository.md) |
+| know why it is built the way it is | [Decision register](decisions.md) |
 
-Snapshot source positions reproduce available coordinates, not full ArchiMate symbols, styles or connection routing. BPMN DI and UML-specific source-diagram layouts still require adapters. All current platform services are local prototypes; the planned architecture diagrams are not claims of deployed services.
+## What runs today
+
+### The hosted service
+
+This is the platform that people sign in to. One image holds the service, the Workspace it serves and the program that
+reads and validates models. The service needs a PostgreSQL database and an OpenID Connect identity provider, and it keeps
+the models in Git repositories of its own or in RDF4J. [Hosted foundation](hosted-foundation.md) describes how to run it
+and what each part does:
+
+| Part | Described in |
+| --- | --- |
+| Signing in and out with your identity provider | [Run with your issuer and database](hosted-foundation.md#run-with-your-issuer-and-database), [Sign-out](hosted-foundation.md#sign-out) |
+| Workspaces with members, roles, access to models, and invitations | [Manage members and model access](hosted-foundation.md#manage-members-and-model-access) |
+| Models: importing them, and reading any version as RDF | [Import a canonical model](hosted-foundation.md#import-a-canonical-model), [Bind published models to workspaces](hosted-foundation.md#bind-published-models-to-workspaces) |
+| Changes with validation, a review and publication | [Enable hosted editing](hosted-foundation.md#enable-hosted-editing), [Read a branch's History](hosted-foundation.md#read-a-branchs-history) |
+| Branches and merges | [Branch interoperability](branch-interoperability.md), [Resolve a hosted merge conflict](hosted-foundation.md#resolve-a-hosted-merge-conflict) |
+| Metamodels of your own | [Publish a metamodel set for a workspace](hosted-foundation.md#publish-a-metamodel-set-for-a-workspace) |
+| Work through a Git host, with la-gram | [Connect a hosted Git repository](hosted-foundation.md#connect-a-hosted-git-repository) |
+| Keys for programs | [Give a program a key](hosted-foundation.md#give-a-program-a-key) |
+| The Workspace's page, and an extension of it | [Serve a pinned Workspace build](hosted-foundation.md#serve-a-pinned-workspace-build), [Extend the Workspace page](hosted-foundation.md#extend-the-workspace-page) |
+| Backups | [Back up and restore](hosted-foundation.md#back-up-and-restore) |
+
+### The upload prototype
+
+This is a separate prototype for trying out how models are converted and explored. It runs on one computer. It converts
+ArchiMate Model Exchange, BPMN and PlantUML files to RDF, validates them, stores them in RDF4J, and shows them as a
+relationship graph, capability maps and reports. It has no sign-in and is for test models only, and it shares no models
+with the hosted service.
+
+[Local development](local-development.md) starts it. The [Vue workspace guide](../ui/README.md) describes its app in the
+browser, and [Backend and API](../app/README.md) its API and workers.
+
+## What is planned
+
+The [requirements](requirements.md) and the [target architecture](architecture.md) describe a larger platform:
+connectors that fetch models on a schedule, catalogues of queries, visualizations and rules, and a read-only MCP service
+for AI clients. The pages under *Planned platform* are requirements and proposals, not a description of what runs.

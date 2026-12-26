@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Linked.Archi Phase B editing API draft",
+    "title": "Linked.Archi Editing API",
     "version": "0.1.0",
     "description": "Backend-neutral draft for branch-aware editing, immutable model versions and reviewed publication. The hosted service uses an OIDC session with CSRF protection, or a service principal's key on the routes that list it. The loopback qualification service uses bearer credentials. Hosted Git routes use repository bindings configured by the operator."
   },

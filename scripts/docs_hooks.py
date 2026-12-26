@@ -9,11 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDES = ("ui/README.md", "app/README.md", "integration/README.md", "examples/starter/README.md")
 PUBLIC_CONTRACTS = (
     "contracts/openapi-local.json",
+    "contracts/openapi-editing.json",
     "contracts/schemas/common.schema.json",
     "contracts/schemas/adapter.schema.json",
     "contracts/schemas/dataset.schema.json",
     "contracts/schemas/run.schema.json",
     "contracts/schemas/package.schema.json",
+    "contracts/schemas/model-version-manifest.schema.json",
+    "contracts/schemas/workspace-delivery.schema.json",
     "contracts/examples/package/manifest.json",
     "contracts/qualification/converters.json",
     "contracts/qualification/rules.json",

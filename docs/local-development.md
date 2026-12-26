@@ -1,6 +1,6 @@
 # Local platform development
 
-The Vue workspace on 5174 provides the current upload, graph, capability-map and report UI. The Kotlin app on 18082 provides the API, an earlier static UI, an import/conversion/validation worker and a separate snapshot worker. See the [repository and runtime map](repository.md) for directories, ports and Mermaid diagrams. RDF4J Server 6.1.0 runs on Tomcat 11 and Java 25 with a persistent NativeStore repository. Both prototype ports bind to loopback. The separate [hosted foundation](hosted-foundation.md) uses OIDC and PostgreSQL for workspace metadata.
+The Vue workspace on 5174 provides the current upload, graph, capability-map and report UI. The Kotlin app on 18082 provides the API, an earlier static UI, an import/conversion/validation worker and a separate snapshot worker. See the [repository and runtime map](repository.md) for directories, ports and Mermaid diagrams. RDF4J Server 6.1.0 runs on Tomcat 11 and Java 25 with a persistent NativeStore repository. Both prototype ports bind to loopback. The [hosted service](hosted-foundation.md) is separate from this prototype, and the [starter](../examples/starter/README.md) runs it on one computer.
 
 Local startup and the isolated HTTP/NativeStore proof have passed. `RDF4J_PORT=18081 make up` started an empty repository, and `make verify` completed term/query checks, transactions, clean restart, recovery after a fresh acknowledged commit followed by `SIGKILL`, and cold restore into a separate volume. All stages retained 157 canonical statements plus 37 synthetic/state statements across 13 contexts. Test resources were removed successfully; the development repository stayed healthy and unchanged. The separate RDF4J 6.0.0 converter/MemoryStore proof also passed. See [discovery evidence](discovery.md) for exact results and remaining checks.
 
@@ -22,9 +22,18 @@ The HTTP harness consumes the converter's emitted RDF. It does not upgrade the c
 
 ## Start and stop
 
+| Address | What runs there | Start command |
+| --- | --- | --- |
+| <http://127.0.0.1:5174/> | The Vue workspace: imports, graphs, capability maps and reports | `npm run dev` |
+| <http://127.0.0.1:18082/> | The backend: the `/api` routes and the earlier static upload page | `make up` |
+| <http://127.0.0.1:18080/rdf4j-server/repositories/linked-archi> | The RDF4J repository's endpoint, not a page to open | `make up` |
+
+The Vue workspace passes its requests for `/api` to port 18082, so it and the earlier page show the same imports. The
+backend does not serve the Vue workspace: port 18082 shows the earlier page only.
+
 For the new Vue workspace, run `npm run setup` and `npm run dev` from the platform directory, then open `http://127.0.0.1:5174/`. These commands use Node/npm and do not require the backend for synthetic examples. For persistent imports, start the backend below and choose **Import model** in Vue; it supports ArchiMate Exchange XML, BPMN and PlantUML. Stop with Ctrl+C; use `npm run dev -- --port 5175` if that port is occupied. See the [UI README](../ui/README.md) for tests and connection options. The commands below start the separate upload API and RDF4J services.
 
-Run these commands from `tools/platform/linked-archi-platform`:
+Run these commands from the root of the repository:
 
 ```sh
 make up

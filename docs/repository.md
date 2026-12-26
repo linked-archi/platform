@@ -2,7 +2,7 @@
 
 The [contracts and compatibility guide](contracts.md) covers `contracts/`, the dependency lock in `config/adapters.lock.json`, and the verification commands for future API and registry work.
 
-This independent Git repository lives at `tools/platform/linked-archi-platform` in the broader Linked.Archi workspace. Paths below are relative to that repository. This page describes the implementation running today; the [target architecture](architecture.md) describes the future shared platform.
+Paths below are relative to the repository. In the Linked.Archi workspace, the folder that holds the projects' checkouts beside each other, it is at `tools/platform/linked-archi-platform`. This page describes what runs today: the [hosted service](hosted-foundation.md), and the upload prototype, which is separate from it. The [target architecture](architecture.md) describes the larger platform that is planned.
 
 ## Directory map
 
@@ -11,7 +11,7 @@ linked-archi-platform/
 ├── package.json                 Root commands delegating to ui/
 ├── Makefile                     Backend, verification and documentation commands
 ├── gradlew / gradlew.bat        Checksum-pinned Gradle 9.9.4 wrapper
-├── settings.gradle.kts          app, integration and qualification:rules modules
+├── settings.gradle.kts          app, hosted, integration and qualification:rules modules
 ├── build.gradle.kts             Kotlin 2.4.21, Java 25, common JVM test/package settings
 ├── gradle.properties            RDF4J version, the JARs' version and build JVM settings
 ├── gradle/                      The wrapper's pin, and the script that puts the libraries' licences into the JARs
@@ -19,10 +19,15 @@ linked-archi-platform/
 ├── compose.yaml                 App and RDF4J containers and named volumes
 ├── containers/                  Container builds and health checks; hosted.Dockerfile is the hosted service's image
 ├── config/                      Runtime pins and RDF4J repository configuration
+├── hosted/                      The hosted service: sign-in, workspaces, members, access, and the routes over the models
+│   └── src/main/resources/      Its settings, the database's migrations and the pages it serves
+├── model-codec/                 Node program that reads, validates, merges and writes models with the kernel
+├── contracts/                   API descriptions, JSON Schemas and synthetic examples
 ├── app/
 │   ├── build.gradle.kts         Kotlin API application and executable JAR
 │   └── src/main/
-│       ├── kotlin/org/linkedarchi/platform/   Routes, imports, snapshots and RDF access
+│       ├── kotlin/org/linkedarchi/platform/   The prototype's routes, imports, snapshots and RDF access
+│       │   └── editing/         Model stores in Git and RDF4J, change sets, reviews and merges, used by the hosted service
 │       └── resources/web/       Earlier static upload/graph interface on 18082
 ├── ui/
 │   ├── apps/portal/             Current Vue workspace on 5174
@@ -58,7 +63,12 @@ its build scripts with it.
 
 ```mermaid
 flowchart TD
-    Wrapper[Gradle wrapper / Kotlin DSL] --> App[":app — Kotlin HTTP API and workers"]
+    Wrapper[Gradle wrapper / Kotlin DSL] --> App[":app — Kotlin HTTP API and workers, model stores"]
+    Wrapper --> Hosted[":hosted — the hosted service"]
+    Hosted -->|project dependency: model stores, change sets, reviews| App
+    Hosted --> HostedJar[Executable hosted JAR]
+    HostedJar --> HostedImage[Hosted service's image]
+    Jar -->|operator's import tool| HostedImage
     Wrapper --> Proof[":integration — Kotlin HTTP proof"]
     Wrapper --> Rules[":qualification:rules — Kotlin rule qualification"]
     Proof -->|project dependency: mapping and comparison| App
@@ -107,6 +117,26 @@ source-file experiment; it is not part of the Gradle build or runtime.
 
 ## Current processes and ports
 
+### The hosted service
+
+```mermaid
+flowchart LR
+    Browser[Browser] --> Proxy[HTTPS reverse proxy]
+    Program[Program with a key] --> Proxy
+    Proxy --> Service["Hosted service / Java 25<br/>port 8080 of its container"]
+    Browser -->|sign-in| Identity[Identity provider]
+    Service -->|OpenID Connect| Identity
+    Service --> Codec["Model codec<br/>Node child process"]
+    Service --> Database[("PostgreSQL<br/>workspaces, access, metamodel sets, audit")]
+    Service -->|git child process| Git[("Git model store<br/>in the data volume")]
+    Service -->|HTTP| RDF[("RDF4J server<br/>for models that are kept there")]
+    Service -->|SSH| Host["Git host<br/>for models that are bound to it"]
+```
+
+The service's image (`containers/hosted.Dockerfile`, `make hosted-image`) listens on port 8080 inside its container. The [starter](../examples/starter/README.md) publishes it on `127.0.0.1:8080` and its development identity provider on `127.0.0.1:8081`, with PostgreSQL inside the Compose network only. It has no reverse proxy, RDF4J server or Git host.
+
+### The upload prototype
+
 ```mermaid
 flowchart LR
     Browser[Browser] --> Vue["Vue workspace / Vite<br/>127.0.0.1:5174"]
@@ -125,8 +155,6 @@ flowchart LR
 ```
 
 The workers run inside the app container; they are not separate Compose services. Vite and MkDocs run as host development processes. Inside the Docker network the app connects to `http://rdf4j:8080/rdf4j-server`; host port 18080 is a separate published binding. Changing `RDF4J_PORT` does not change the internal service address. The optional standalone explorer uses port 5175 by default and can run without the API or RDF4J once its JSON files exist.
-
-The hosted service's image (`containers/hosted.Dockerfile`, `make hosted-image`) listens on port 8080 inside its container. The [starter](../examples/starter/README.md) publishes it on `127.0.0.1:8080` and its development identity provider on `127.0.0.1:8081`, with PostgreSQL inside the Compose network only.
 
 The earlier interface is in `app/src/main/resources/web/`. The new interface is in `ui/apps/portal/`. Keeping both explains why 18082 and 5174 show different pages while using the same imported models. Production serving of the Vue build under the API origin remains a deployment task.
 
@@ -152,8 +180,8 @@ The earlier interface is in `app/src/main/resources/web/`. The new interface is 
 | Sign-in and sign-out of the hosted service, the page that sign-in lands on, the signed-out page, the page of a sign-in that did not succeed, the answer to a request without a session | `hosted/src/main/kotlin/org/linkedarchi/platform/hosted/HostedPlatformApp.kt`, `HostedSignOut.kt`, `HostedSignInHandler` in `HostedInvitationPages.kt` |
 | The hosted service's image | `containers/hosted.Dockerfile`, its pins in `config/runtime.env` |
 | The starter installation | `examples/starter/` |
-| Current runtime documentation | This page and [local development](local-development.md) |
-| Future tenant/authentication/MCP architecture | [Target architecture](architecture.md) |
+| Current runtime documentation | This page, [hosted foundation](hosted-foundation.md) and [local development](local-development.md) |
+| Planned connectors, catalogues and MCP service | [Target architecture](architecture.md) |
 
 ## Portable visualization modules
 
@@ -178,7 +206,7 @@ flowchart TD
     Pair --> Static
 ```
 
-The portal owns platform IO. The Vue graph host accepts callbacks for remote search and neighbourhood loading; the graph core and renderer know neither API URLs nor tenants. Both hosts use the same graph core and engine. Packages remain private until licensing, attribution and publication work is completed; modularity does not itself mean they are already open source.
+The portal owns platform IO. The Vue graph host accepts callbacks for remote search and neighbourhood loading; the graph core and renderer know neither API URLs nor tenants. Both hosts use the same graph core and engine. The contracts, graph core, graph engine, graph view, capability map and report view are [published on npm](npm-releases.md). The adapters and the two apps are used in this repository only.
 
 ## Import to exploration
 
@@ -218,6 +246,10 @@ Import readiness and snapshot readiness are separate. A snapshot failure leaves 
 
 ## What is persisted
 
+The hosted service keeps its data in PostgreSQL and in its model store. [Back up and restore](hosted-foundation.md#back-up-and-restore) lists what is in each.
+
+The upload prototype keeps its data here:
+
 | Location | Contents | Lifecycle |
 | --- | --- | --- |
 | `app-data:/var/linked-archi/imports/{id}/` | Original source, `model.trig`, reports when emitted, logs, metadata, runtime/graph manifests, retained semantic files and source/hash manifests | Retained across container restart/rebuild |
@@ -234,6 +266,6 @@ The default repository is `linked-archi`. Stored contexts use `https://model.loc
 
 The snapshot reader accepts up to 100,000 elements and 300,000 relationships with a 64 MiB limit per JSON file. Drawing starts at 100 elements and is capped at 500 elements/occurrences and 1,000 edges. Server neighbourhood/capability responses are separately capped at 500 nodes and 1,500 edges; import search returns up to 25 matches. These are different limits: a bounded drawing does not mean only 100 entities were imported.
 
-Conversion and offline validation are implemented. The separate [hosted foundation](hosted-foundation.md)
-provides OIDC sessions and PostgreSQL workspace metadata. Model and import authorization, shared catalogs,
-direct RDF acquisition and hosted MCP remain planned. This Compose file runs the upload prototype and RDF4J.
+These are limits of the upload prototype, which the `compose.yaml` of this repository runs with RDF4J. The prototype has
+no sign-in and no access control. The [hosted service](hosted-foundation.md) has both, and does not read the prototype's
+imports. Connectors that acquire models, shared catalogues and a hosted MCP service are planned.

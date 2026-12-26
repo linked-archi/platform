@@ -1,10 +1,10 @@
 # Maintaining the documentation
 
-The site is built with MkDocs Material. Edit Markdown in `docs/`; the Vue, backend and integration READMEs are also published directly from their canonical locations. There is no second hand-maintained copy of those guides.
+The site is built with MkDocs Material. Edit Markdown in `docs/`; the READMEs of the starter, the Vue workspace, the backend and the integration harness are also published directly from their canonical locations. There is no second hand-maintained copy of those guides.
 
 ## Run and build
 
-From `tools/platform/linked-archi-platform`:
+From the root of the repository:
 
 ```sh
 make docs-setup    # Create .local/docs-venv and install pinned documentation tools
@@ -58,16 +58,16 @@ flowchart LR
 
 ## Content boundaries
 
-- **Running today** describes code that is implemented and local workflows that can be executed.
-- **Planned platform** contains requirements and proposals, including tenant authentication, catalogs, cloud deployment and MCP integration.
+- **Running today** describes what is built and can be run, in three groups: the hosted service, the upload prototype, and development and qualification.
+- **Planned platform** contains requirements and proposals, including connectors, catalogs, cloud deployment and MCP integration.
 - **Decisions** holds the [decision register](decisions.md), with each decision's status and reasons, and preserves superseded evaluations without presenting them as the selected runtime.
 
 Update [repository and runtime](repository.md), the relevant module guide and the API table when changing ownership, routes, ports, storage or user-visible behaviour. Keep diagrams alongside those pages. Do not present a proposed component as deployed or infer that passing synthetic tests proves every production requirement.
 
 ## Build inputs and links
 
-`scripts/docs_hooks.py` adds only `ui/README.md`, `app/README.md` and `integration/README.md` as virtual MkDocs pages. It rewrites links between published Markdown pages while preserving their original repository paths in source. Source-code and sibling-workspace references are displayed as paths in the generated site; they are not broken website links or copied source files.
+`scripts/docs_hooks.py` adds only `examples/starter/README.md`, `ui/README.md`, `app/README.md` and `integration/README.md` as virtual MkDocs pages. It rewrites links between published Markdown pages while preserving their original repository paths in source. Source-code and sibling-workspace references are displayed as paths in the generated site; they are not broken website links or copied source files.
 
-Only `docs/`, those three explicit guides and the nine public contract files listed in `scripts/docs_hooks.py` are published. The contract files provide downloadable OpenAPI, schemas, a synthetic example manifest and synthetic converter and rule qualification evidence. `.local/`, model uploads, Docker volumes, snapshots and sibling/private reference repositories are not build inputs. Keep model data, credentials and proprietary notes out of these public-facing documentation sources. A local build publishes nothing. Only the Documentation workflow publishes the site ([Publishing](#publishing)).
+Only `docs/`, those four guides and the contract files listed in `scripts/docs_hooks.py` are published. The contract files are the API descriptions, schemas, a synthetic example manifest and synthetic converter and rule qualification evidence. A link to a contract file that is not in the list is shown as a path. `.local/`, model uploads, Docker volumes, snapshots and sibling/private reference repositories are not build inputs. Keep model data, credentials and proprietary notes out of these public-facing documentation sources. A local build publishes nothing. Only the Documentation workflow publishes the site ([Publishing](#publishing)).
 
 The build uses strict mode. Before committing documentation, run `make docs-build`, inspect the changed diagrams, and check that navigation and local links work. Generated HTML remains ignored under `.local/docs-site/`.

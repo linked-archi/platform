@@ -221,7 +221,7 @@ What your folder, page and programs use:
 | What | Described in |
 | --- | --- |
 | The API under `/api/v1/` | [Editing API](../contracts/openapi-editing.json) |
-| `GET /workspace/delivery.json` | `contracts/schemas/workspace-delivery.schema.json` |
+| `GET /workspace/delivery.json` | [Its schema](../contracts/schemas/workspace-delivery.schema.json) |
 | The extension folder: `extension.css`, `extension.js` with `configure` and `mounted` | [Extend the Workspace page](hosted-foundation.md#extend-the-workspace-page) |
 | The Workspace's configuration, events and theme properties | the Workspace's [guide to embedding](https://github.com/linked-archi/workspace/blob/main/docs/embedding.md) |
 | The service's settings | [Hosted foundation](hosted-foundation.md) |

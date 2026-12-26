@@ -1,5 +1,5 @@
 site_name: Linked.Archi Platform
-site_description: Current implementation, local development and platform roadmap
+site_description: How to try, run, extend and develop the Linked.Archi platform, and what is planned
 # The address the site is published at. The Documentation workflow sets DOCS_SITE_URL to the
 # address GitHub Pages reports. When the variable is not set, as in `make docs` and
 # `make docs-build`, the site is built to be served from the root of its host.
@@ -49,24 +49,27 @@ extra_css:
 nav:
   - Overview: index.md
   - Running today:
-      - Repository and runtime: repository.md
-      - Local development: local-development.md
-      - Vue workspace guide: ui/README.md
-      - Backend and API: app/README.md
-      - Graph snapshots and exploration: snapshots.md
-      - Visualization modules: ui-modules.md
-      - Publishing npm packages: npm-releases.md
-      - RDF4J: rdf4j.md
-      - Verification evidence: discovery.md
-      - Contracts and compatibility: contracts.md
-      - Branch interoperability: branch-interoperability.md
-      - Hosted foundation: hosted-foundation.md
-      - Starter installation: examples/starter/README.md
-      - Integrator's guide: integrators-guide.md
-      - Converter qualification: converter-qualification.md
-      - RDF dataset compatibility: rdf-compatibility.md
-      - Validation and derivation qualification: rule-qualification.md
-      - HTTP integration harness: integration/README.md
+      - The hosted service:
+          - Starter installation: examples/starter/README.md
+          - Integrator's guide: integrators-guide.md
+          - Hosted foundation: hosted-foundation.md
+          - Branch interoperability: branch-interoperability.md
+      - The upload prototype:
+          - Local development: local-development.md
+          - Vue workspace guide: ui/README.md
+          - Backend and API: app/README.md
+          - Graph snapshots and exploration: snapshots.md
+          - Visualization modules: ui-modules.md
+          - RDF4J: rdf4j.md
+      - Development and qualification:
+          - Repository and runtime: repository.md
+          - Contracts and compatibility: contracts.md
+          - Publishing npm packages: npm-releases.md
+          - Converter qualification: converter-qualification.md
+          - RDF dataset compatibility: rdf-compatibility.md
+          - Validation and derivation qualification: rule-qualification.md
+          - HTTP integration harness: integration/README.md
+          - Verification evidence: discovery.md
   - Planned platform:
       - Requirements: requirements.md
       - Target architecture: architecture.md
