@@ -5,7 +5,8 @@ The image is the one `make hosted-image` builds; `make verify-starter` builds it
 project of its own, removed with its volumes at the end, so a starter of one's own keeps its data. It needs the
 ports 8080 and 8081 of this computer. What a browser draws is not checked here: the page, its extension, the
 sign-in through the development identity provider, the API with the session, and signing out of the platform and
-of the identity provider are.
+of the identity provider are. So are the commands for a backup and a restore in docs/hosted-foundation.md, which are
+run as they are written there.
 """
 
 import argparse
@@ -16,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -58,6 +60,18 @@ def compose(files, image, *arguments, capture=False):
     return result
 
 
+def shell(files, image, commands, folder):
+    """Runs shell commands of the documentation in `folder`, where they write and read their files. The environment
+    gives them the starter's files and this run's project, so they never reach a starter of one's own."""
+    environment = dict(os.environ, PLATFORM_IMAGE=image, COMPOSE_PROJECT_NAME=PROJECT,
+                       COMPOSE_FILE=os.pathsep.join(str(STARTER / name) for name in files.split(os.pathsep)))
+    print(f"$ sh -e, in a folder of its own, with COMPOSE_PROJECT_NAME={PROJECT}\n{commands}", end="", flush=True)
+    result = subprocess.run(["sh", "-e", "-c", commands], cwd=folder, env=environment, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    print(result.stdout, end="", flush=True)
+    expect(result.returncode == 0, f"the commands ended with {result.returncode}")
+
+
 class StayHere(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, url):
         return None
@@ -95,6 +109,12 @@ class Browser:
         status, _, _, body = self.get(url)
         expect(status == 200, f"GET {url} answered {status}")
         return json.loads(body)
+
+    def send(self, method, url, body, session):
+        """A page's request that changes something, with the session's CSRF token."""
+        status, _, _, _ = self.request(method, url, data=json.dumps(body).encode(), headers={
+            "Content-Type": "application/json", session["csrfHeader"]: session["csrfToken"]})
+        expect(status in (200, 201), f"{method} {url} answered {status}")
 
     def sign_in(self, user, password, start):
         """Opens the page `start` signed out and signs in through the identity provider's form. Returns the address
@@ -229,6 +249,48 @@ def check_the_platform(browser):
     ok("sam signs in through a link to the model and comes back to it, then signs out, in the same browser")
 
 
+def commands_for_a_backup():
+    """The commands that docs/hosted-foundation.md gives for a backup, and those for a restore."""
+    page = (ROOT / "docs" / "hosted-foundation.md").read_text(encoding="utf-8")
+    section = page.partition("\n## Back up and restore\n")[2].partition("\n## ")[0]
+    commands = re.findall(r"^```sh\n(.*?)^```$", section, flags=re.DOTALL | re.MULTILINE)
+    expect(len(commands) == 2, f"docs/hosted-foundation.md has {len(commands)} lists of commands for a backup, not 2")
+    return commands
+
+
+def check_a_backup(files, image):
+    """Backs the starter up, changes it, restores it and compares. The workspace's name is in the database, and the
+    model's branches are in the model store. Neither the seed nor the sample model makes the ones compared here."""
+    def alex():
+        browser = Browser()
+        browser.sign_in("alex", "alex", "/workspace/")
+        return browser, signed_in(browser, "alex")
+
+    def state(browser):
+        workspace = browser.json(f"{API}/workspaces/architecture")
+        branches = browser.json(f"{API}/models/shop/branches")["branches"]
+        return workspace["name"], {branch["name"]: branch["headVersion"] for branch in branches}
+
+    def change(name, branch):
+        browser, session = alex()
+        _, branches = state(browser)
+        browser.send("PATCH", f"{API}/workspaces/architecture", {"name": name}, session)
+        browser.send("POST", f"{API}/models/shop/branches", {"name": branch, "fromVersion": branches["main"]}, session)
+        return state(browser)
+
+    backup, restore = commands_for_a_backup()
+    with tempfile.TemporaryDirectory() as folder:
+        saved = change("Architecture office", "before-the-backup")
+        shell(files, image, backup, folder)
+        later = change("Another name", "after-the-backup")
+        expect(later != saved and "before-the-backup" in later[1], f"after the backup, the starter has {later}")
+        shell(files, image, restore, folder)
+    restored = state(alex()[0])
+    expect(restored == saved, f"the restored starter has {restored}, and the backup was made with {saved}")
+    seed(files, image, "nothing written")
+    ok("the documentation's commands back the starter up and restore it: the workspace's name, the model's branches")
+
+
 def check_own_ui(browser):
     status, _, headers, _ = browser.get("/", follow=False)
     expect(status == 302 and headers.get("Location", "").endswith("/portal/"), f"/ answered {status}")
@@ -291,6 +353,8 @@ def main():
         if arguments.version:
             check_the_version(files, arguments.image, label, arguments.version)
         check_the_platform(Browser())
+        print("== The starter's backup", flush=True)
+        check_a_backup(files, arguments.image)
 
         print("== The starter with own-ui/", flush=True)
         files = WITH_OWN_UI

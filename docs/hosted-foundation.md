@@ -1,8 +1,16 @@
 # Hosted foundation
 
-The `hosted/` Spring Boot service provides the F01 workspace registry. PostgreSQL stores tenants, workspace
-roles and server-owned audit events. The existing `app/` still starts the upload prototype and the Editing
-API qualification service.
+The hosted service is the platform that people sign in to. It keeps workspaces with their members and models, takes
+changes through a review, publishes versions, and serves the Linked.Archi Workspace. This page describes how to run
+the service, and each of its parts with its settings and requests.
+
+- To try it on one computer, use the [starter](../examples/starter/README.md).
+- To run it for an organisation, begin with [Run the service's image](#run-the-services-image).
+- To add your own look, screens, page or program, read the [integrator's guide](integrators-guide.md).
+
+The service is a Spring Boot application in `hosted/`. PostgreSQL holds the workspaces, their members and access, the
+published metamodel sets and the audit trail. The models are in Git repositories of the service's own, or in RDF4J. The
+code that stores, changes and reviews models is in `app/`, which also holds the upload prototype.
 
 ## Run the qualification
 
@@ -176,6 +184,73 @@ in the same browser through a link to the model, which sign-in comes back to; an
 at `/portal/` with its content security policy, the return to it after signing in and after signing out, and
 the return to `/workspace/` for a browser that asked for it signed out. GitHub CI runs it on pull requests
 and on pushes to `main`.
+
+## Back up and restore
+
+The data of an installation is in two places, and each names what the other holds. The database has the workspaces
+with their members and access, and an audit trail that names versions and reviews. The model store has those versions
+and reviews. So a backup is a copy of both, made while the service is stopped.
+
+| What | Where it is | What it holds |
+| --- | --- | --- |
+| The database | PostgreSQL | Workspaces, members, invitations and access to models; service principals with the hashes of their keys; shared report definitions; the published metamodel sets; the audit trail |
+| The model store | The folder `editing-git` in the volume at `/var/lib/linked-archi`, or the data folder of the RDF4J server | The models, with their branches, versions and reviews |
+| The deliveries to a Git host | The folder that `linked-archi.git.outbox-root` names, for an installation with a [Git binding](#connect-a-hosted-git-repository) | The commit that each version was delivered as |
+| The bundle directory | The folder `metamodel-bundles` in the volume | A copy of the published sets, which the service [writes again](#where-the-sets-are-kept) when it is missing, and the [bundles that an operator supplied](#supply-a-studio-extension), which are nowhere else |
+
+Copy the whole volume, and the folder of the deliveries if it is outside the volume. These commands back up the
+[starter](../examples/starter/README.md), or an installation made from it. Run them in the folder of its
+`compose.yaml`:
+
+```sh
+docker compose stop platform
+docker compose exec -T db \
+  pg_dump --username=linked_archi --format=custom linked_archi > registry.dump
+docker compose run --rm --no-deps -T --entrypoint tar platform \
+  -C /var/lib/linked-archi -cz . > stores.tar.gz
+docker compose up --wait
+```
+
+Keep the two files together, on another computer than the installation's. They hold every model and the members'
+e-mail addresses, so protect them as you protect the installation. You can also copy the data in another way, for
+example with a snapshot of a managed database and one of the volume's disk. Stop the service for that too.
+
+A restore starts with an empty database and an empty volume. The first command below makes them empty: it deletes the
+data that is there now.
+
+```sh
+docker compose down --volumes
+docker compose up --wait db identity
+docker compose exec -T db \
+  pg_restore --username=linked_archi --dbname=linked_archi --single-transaction < registry.dump
+docker compose run --rm --no-deps -T --entrypoint tar platform \
+  -C /var/lib/linked-archi -xz < stores.tar.gz
+docker compose up --wait
+```
+
+The database is restored before the platform starts, because the platform makes its tables in an empty database.
+`identity` is started with it, because the starter's platform uses the network of its identity provider.
+
+- **Back up before every upgrade, and regularly between upgrades.** A restore brings back the installation as it was at
+  the time of the backup. What people did after that is lost.
+- **Restore with the release that made the backup, or with a later one.** The service brings the tables of an earlier
+  release up to date when it starts. It also starts on the tables of a later release, with no more than a warning in
+  its log, so check the release yourself.
+- **Stop an RDF4J server too**, and copy its complete data folder. Restore that folder before the server starts.
+- **Keep the settings with the rest of your configuration.** A backup does not hold them: the files in
+  `/etc/linked-archi`, the folder that extends the Workspace page, the SSH keys for a Git host, and the environment
+  variables with the secrets. It does not hold the accounts either, which are in the identity provider.
+- **Move the refs of a Git host back by hand.** A restore does not reach the Git host, which keeps what was delivered
+  after the backup. With a [Git binding](#connect-a-hosted-git-repository), record its refs with the backup:
+  `git ls-remote <publication-url> 'refs/heads/published/*'`, and `git ls-remote <work-url> 'refs/heads/work/*'` where
+  the binding sets `start-working-refs`. After a restore, move each ref that a later delivery moved back to its
+  recorded commit. This needs the Git host's protection of publication refs against non-fast-forward updates lifted for
+  that change. Until its publication ref is moved back, a branch's next delivery is refused with 409
+  `git_reference_changed`, because the ref diverges from the version history that the restored model store holds.
+
+`make verify-starter` runs these commands on the starter. Before the backup it renames the workspace and adds a branch
+to the model, and after the backup it does both again. After the restore it checks that the workspace's name and the
+model's branches are those of the backup.
 
 ## Workspace API
 
@@ -359,9 +434,9 @@ the digests of the kernel releases in order and refuses to run on assets that ar
   `previousBundledAssetsSha256`.
 - **An installation does not read a version of a later one.** A version pinned to bundled assets of a
   later kernel than the installed one is refused with the reason. After the first version is published on
-  the newer kernel, going back to the release before means restoring the registry and the stores from
-  the backup taken before the upgrade. The digest beside a bundle's pin is a record and is not checked
-  when the version is read.
+  the newer kernel, going back to the release before means [restoring](#back-up-and-restore) the backup
+  made before the upgrade. The digest beside a bundle's pin is a record and is not checked when the
+  version is read.
 - **The Workspace page names the earlier digests.** Where the page's assets are those the codec has
   installed, the page gives Workspace the earlier digests the codec reads with them, and Workspace opens
   a version pinned to one of them on the page's assets.
@@ -371,17 +446,8 @@ the digests of the kernel releases in order and refuses to run on assets that ar
   right after the upgrade: until a change is published on the newer kernel, the release before can be
   installed again as it was.
 
-The codec and the Workspace archive of one release are built on the same kernel. Take the registry dump
-and the store backup before the upgrade, as for any release.
-
-A restore does not reach the forge, which keeps what was delivered since the backup. With a
-[Git binding](#connect-a-hosted-git-repository), record its refs with the backup:
-`git ls-remote <publication-url> 'refs/heads/published/*'`, and `git ls-remote <work-url> 'refs/heads/work/*'`
-where the binding sets `start-working-refs`. After a restore, move each ref that a later delivery moved
-back to its recorded commit, which needs the forge's protection of publication refs against
-non-fast-forward updates lifted for that change. Until its publication ref is moved back, a branch's next
-delivery is refused with 409 `git_reference_changed`: the ref diverges from the published version history
-the restored registry holds.
+The codec and the Workspace archive of one release are built on the same kernel. Make a
+[backup](#back-up-and-restore) before the upgrade, as before any other.
 
 Qualify the change from the installed kernel to a later release, on Git and RDF4J. The run stores models,
 a published set, a model on that set and an open review with the checkout's codec. It then serves the same
@@ -1099,7 +1165,7 @@ linked-archi:
 
 Keep the outbox persistent and writable by the service account. It stores the immutable mapping from
 platform versions to their delivery commits. Keep it separate from the authoritative model store and
-include it in backup and restore. Keep the private key readable by the service account.
+include it in the [backup](#back-up-and-restore). Keep the private key readable by the service account.
 
 A branch named `main` uses `refs/heads/work/main` for editor submissions and
 `refs/heads/published/main` for reviewed delivery. Git access covers the complete RDF model and
@@ -1363,7 +1429,7 @@ screen of the installation's own, to copy.
 
 `GET /workspace/delivery.json` says where this installation's Workspace build and bundled metamodel set
 are. It needs no session, as the files it names, and is described by
-`contracts/schemas/workspace-delivery.schema.json`:
+[its schema](../contracts/schemas/workspace-delivery.schema.json):
 
 ```json
 {

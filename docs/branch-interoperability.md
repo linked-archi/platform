@@ -1,6 +1,6 @@
-# Branch interoperability for Phase B
+# Branch interoperability
 
-The [hosted editing contract](../contracts/openapi-editing.json) is a draft for F02–F04 and W05. The
+The [Editing API](../contracts/openapi-editing.json) lets people and programs work on branches of a model. The
 workspace and other editors can submit change sets. la-gram can work on Git branches and submit
 commits through the Git bridge. Read-only clients can resolve a branch head and read the authorized
 RDF at an immutable version. [PD-20](decisions.md#pd-20) decides branch identity and merge behavior.
@@ -88,8 +88,8 @@ bundled assets. The asset pin hashes the sorted relative asset paths and file di
 Each entry in `principals` supplies `id`, `tenantId`, `tokenSha256`, `privileges`, `read` and `write`.
 The token hash is the SHA-256 of a generated bearer secret. `read` and `write` list graph roles.
 Privileges are drawn from `provision`, `edit`, `publish`, `ingest` and `export`. A separate curator publishes
-each review. The loopback service uses these principals for qualification. The F01 hosted
-identity provider and tenant administration are future work.
+each review. The loopback service uses these principals for qualification. The
+[hosted service](hosted-foundation.md) has sign-in, members and roles instead.
 
 Optional Git ingress uses `gitInbox` and a relative `gitModelFile` ending in `.trig`. An operator
 places a trusted source checkout under `{gitInbox}/{tenantId}/{modelId}`. Provisioning can tie the

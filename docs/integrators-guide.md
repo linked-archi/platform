@@ -221,7 +221,7 @@ What your folder, page and programs use:
 | What | Described in |
 | --- | --- |
 | The API under `/api/v1/` | [Editing API](../contracts/openapi-editing.json) |
-| `GET /workspace/delivery.json` | `contracts/schemas/workspace-delivery.schema.json` |
+| `GET /workspace/delivery.json` | [Its schema](../contracts/schemas/workspace-delivery.schema.json) |
 | The extension folder: `extension.css`, `extension.js` with `configure` and `mounted` | [Extend the Workspace page](hosted-foundation.md#extend-the-workspace-page) |
 | The Workspace's configuration, events and theme properties | the Workspace's [guide to embedding](https://github.com/linked-archi/workspace/blob/main/docs/embedding.md) |
 | The service's settings | [Hosted foundation](hosted-foundation.md) |
@@ -230,7 +230,7 @@ The platform has no releases yet. Its image is built from a commit of this repos
 the commit that `config/runtime.env` names, and the Editing API's description is a draft. A route or a payload
 changes in the same commit as its description in `contracts/`.
 
-To take a newer platform: update the checkout, run `make hosted-image`, and `docker compose up --wait` in your
-copy. The platform's container is made again from the new image; the service brings the database's tables up
-to date when it starts, and the models and data stay in their volumes. `delivery.json` then names the new
-Workspace version. Reload your pages and look at your screens.
+To take a newer platform: make a [backup](hosted-foundation.md#back-up-and-restore), update the checkout, run
+`make hosted-image`, and `docker compose up --wait` in your copy. The platform's container is made again from the
+new image; the service brings the database's tables up to date when it starts, and the models and data stay in
+their volumes. `delivery.json` then names the new Workspace version. Reload your pages and look at your screens.

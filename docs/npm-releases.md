@@ -8,12 +8,12 @@ build and tests for its packages.
 | Order | Package | Baseline version | Source repository and directory |
 | --- | --- | --- | --- |
 | 1 | `@linked.archi/kernel` | `0.1.14`, since 21 December 2026 | `linked-archi/kernel` on GitHub, repository root |
-| 2 | `@linked.archi/view-contracts` | `0.1.0` | `linked-archi-platform` on GitLab, `ui/packages/view-contracts` |
-| 3 | `@linked.archi/graph-core` | `0.1.0` | `linked-archi-platform` on GitLab, `ui/packages/graph-core` |
-| 4 | `@linked.archi/graph-engine` | `0.1.0` | `linked-archi-platform` on GitLab, `ui/packages/graph-engine` |
-| 5 | `@linked.archi/graph-view` | `0.1.0` | `linked-archi-platform` on GitLab, `ui/packages/graph-view` |
-| 6 | `@linked.archi/capability-map` | `0.1.0` | `linked-archi-platform` on GitLab, `ui/packages/capability-map` |
-| 7 | `@linked.archi/report-view` | `0.1.1` | `linked-archi-platform` on GitLab, `ui/packages/report-view` |
+| 2 | `@linked.archi/view-contracts` | `0.1.0` | `linked-archi/platform` on GitHub, `ui/packages/view-contracts` |
+| 3 | `@linked.archi/graph-core` | `0.1.0` | `linked-archi/platform` on GitHub, `ui/packages/graph-core` |
+| 4 | `@linked.archi/graph-engine` | `0.1.0` | `linked-archi/platform` on GitHub, `ui/packages/graph-engine` |
+| 5 | `@linked.archi/graph-view` | `0.1.0` | `linked-archi/platform` on GitHub, `ui/packages/graph-view` |
+| 6 | `@linked.archi/capability-map` | `0.1.0` | `linked-archi/platform` on GitHub, `ui/packages/capability-map` |
+| 7 | `@linked.archi/report-view` | `0.1.1` | `linked-archi/platform` on GitHub, `ui/packages/report-view` |
 | 8 | `@linked.archi/metamodel-engine` | `0.3.4`, since 23 December 2026 | `metamodel-studio` on GitHub, `packages/engine` |
 | 9 | `@linked.archi/metamodel-studio` | `0.3.4`, since 23 December 2026 | `metamodel-studio` on GitHub, repository root |
 | CLI | `@linked.archi/la-gram-git` | `0.1.2` | `la-gram` on GitHub, `packages/la-gram-git` |
