@@ -11,29 +11,29 @@ Docker with Compose v2 is all it needs, and the ports 8080 and 8081 free.
 
 1. Build the platform's image, once, in a checkout of the platform:
 
-   ```sh
-   make hosted-image
-   ```
+    ```sh
+    make hosted-image
+    ```
 
-   The first build takes about a quarter of an hour; a later one reuses what has not changed.
+    The first build takes about a quarter of an hour; a later one reuses what has not changed.
 
 2. In this folder:
 
-   ```sh
-   docker compose up --wait
-   docker compose run --rm registry
-   ```
+    ```sh
+    docker compose up --wait
+    docker compose run --rm registry
+    ```
 
-   The first command returns once the platform answers, about twenty seconds after the images are there. The
-   second writes the tenant, the workspace, the accounts' roles and the sample model's place; run again, it
-   writes nothing.
+    The first command returns once the platform answers, about twenty seconds after the images are there. The
+    second writes the tenant, the workspace, the accounts' roles and the sample model's place; run again, it
+    writes nothing.
 
 3. Open <http://localhost:8080/workspace/> and sign in.
 
-   | Account | Password | In the workspace |
-   | --- | --- | --- |
-   | `alex` | `alex` | administrator: reviews and publishes changes, manages members, keys and metamodel sets |
-   | `sam` | `sam` | editor: changes the model and submits the changes for review |
+    | Account | Password | In the workspace |
+    | --- | --- | --- |
+    | `alex` | `alex` | administrator: reviews and publishes changes, manages members, keys and metamodel sets |
+    | `sam` | `sam` | editor: changes the model and submits the changes for review |
 
 The Workspace opens the sample model, *Acme online shop*, under the installation's name, *Acme Architecture*,
 with a screen of its own in the bar, **Guidelines**. Change an element as `sam` and submit it. Then choose

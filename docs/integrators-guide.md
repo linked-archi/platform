@@ -18,20 +18,20 @@ the ports 8080 and 8081 free.
 
 1. Build the image, once, in the checkout: `make hosted-image`. The first build takes about a quarter of an hour.
 2. Copy `examples/starter/` to a folder of your own. The copy names the image and does not build it, so it runs
-   outside the checkout.
+    outside the checkout.
 3. In the copy, start it and write the sample registry:
 
-   ```sh
-   docker compose up --wait
-   docker compose run --rm registry
-   ```
+    ```sh
+    docker compose up --wait
+    docker compose run --rm registry
+    ```
 
-   The first command returns once the platform answers, about twenty seconds later. The second writes the
-   tenant, the workspace, the accounts' roles and the sample model's place; run again, it writes nothing.
+    The first command returns once the platform answers, about twenty seconds later. The second writes the
+    tenant, the workspace, the accounts' roles and the sample model's place; run again, it writes nothing.
 
 4. Open <http://localhost:8080/workspace/> and sign in as `alex` (password `alex`), the workspace's
-   administrator, or as `sam` (`sam`), an editor. **Sign out** at the end of the Workspace's bar also signs out
-   of the identity provider, so the other account can sign in with the same browser.
+    administrator, or as `sam` (`sam`), an editor. **Sign out** at the end of the Workspace's bar also signs out
+    of the identity provider, so the other account can sign in with the same browser.
 
 The Workspace opens the sample model, *Acme online shop*, under the name *Acme Architecture*, with a screen
 of the installation's own, **Guidelines**, in its bar. `docker compose down` stops everything and keeps the
@@ -139,59 +139,59 @@ identity of the workspace with a role and access to models, as a member has. It 
 to and proposes changes, which a person reviews and publishes. It never publishes or administers.
 
 1. As `alex`, open **Administration** in the Workspace. Under **Service principals**, choose **New service
-   principal**, name it *Nightly import*, choose the role **Editor** and **Read and change** for shop, then
-   **Create and issue a key**. Copy the key: it is shown once.
+    principal**, name it *Nightly import*, choose the role **Editor** and **Read and change** for shop, then
+    **Create and issue a key**. Copy the key: it is shown once.
 2. In a shell with `curl` and `jq`, give the key to the commands below. Each request sends it in the
-   `Authorization` header, with no cookie and no CSRF token.
+    `Authorization` header, with no cookie and no CSRF token.
 
-   ```sh
-   export LINKED_ARCHI_KEY='<the key>'
-   api=http://localhost:8080/api/v1/tenants/example
-   auth="Authorization: Bearer $LINKED_ARCHI_KEY"
+    ```sh
+    export LINKED_ARCHI_KEY='<the key>'
+    api=http://localhost:8080/api/v1/tenants/example
+    auth="Authorization: Bearer $LINKED_ARCHI_KEY"
 
-   curl -sf -H "$auth" "$api/workspaces/architecture/models" | jq '.models[] | {id, modelIri}'
-   ```
+    curl -sf -H "$auth" "$api/workspaces/architecture/models" | jq '.models[] | {id, modelIri}'
+    ```
 
 3. A change is made against a version: the head of the branch `main`.
 
-   ```sh
-   branch=$(curl -sf -H "$auth" "$api/models/shop/branches" | jq '.branches[] | select(.name == "main")')
-   branchId=$(jq -r .id <<<"$branch")
-   base=$(jq -r .headVersion <<<"$branch")
+    ```sh
+    branch=$(curl -sf -H "$auth" "$api/models/shop/branches" | jq '.branches[] | select(.name == "main")')
+    branchId=$(jq -r .id <<<"$branch")
+    base=$(jq -r .headVersion <<<"$branch")
 
-   curl -sf -H "$auth" "$api/models/shop/versions/$base/turtle" | grep -A1 '^m:gift-wrapping a'
-   ```
+    curl -sf -H "$auth" "$api/models/shop/versions/$base/turtle" | grep -A1 '^m:gift-wrapping a'
+    ```
 
 4. A change is the statements it removes and those it adds, in TriG with their graph, each with the SHA-256 of
-   its text. This one renames *Gift wrapping*:
+    its text. This one renames *Gift wrapping*:
 
-   ```sh
-   cat > removed.trig <<'EOF'
-   <https://example.org/acme/shop/graph/semantic> {
-     <https://example.org/acme/shop/gift-wrapping> <http://www.w3.org/2004/02/skos/core#prefLabel> "Gift wrapping"@en .
-   }
-   EOF
-   cat > added.trig <<'EOF'
-   <https://example.org/acme/shop/graph/semantic> {
-     <https://example.org/acme/shop/gift-wrapping> <http://www.w3.org/2004/02/skos/core#prefLabel> "Gift wrapping and cards"@en .
-   }
-   EOF
-   jq -n --arg base "$base" \
-     --rawfile removed removed.trig --arg removedSha "$(sha256sum removed.trig | cut -d' ' -f1)" \
-     --rawfile added added.trig --arg addedSha "$(sha256sum added.trig | cut -d' ' -f1)" \
-     '{baseVersion: $base, message: "Name the cards that come with gift wrapping",
-       removed: {trig: $removed, sha256: $removedSha}, added: {trig: $added, sha256: $addedSha}}' > change.json
+    ```sh
+    cat > removed.trig <<'EOF'
+    <https://example.org/acme/shop/graph/semantic> {
+      <https://example.org/acme/shop/gift-wrapping> <http://www.w3.org/2004/02/skos/core#prefLabel> "Gift wrapping"@en .
+    }
+    EOF
+    cat > added.trig <<'EOF'
+    <https://example.org/acme/shop/graph/semantic> {
+      <https://example.org/acme/shop/gift-wrapping> <http://www.w3.org/2004/02/skos/core#prefLabel> "Gift wrapping and cards"@en .
+    }
+    EOF
+    jq -n --arg base "$base" \
+      --rawfile removed removed.trig --arg removedSha "$(sha256sum removed.trig | cut -d' ' -f1)" \
+      --rawfile added added.trig --arg addedSha "$(sha256sum added.trig | cut -d' ' -f1)" \
+      '{baseVersion: $base, message: "Name the cards that come with gift wrapping",
+        removed: {trig: $removed, sha256: $removedSha}, added: {trig: $added, sha256: $addedSha}}' > change.json
 
-   curl -sf -H "$auth" -H 'Content-Type: application/json' --data @change.json \
-     "$api/models/shop/branches/$branchId/change-sets" | jq '{id, state, authorId, authorName}'
-   ```
+    curl -sf -H "$auth" -H 'Content-Type: application/json' --data @change.json \
+      "$api/models/shop/branches/$branchId/change-sets" | jq '{id, state, authorId, authorName}'
+    ```
 
-   On a computer without `sha256sum`, `shasum -a 256` gives the same. The answer is a review, `ready` once
-   the platform has validated the change; its `findings` are the validation's. Its `authorName` is
-   *Nightly import*, the name that the service principal was given in step 1.
+    On a computer without `sha256sum`, `shasum -a 256` gives the same. The answer is a review, `ready` once
+    the platform has validated the change; its `findings` are the validation's. Its `authorName` is
+    *Nightly import*, the name that the service principal was given in step 1.
 
 5. As `alex`, choose **Review changes** in the Workspace, pick *Name the cards that come with gift wrapping*
-   under **Review to inspect**, and choose **Publish**. The program reads the new head as in step 3.
+    under **Review to inspect**, and choose **Publish**. The program reads the new head as in step 3.
 
 The [Editing API](../contracts/openapi-editing.json) describes every request, and
 [Give a program a key](hosted-foundation.md#give-a-program-a-key) the key's role, access, lifetime and
