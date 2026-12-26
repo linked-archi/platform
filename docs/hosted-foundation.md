@@ -138,6 +138,13 @@ pins of `config/runtime.env`. It holds the service's JAR, the operator's JAR wit
 made from `WORKSPACE_COMMIT` of the Workspace's repository. That build's version names the commit, as a
 pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.76bb46f58e0b`.
 
+The last stage installs the updates that Ubuntu published after the base image was made. `NOTICE`, in
+`/opt/linked-archi`, says where the licences of everything in the image are.
+
+`make hosted-image VERSION=0.1.0` builds the image as a version. The two JARs, the service's first log line and the
+image's label `org.opencontainers.image.version` then name it. Without `VERSION`, the JARs are `0.0.0-SNAPSHOT` and
+the label is empty.
+
 The image brings its own settings: the Git model store and the bundle directory under `/var/lib/linked-archi`,
 the codec, and the [Workspace delivery](#serve-a-pinned-workspace-build) of that build with the codec's kernel
 assets, both pinned by the SHA-256 of this build. An installation gives it the rest.
@@ -159,14 +166,16 @@ java -cp /opt/linked-archi/linked-archi-app.jar \
 
 The [starter](../examples/starter/README.md) runs the image on one computer, with PostgreSQL, an identity
 provider for development and a sample model. `make verify-starter` builds the image and runs the starter as
-its README says, alone and with its `own-ui/`, in a Compose project of its own that it removes at the end. It
-checks over HTTP what needs no browser: the seed, written once; `/workspace/delivery.json`, a 401 for the
-rest without a session, and the way to sign-in for a browser that opens a page; alex's sign-in through the
-identity provider, the page with the shell's files, the sample model read through the API, and signing out,
-which ends the identity provider's session too; sam's sign-in in the same browser through a link to the model,
-which sign-in comes back to; and with `own-ui/`, the page at `/portal/` with its content security policy, the
-return to it after signing in and after signing out, and the return to `/workspace/` for a browser that asked
-for it signed out. GitHub CI runs it on pull requests and on pushes to `main`.
+its README says, alone and with its `own-ui/`, in a Compose project of its own that it removes at the end.
+It checks that the image names the platform and holds the licence files, and with `VERSION` that the image
+and the service's log name that version. It checks over HTTP what needs no browser: the seed, written once;
+`/workspace/delivery.json`, a 401 for the rest without a session, and the way to sign-in for a browser that
+opens a page; alex's sign-in through the identity provider, the page with the shell's files, the sample
+model read through the API, and signing out, which ends the identity provider's session too; sam's sign-in
+in the same browser through a link to the model, which sign-in comes back to; and with `own-ui/`, the page
+at `/portal/` with its content security policy, the return to it after signing in and after signing out, and
+the return to `/workspace/` for a browser that asked for it signed out. GitHub CI runs it on pull requests
+and on pushes to `main`.
 
 ## Workspace API
 

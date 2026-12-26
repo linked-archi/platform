@@ -156,6 +156,30 @@ def signed_in(browser, user):
     return session
 
 
+def check_the_image(image):
+    """The image names the platform, not the system it is built on, and holds the licence files of NOTICE."""
+    result = subprocess.run(["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", image],
+                            text=True, capture_output=True)
+    expect(result.returncode == 0, f"there is no image {image}")
+    labels = json.loads(result.stdout) or {}
+    title = labels.get("org.opencontainers.image.title")
+    expect(title == "Linked.Archi Platform", f"the image's title is {title!r}")
+    files = ["LICENSE", "NOTICE", "node-LICENSE", "model-codec/dist/third-party-licences.txt", "/opt/java/openjdk/legal"]
+    result = subprocess.run(["docker", "run", "--rm", "--network", "none", image, "ls", "-d", *files],
+                            text=True, capture_output=True)
+    expect(result.returncode == 0, f"the image lacks a licence file: {result.stderr.strip()}")
+    ok("the image names the platform and holds the licence files")
+    return labels.get("org.opencontainers.image.version")
+
+
+def check_the_version(files, image, label, version):
+    """The image's label and the service's first log line name the release."""
+    expect(label == version, f"the image's label names the version {label!r}, not {version}")
+    log = compose(files, image, "logs", "--no-color", "platform", capture=True).stdout
+    expect(f"HostedPlatformAppKt v{version} using Java" in log, f"the service's log does not name the version {version}")
+    ok(f"the image's label and the service's log name the version {version}")
+
+
 def check_the_platform(browser):
     status, _, _, _ = browser.get("/health")
     expect(status == 200, f"/health answered {status}")
@@ -252,16 +276,20 @@ def seed(files, image, expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--image", default="linked-archi-hosted:local", help="the platform's image")
+    parser.add_argument("--version", help="the release that the image must be; without it, the version is not checked")
     parser.add_argument("--keep", action="store_true", help="leave the installation running at the end")
     arguments = parser.parse_args()
 
     files = ALONE
     try:
+        label = check_the_image(arguments.image)
         print("== The starter alone", flush=True)
         expect(compose(files, arguments.image, "up", "--wait").returncode == 0, "docker compose up --wait failed")
         seed(files, arguments.image, "Seeded:")
         seed(files, arguments.image, "nothing written")
         ok("the registry is seeded once, and a second run writes nothing")
+        if arguments.version:
+            check_the_version(files, arguments.image, label, arguments.version)
         check_the_platform(Browser())
 
         print("== The starter with own-ui/", flush=True)

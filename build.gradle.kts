@@ -12,7 +12,6 @@ subprojects {
     if (path != ":qualification") {
         apply(plugin = "org.jetbrains.kotlin.jvm")
         group = "org.linkedarchi.platform"
-        version = "0.1.0-SNAPSHOT"
         extensions.configure<KotlinJvmProjectExtension> { jvmToolchain(25) }
         if (path != ":hosted") {
             dependencies {

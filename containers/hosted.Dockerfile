@@ -14,9 +14,12 @@ FROM ${NODE_IMAGE} AS node
 
 # The service's JAR and the operator's JAR. Their tests are not run here: they need Docker.
 FROM ${BUILD_JDK_IMAGE} AS jars
+# A release gives its version. Without one, the JARs have the version of gradle.properties.
+ARG VERSION
 WORKDIR /build
-COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties ./
+COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties LICENSE NOTICE ./
 COPY gradle gradle
+COPY third-party third-party
 COPY app/build.gradle.kts app/
 COPY hosted/build.gradle.kts hosted/
 COPY integration/build.gradle.kts integration/
@@ -25,15 +28,17 @@ COPY app/src/main app/src/main
 COPY hosted/src/main hosted/src/main
 # The cache keeps Gradle and the dependencies it fetched for the next build, not in the image.
 RUN --mount=type=cache,target=/root/.gradle \
-    ./gradlew --no-daemon --console=plain :hosted:bootJar :app:shadowJar
+    ./gradlew --no-daemon --console=plain ${VERSION:+"-Pversion=$VERSION"} :hosted:bootJar :app:shadowJar
 
-# The model codec, then the packages it runs with and no others.
+# The model codec, then the packages it runs with and no others, and the list of those packages' licences.
 FROM ${NODE_IMAGE} AS codec
 WORKDIR /build/model-codec
-COPY model-codec/package.json model-codec/package-lock.json model-codec/build.mjs ./
+COPY LICENSE ../
+COPY third-party ../third-party
+COPY model-codec/package.json model-codec/package-lock.json model-codec/build.mjs model-codec/third-party-licences.mjs ./
 COPY model-codec/src src
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci && npm run build && npm ci --omit=dev
+    npm ci && npm run build && npm ci --omit=dev && node third-party-licences.mjs
 
 # The Workspace's package, built as its repository builds a candidate.
 FROM ${NODE_IMAGE} AS workspace
@@ -55,8 +60,9 @@ RUN --mount=type=cache,target=/root/.npm \
     && mkdir /build/package && npm pack --ignore-scripts --pack-destination /build/package
 
 FROM ${HOSTED_JRE_IMAGE}
+# The base image can be weeks old, so Ubuntu's updates are installed first.
 # git: the Git model store. ssh: a model bound to repositories of a Git host.
-RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git openssh-client \
     && rm -rf /var/lib/apt/lists/*
 # The model codec runs with the node it was built with.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
@@ -65,6 +71,9 @@ RUN groupadd --gid 10001 linkedarchi \
     && mkdir -p /var/lib/linked-archi /etc/linked-archi /opt/linked-archi/config \
     && chown 10001:10001 /var/lib/linked-archi
 WORKDIR /opt/linked-archi
+# NOTICE says where the licences of everything in the image are.
+COPY LICENSE NOTICE ./
+COPY --from=node /usr/local/LICENSE node-LICENSE
 COPY --from=jars /build/hosted/build/libs/linked-archi-hosted.jar /build/app/build/libs/linked-archi-app.jar ./
 COPY --from=codec /build/model-codec/package.json /build/model-codec/package-lock.json model-codec/
 COPY --from=codec /build/model-codec/dist model-codec/dist
@@ -109,5 +118,18 @@ ENV HOSTED_PORT=8080 \
     SERVER_ADDRESS=0.0.0.0 \
     SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/etc/linked-archi/
 EXPOSE 8080
+# These replace the labels of the base image, which describe Ubuntu. A release gives the last three; in any other
+# build they are empty.
+ARG VERSION
+ARG REVISION
+ARG CREATED
+LABEL org.opencontainers.image.title="Linked.Archi Platform" \
+      org.opencontainers.image.description="The Linked.Archi platform's hosted service, with the EA Workspace it serves" \
+      org.opencontainers.image.source="https://github.com/linked-archi/platform" \
+      org.opencontainers.image.documentation="https://linked-archi.github.io/platform/" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}"
 ENTRYPOINT ["sh", "/opt/linked-archi/start-hosted.sh"]
 CMD ["java", "-Xmx1024m", "-jar", "/opt/linked-archi/linked-archi-hosted.jar"]

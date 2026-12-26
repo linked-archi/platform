@@ -90,20 +90,27 @@ qualify-hosted-foundation: check-docker
 	./gradlew --no-daemon --console=plain :hosted:test :hosted:bootJar
 
 # The hosted service's image, with the model codec and the Workspace build it serves (containers/hosted.Dockerfile),
-# from the pins of config/runtime.env. examples/starter runs it.
+# from the pins of config/runtime.env. examples/starter runs it. A release sets VERSION, which the JARs, the service's
+# first log line and the image's label then name. It also sets two more labels: REVISION, the commit, and CREATED, the
+# time of the build, such as 2026-12-26T12:00:00Z.
 HOSTED_IMAGE ?= linked-archi-hosted:local
+VERSION ?=
+REVISION ?=
+CREATED ?=
 .PHONY: hosted-image
 hosted-image: check-docker
 	set -a && . config/runtime.env && set +a && docker build --file containers/hosted.Dockerfile --tag "$(HOSTED_IMAGE)" \
 		--build-arg BUILD_JDK_IMAGE="$$BUILD_JDK_IMAGE" --build-arg NODE_IMAGE="$$NODE_IMAGE" \
-		--build-arg HOSTED_JRE_IMAGE="$$HOSTED_JRE_IMAGE" --build-arg WORKSPACE_COMMIT="$$WORKSPACE_COMMIT" .
+		--build-arg HOSTED_JRE_IMAGE="$$HOSTED_JRE_IMAGE" --build-arg WORKSPACE_COMMIT="$$WORKSPACE_COMMIT" \
+		--build-arg VERSION="$(VERSION)" --build-arg REVISION="$(REVISION)" --build-arg CREATED="$(CREATED)" .
 
 # Builds the image and runs examples/starter on it as its README says, alone and with own-ui/, in a Compose project
 # of its own that it removes at the end; checks the page, the shell, the sign-in, the API and signing out over HTTP.
+# With VERSION, it also checks that the image and the service's log name that version.
 # It needs the ports 8080 and 8081.
 .PHONY: verify-starter
 verify-starter: hosted-image
-	python3 scripts/verify-starter.py --image "$(HOSTED_IMAGE)"
+	python3 scripts/verify-starter.py --image "$(HOSTED_IMAGE)" $(if $(VERSION),--version "$(VERSION)")
 
 .PHONY: qualify-hosted-models
 qualify-hosted-models: qualification-setup check-docker
