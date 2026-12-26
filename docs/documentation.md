@@ -1,6 +1,6 @@
 # Maintaining the documentation
 
-The site is built with MkDocs Material. Edit Markdown in `docs/`; the READMEs of the starter, the Vue workspace, the backend and the integration harness are also published directly from their canonical locations. There is no second hand-maintained copy of those guides.
+The site is built with MkDocs Material. Edit Markdown in `docs/`; the changelog and the READMEs of the starter, the Vue workspace, the backend and the integration harness are also published directly from their canonical locations. There is no second hand-maintained copy of them.
 
 ## Run and build
 
@@ -66,8 +66,8 @@ Update [repository and runtime](repository.md), the relevant module guide and th
 
 ## Build inputs and links
 
-`scripts/docs_hooks.py` adds only `examples/starter/README.md`, `ui/README.md`, `app/README.md` and `integration/README.md` as virtual MkDocs pages. It rewrites links between published Markdown pages while preserving their original repository paths in source. Source-code and sibling-workspace references are displayed as paths in the generated site; they are not broken website links or copied source files.
+`scripts/docs_hooks.py` adds only `CHANGELOG.md`, `examples/starter/README.md`, `ui/README.md`, `app/README.md` and `integration/README.md` as virtual MkDocs pages. It rewrites links between published Markdown pages while preserving their original repository paths in source. Source-code and sibling-workspace references are displayed as paths in the generated site; they are not broken website links or copied source files.
 
-Only `docs/`, those four guides and the contract files listed in `scripts/docs_hooks.py` are published. The contract files are the API descriptions, schemas, a synthetic example manifest and synthetic converter and rule qualification evidence. A link to a contract file that is not in the list is shown as a path. `.local/`, model uploads, Docker volumes, snapshots and sibling/private reference repositories are not build inputs. Keep model data, credentials and proprietary notes out of these public-facing documentation sources. A local build publishes nothing. Only the Documentation workflow publishes the site ([Publishing](#publishing)).
+Only `docs/`, those five files and the contract files listed in `scripts/docs_hooks.py` are published. The contract files are the API descriptions, schemas, a synthetic example manifest and synthetic converter and rule qualification evidence. A link to a contract file that is not in the list is shown as a path. `.local/`, model uploads, Docker volumes, snapshots and sibling/private reference repositories are not build inputs. Keep model data, credentials and proprietary notes out of these public-facing documentation sources. A local build publishes nothing. Only the Documentation workflow publishes the site ([Publishing](#publishing)).
 
 The build uses strict mode. It also refuses a page where a code block, a table or a second paragraph of a numbered step is indented by fewer than four spaces, because the site would number the next step 1 again. Before committing documentation, run `make docs-build`, inspect the changed diagrams, and check that navigation and local links work. Generated HTML remains ignored under `.local/docs-site/`.

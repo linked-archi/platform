@@ -38,6 +38,7 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-23](#pd-23) | Service principals belong to a workspace, get keys from its administrators, and only propose | Accepted, 2026-12-18 | — |
 | [PD-24](#pd-24) | History is recorded when a change is validated, and read along a branch's first parents | Accepted, 2026-12-22 | — |
 | [PD-25](#pd-25) | The studio may replace the descriptions it writes in its own words when it edits a revision | Accepted, 2026-12-23 | — |
+| [PD-26](#pd-26) | A release is an image and a starter, under a version that says when an integrator has to act | Accepted, 2026-12-26 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -1028,3 +1029,63 @@ what the stored documents do. Since then:
   description edited by hand would still stop the studio.
 - *Keep the stored descriptions in the next revision*: the studio's project would have to hold descriptions that it
   has no field for, and that the studio makes from the set itself.
+
+## PD-26 A release is an image and a starter, under a version that says when an integrator has to act {#pd-26}
+
+**Status:** Accepted, 2026-12-26.
+
+**Context.** The [starter](../examples/starter/README.md) and the [integrator's guide](integrators-guide.md) invite
+people to build on the platform: screens in the Workspace, a page of their own, programs with a key. Until now:
+
+- The platform had no version that they could name. They built its image from a checkout, which takes about a quarter
+  of an hour the first time.
+- The guide listed what they build on. Nothing said what may change in it, or how they would learn of a change.
+- The service keeps data. Its migrations go forward only, and a version of a model that was published on a newer
+  kernel is not read by an older one. So a newer platform has to be a choice, made after a backup.
+- The Workspace makes no npm release while it gives la-gram's packages a later kernel than they name
+  ([PD-22](#pd-22)). The image therefore serves a Workspace build of a commit.
+
+**Decision.**
+
+- **A release is the hosted service**: its image, and the starter that runs it. The upload prototype stays in the
+  repository and is not released. The npm packages keep their own versions ([PD-15](#pd-15)).
+- **The image is public**, as `ghcr.io/linked-archi/platform`, for amd64 and arm64. Its tags are the version, and the
+  version's first two numbers, which move to each fix. There is no tag `latest`.
+- **The starter is an archive on the release's page on GitHub.** It names the image by its digest, so it runs without a
+  checkout and always on the image of its release.
+- **The version number speaks about a list**, [What you build on](releases.md#what-you-build-on). Until 1.0.0, the
+  second number moves when an integrator has to act, and otherwise the third. Version 1.0.0 will declare `/api/v1/`
+  stable.
+- **What is published is what was tested.** A tag on `main` starts the release workflow. It builds the image for both
+  architectures into one archive, once, and runs the release's starter on it on a computer of each architecture. Then
+  it waits for the approval of a reviewer, and publishes that archive. A published version is never replaced.
+- **A release may hold a Workspace build of a commit.** Its text names the commit, and the la-gram and Metamodel Studio
+  versions that the release was tested with.
+- **Fixes go into the latest release only**, among them the updates that Ubuntu publishes for the image.
+
+**Consequences.**
+
+- [Releases and compatibility](releases.md) is the page for those who take a release, and `RELEASING.md` for those who
+  make one.
+- A change that matters to those who run the platform, work in it or build on it adds its line to `CHANGELOG.md`. The
+  text of a release comes from there, and the workflow refuses a version without a dated entry.
+- GitHub makes an environment that a workflow names and that does not exist, without any rule. Then nobody would be
+  asked before a publication. So the workflow stops when the environment `release` has no reviewer.
+- The archive holds the digest that the image has in every registry. So the starter can name the digest, and be tested
+  with it, before the image is published.
+- The tables of the database are not on the list, but a new installation writes its first workspace into them. The
+  starter of each release has the SQL that fits its tables.
+- Each release after the first should also show that an installation of the release before can be upgraded to it. The
+  workflow does not do that yet.
+
+**Alternatives.**
+
+- *A tag `latest`*: an installation could move to a new version, and its database with it, because a container was made
+  again, with no backup before.
+- *Build the image again when it is published*: the published image would not be the tested one, and the starter could
+  not name its digest beforehand.
+- *Publish the JARs too*: the service does not run from its JAR alone. It needs the model codec and a Workspace build,
+  which the image has.
+- *Wait until the Workspace is released on npm*: the first release would wait for la-gram's own schedule, which PD-22
+  avoids for a new kernel.
+- *Fix earlier releases as well*: every fix would need a branch and the qualification runs again for each of them.

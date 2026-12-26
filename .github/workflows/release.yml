@@ -1,0 +1,237 @@
+# Makes a release of the platform from a tag such as v0.1.0. RELEASING.md has the steps around it.
+#
+#   build      makes the release's files: the image for amd64 and arm64 in one archive, the starter that names this
+#              image by its digest, and the text of the release.
+#   starter    runs that starter on that image, on a runner of each architecture.
+#   publish    waits until a reviewer of the environment "release" approves. Then it pushes the archive that was tested
+#              to GitHub's registry and makes the release on GitHub. It builds nothing.
+#   published  takes the release as anyone does, without signing in.
+#
+# A pull request that changes what a release is made or tested with runs the first two jobs, and so does a run that is
+# started by hand. They publish nothing.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - Makefile
+      - config/runtime.env
+      - containers/hosted.Dockerfile
+      - scripts/release.py
+      - scripts/verify-starter.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The actions below take nothing from GitHub's cache, so that a release is made with the versions named here.
+env:
+  # scripts/release.py pushes the archive in a way that Buildx's documentation does not describe. It was tried with
+  # this version.
+  BUILDX_VERSION: v0.37.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read # the result of CI, and the rules of the environment
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take the version from the tag
+        id: version
+        run: |
+          version=0.0.0-SNAPSHOT
+          if [ "$GITHUB_EVENT_NAME" = push ]; then version="${GITHUB_REF_NAME#v}"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Check that this commit can be released
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 scripts/release.py check "$VERSION"
+
+      # The image's last stage installs Ubuntu's packages, for arm64 under emulation.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+          cache-image: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: ${{ env.BUILDX_VERSION }}
+          driver-opts: image=moby/buildkit:v0.33.0@sha256:6c2fa84a6b61ccd72899dde4239f8d5717f05f9a8ca6f3cad185fb1a95a94de3
+          cache-binary: false
+
+      - name: Build the image for both architectures, and make the release's files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          make release-files VERSION="$VERSION" REVISION="$(git rev-parse HEAD)"
+          CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" RELEASE_FOLDER="$RUNNER_TEMP/release"
+
+      - name: Show the reviewer what would be published
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "# Linked.Archi Platform $VERSION, from commit $(git rev-parse HEAD)"
+            echo
+            cat "$RUNNER_TEMP/release/release.md"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/release/SHA256SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The publication can wait for its approval for 30 days, and needs these files then.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ github.event_name == 'push' && 30 || 1 }}
+
+  starter:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    services:
+      # In place of GitHub's registry, so that the push is tried before anything is published.
+      registry:
+        image: registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
+        ports: ['5000:5000']
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: ${{ env.BUILDX_VERSION }}
+          driver: docker
+          cache-binary: false
+
+      - name: Push the image as the publication does, to the registry on this runner
+        id: push
+        run: |
+          image=$(python3 scripts/release.py push "$VERSION" localhost:5000/linked-archi/platform --folder "$RUNNER_TEMP/release")
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Run the release's starter on it, alone and with own-ui
+        env:
+          IMAGE: ${{ steps.push.outputs.image }}
+        run: |
+          tar -xzf "$RUNNER_TEMP/release/linked-archi-starter-$VERSION.tar.gz" -C "$RUNNER_TEMP"
+          python3 scripts/verify-starter.py --starter "$RUNNER_TEMP/linked-archi-starter-$VERSION" \
+            --image "$IMAGE" --version "$VERSION"
+
+      # The reviewer can compare them with the JARs of an installation where this commit was tried.
+      - name: Show the checksums of the JARs in the image
+        env:
+          IMAGE: ${{ steps.push.outputs.image }}
+        run: |
+          {
+            echo "The JARs in the image for $(uname -m):"
+            echo
+            echo '```'
+            docker run --rm --entrypoint sha256sum "$IMAGE" linked-archi-hosted.jar linked-archi-app.jar
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: [build, starter]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: release
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+    permissions:
+      contents: write # the release
+      packages: write # the image
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: ${{ env.BUILDX_VERSION }}
+          driver: docker
+          cache-binary: false
+
+      - name: Push the image to GitHub's registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          python3 scripts/release.py push "$VERSION" ghcr.io/linked-archi/platform --folder "$RUNNER_TEMP/release"
+
+      - name: Make the release on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          gh release create "$GITHUB_REF_NAME" "linked-archi-starter-$VERSION.tar.gz" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Linked.Archi Platform $VERSION" --notes-file release.md
+
+  # This job fails as long as the image's package is not public. RELEASING.md says how to make it public.
+  published:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the starter and check it
+        run: |
+          mkdir "$RUNNER_TEMP/download"
+          cd "$RUNNER_TEMP/download"
+          for file in "linked-archi-starter-$VERSION.tar.gz" SHA256SUMS; do
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors --remote-name \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$file"
+          done
+          sha256sum --check SHA256SUMS
+          tar -xzf "linked-archi-starter-$VERSION.tar.gz"
+
+      - name: Run it, alone and with own-ui
+        run: python3 scripts/verify-starter.py --starter "$RUNNER_TEMP/download/linked-archi-starter-$VERSION" --version "$VERSION"

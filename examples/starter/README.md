@@ -9,7 +9,9 @@ address is on this computer, sign-in is over plain HTTP and the passwords are in
 
 Docker with Compose v2 is all it needs, and the ports 8080 and 8081 free.
 
-1. Build the platform's image, once, in a checkout of the platform:
+1. With the starter of a [release](../../docs/releases.md), there is nothing to do in this step: its `compose.yaml`
+    names the release's image, which the next step downloads. In a checkout of the platform's repository, build the
+    image once:
 
     ```sh
     make hosted-image
@@ -47,7 +49,7 @@ that the next start begins again with the sample model. To keep a copy of the da
 
 | Path | Holds |
 | --- | --- |
-| `compose.yaml` | the services, and the development passwords at its top |
+| `compose.yaml` | the services; at its top, the platform's image and the development passwords |
 | `config/application.yml` | this installation's settings: its address, the model the Workspace opens, and the folder that extends the Workspace page |
 | `identity/realm.json` | the identity provider's realm: the platform's registration, with the addresses the provider returns to after sign-in and after sign-out, and the two accounts |
 | `seed/` | the sample model, how it is imported, and `registry.sql`: the tenant, the workspace, the accounts' roles and the model's place |

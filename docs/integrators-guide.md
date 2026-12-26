@@ -216,21 +216,11 @@ never goes into a browser.
 
 ## What you build on, and a newer platform
 
-What your folder, page and programs use:
-
-| What | Described in |
-| --- | --- |
-| The API under `/api/v1/` | [Editing API](../contracts/openapi-editing.json) |
-| `GET /workspace/delivery.json` | [Its schema](../contracts/schemas/workspace-delivery.schema.json) |
-| The extension folder: `extension.css`, `extension.js` with `configure` and `mounted` | [Extend the Workspace page](hosted-foundation.md#extend-the-workspace-page) |
-| The Workspace's configuration, events and theme properties | the Workspace's [guide to embedding](https://github.com/linked-archi/workspace/blob/main/docs/embedding.md) |
-| The service's settings | [Hosted foundation](hosted-foundation.md) |
+[Releases and compatibility](releases.md) lists [the parts of the platform](releases.md#what-you-build-on) that your
+folder, your page and your programs use. It says how the version numbers tell you that one of them changed, and how to
+take a newer platform. After that, `delivery.json` names the new Workspace version. Reload your pages and look at your
+screens.
 
 The platform has no releases yet. Its image is built from a commit of this repository, with the Workspace of
 the commit that `config/runtime.env` names, and the Editing API's description is a draft. A route or a payload
 changes in the same commit as its description in `contracts/`.
-
-To take a newer platform: make a [backup](hosted-foundation.md#back-up-and-restore), update the checkout, run
-`make hosted-image`, and `docker compose up --wait` in your copy. The platform's container is made again from the
-new image; the service brings the database's tables up to date when it starts, and the models and data stay in
-their volumes. `delivery.json` then names the new Workspace version. Reload your pages and look at your screens.

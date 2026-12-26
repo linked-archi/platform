@@ -16,6 +16,7 @@ app with an inventory, fact sheets, diagrams, reports and reviews. The models ar
 [Issues](https://github.com/linked-archi/platform/issues)
 
 **Status:** the platform runs, and has no release yet. Its image is built from this repository.
+[Releases and compatibility](docs/releases.md) says what a release will hold and what can change from one to the next.
 
 ## What it does
 
@@ -69,7 +70,7 @@ behind an HTTPS reverse proxy. The models can also be kept in an [RDF4J](https:/
 | connect a Git host | [Connect a hosted Git repository](docs/hosted-foundation.md#connect-a-hosted-git-repository) |
 | back up the data, and restore it | [Back up and restore](docs/hosted-foundation.md#back-up-and-restore) |
 | add your name, your screens, a page of your own or a program | [Integrator's guide](docs/integrators-guide.md) |
-| take a newer platform | [What you build on, and a newer platform](docs/integrators-guide.md#what-you-build-on-and-a-newer-platform) |
+| take a newer platform | [Releases and compatibility](docs/releases.md) |
 
 ## The upload prototype
 
@@ -97,7 +98,8 @@ make docs-build                      # the documentation; a warning fails it
 ```
 
 [CI](.github/workflows/ci.yml) runs them on every pull request and on every push to `main`, together with
-`make verify-app-image`, which tests the prototype's app inside its image. The longer `make qualify-…` runs also need
+`make verify-app-image`, which tests the prototype's app inside its image. [RELEASING.md](RELEASING.md) says how a
+release is made. The longer `make qualify-…` runs also need
 builds of other Linked.Archi tools: [Hosted foundation](docs/hosted-foundation.md) and
 [Branch interoperability](docs/branch-interoperability.md) say what each one covers.
 
@@ -110,6 +112,10 @@ It keeps what runs today apart from what is planned. The [requirements](docs/req
 [target architecture](docs/architecture.md) describe a larger platform: connectors that fetch models on a schedule,
 catalogues of queries and visualizations, and a read-only MCP service for AI clients. The
 [decision register](docs/decisions.md) gives the reasons for what was built.
+
+## Security
+
+[SECURITY.md](SECURITY.md) says how to report a vulnerability. Please do not open a public issue for it.
 
 ## Licence
 

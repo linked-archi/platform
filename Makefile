@@ -97,12 +97,25 @@ HOSTED_IMAGE ?= linked-archi-hosted:local
 VERSION ?=
 REVISION ?=
 CREATED ?=
-.PHONY: hosted-image
-hosted-image: check-docker
-	set -a && . config/runtime.env && set +a && docker build --file containers/hosted.Dockerfile --tag "$(HOSTED_IMAGE)" \
+HOSTED_BUILD = --file containers/hosted.Dockerfile \
 		--build-arg BUILD_JDK_IMAGE="$$BUILD_JDK_IMAGE" --build-arg NODE_IMAGE="$$NODE_IMAGE" \
 		--build-arg HOSTED_JRE_IMAGE="$$HOSTED_JRE_IMAGE" --build-arg WORKSPACE_COMMIT="$$WORKSPACE_COMMIT" \
 		--build-arg VERSION="$(VERSION)" --build-arg REVISION="$(REVISION)" --build-arg CREATED="$(CREATED)" .
+.PHONY: hosted-image
+hosted-image: check-docker
+	set -a && . config/runtime.env && set +a && docker build --tag "$(HOSTED_IMAGE)" $(HOSTED_BUILD)
+
+# The files of a release, in RELEASE_FOLDER: the image for amd64 and arm64 as one archive, image.tar, and what
+# scripts/release.py makes for that image. Nothing is published. The release workflow runs it (RELEASING.md).
+# The build adds no record of itself to the archive, because registries show one as an image for an unknown system.
+RELEASE_FOLDER ?= .local/release
+.PHONY: release-files
+release-files: check-docker
+	@test -n "$(VERSION)" || { echo "Set VERSION, such as 0.1.0."; exit 2; }
+	mkdir -p "$(RELEASE_FOLDER)"
+	set -a && . config/runtime.env && set +a && docker buildx build --platform linux/amd64,linux/arm64 \
+		--provenance=false --output type=oci,dest="$(RELEASE_FOLDER)/image.tar" $(HOSTED_BUILD)
+	python3 scripts/release.py files "$(VERSION)" --folder "$(RELEASE_FOLDER)"
 
 # Builds the image and runs examples/starter on it as its README says, alone and with own-ui/, in a Compose project
 # of its own that it removes at the end; checks the page, the shell, the sign-in, the API and signing out over HTTP,

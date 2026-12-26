@@ -1,6 +1,6 @@
 # The platform on one computer, for development: its database, an identity provider with two accounts, the
 # platform with the Workspace it serves, and a sample model. Everything listens on this computer alone.
-# README.md says how to run it; in short, once `make hosted-image` has built the platform's image:
+# README.md says how to run it; in short, once the platform's image is there:
 #
 #   docker compose up --wait && docker compose run --rm registry
 #   open http://localhost:8080/workspace/     (alex / alex, or sam / sam)
@@ -9,6 +9,10 @@
 # `registry` is run on its own, not by `up`: `up --wait` returns once the platform answers, and fails on a service
 # that has stopped at the end, as one that runs once does. `run` waits for the platform and returns the result.
 name: linked-archi-starter
+
+# The platform's image. The starter of a release names the image of that release here, by its digest. In a checkout of
+# the platform's repository, it is the image that `make hosted-image` builds. The variable PLATFORM_IMAGE names another.
+x-platform-image: &platform-image ${PLATFORM_IMAGE:-linked-archi-hosted:local}
 
 # Development values, here so that the example runs as copied. They protect nothing: no port leaves this
 # computer. An installation generates its own and keeps them in its secret storage.
@@ -66,7 +70,7 @@ services:
 
   # Puts the sample model into the platform's Git store, once. The store is a folder of the platform's volume.
   sample-model:
-    image: ${PLATFORM_IMAGE:-linked-archi-hosted:local}
+    image: *platform-image
     network_mode: none
     command: ["sh", "/seed/import-model.sh"]
     volumes:
@@ -74,7 +78,7 @@ services:
       - ./seed:/seed:ro
 
   platform:
-    image: ${PLATFORM_IMAGE:-linked-archi-hosted:local}
+    image: *platform-image
     # The platform and the browser must reach the identity provider at one address, since that address is the
     # issuer the platform trusts. Sharing the provider's network makes http://localhost:8081 that address for
     # both. With a provider that has an address of its own, remove this line and publish port 8080 here.
