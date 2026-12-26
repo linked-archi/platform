@@ -26,6 +26,9 @@ COPY integration/build.gradle.kts integration/
 COPY qualification/rules/build.gradle.kts qualification/rules/
 COPY app/src/main app/src/main
 COPY hosted/src/main hosted/src/main
+# `make prepare-app` leaves three examples for the upload prototype in a checkout, and Git ignores them. The service
+# does not use them. Without them, the same commit gives the same JARs wherever the image is built.
+RUN rm -rf app/src/main/resources/fixtures
 # The cache keeps Gradle and the dependencies it fetched for the next build, not in the image.
 RUN --mount=type=cache,target=/root/.gradle \
     ./gradlew --no-daemon --console=plain ${VERSION:+"-Pversion=$VERSION"} :hosted:bootJar :app:shadowJar
