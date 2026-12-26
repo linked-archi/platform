@@ -66,6 +66,9 @@ class HostedWorkspacePageIntegrationTest {
                         assertEquals(0, described.required("earlierMetamodels").size())
                         // What it names is answered without a session too; the page and what only it loads are not.
                         anonymous.expectResponse(200, "/workspace/build/$archiveSha256/la-workspace.js")
+                        val licences = anonymous.expectResponse(200, "/workspace/build/$archiveSha256/third-party-licences.txt")
+                        assertEquals("text/plain;charset=UTF-8", licences.headers().firstValue("Content-Type").orElse("").replace(" ", ""))
+                        assertEquals(LICENCES, licences.body().decodeToString())
                         for (path in listOf("/workspace/", "/workspace/page.css", "/workspace/launch.js",
                                 "/workspace/extension/extension.css", "/workspace/extension/extension.js")) {
                             anonymous.expectResponse(401, path)
@@ -141,6 +144,7 @@ class HostedWorkspacePageIntegrationTest {
         val entries = mapOf(
             "package/package.json" to """{"name":"@linked.archi/workspace","version":"0.2.0-test"}""",
             "package/dist/la-workspace.js" to "export {}",
+            "package/dist/third-party-licences.txt" to LICENCES,
             "package/dist/la-gram-session/index.html" to "<!doctype html>",
             "package/dist/metamodel-studio/index.html" to "<!doctype html>",
         )
@@ -161,5 +165,6 @@ class HostedWorkspacePageIntegrationTest {
         const val TENANT = "example"
         const val WORKSPACE = "architecture"
         const val MODEL = "shop"
+        const val LICENCES = "Copyright © 2026 Zoë Example"
     }
 }

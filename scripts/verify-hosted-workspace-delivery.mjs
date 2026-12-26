@@ -787,10 +787,9 @@ const studioPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; i
 
 /**
  * The Metamodel Studio's page as the platform serves it from the Workspace build (PD-21): HTML under its own policy,
- * framed by this origin alone, with the bytes of the pinned package. Its scripts come from the same build, and the
- * licence and notices that go with it are answered as text, to anyone.
+ * framed by this origin alone, with the bytes of the pinned package. Its scripts come from the same build.
  */
-async function checkStudioPage(actor, anonymous) {
+async function checkStudioPage(actor) {
   const page = actor.responses.get(buildPath + studioFile);
   assert(page, 'The browser framed the Metamodel Studio\'s page from the pinned Workspace build');
   const headers = page.headers();
@@ -805,10 +804,15 @@ async function checkStudioPage(actor, anonymous) {
   assert(script, 'The Metamodel Studio\'s page loaded its scripts from the same build');
   assert.match(script.headers()['content-type'], /(?:java|ecma)script/);
   assert.equal(sha256(await script.body()), config.package.files['metamodel-studio/js/app.js']);
-  for (const file of ['LICENSE', 'NOTICE', 'vendor/N3-LICENSE.md'].map(name => `metamodel-studio/${name}`)) {
-    const notice = await get(anonymous.request, buildPath + file);
-    assert.match(notice.headers()['content-type'], /^text\/plain;\s*charset=utf-8$/i, file);
-    assert.equal(sha256(await notice.body()), config.package.files[file], file);
+}
+
+/** The licences of the Workspace build and of the two pages in it are answered as UTF-8 text, to anyone. */
+async function checkLicences(anonymous) {
+  for (const file of ['third-party-licences.txt', 'la-gram-session/third-party-licences.txt', 'metamodel-studio/LICENSE',
+    'metamodel-studio/NOTICE', 'metamodel-studio/vendor/N3-LICENSE.md']) {
+    const licence = await get(anonymous.request, buildPath + file);
+    assert.match(licence.headers()['content-type'], /^text\/plain;\s*charset=utf-8$/i, file);
+    assert.equal(sha256(await licence.body()), config.package.files[file], file);
   }
 }
 
@@ -845,7 +849,8 @@ async function qualifyStudio(browser, model, publication, latest) {
     for (const document of stored.documents)
       assert(admin.responses.has(`${setsPath}/${latest.id}/documents/${document.sha256}`), `Workspace read ${document.path}`);
     // Read while the page is in its frame: a frame that has gone may take its responses with it.
-    await checkStudioPage(admin, anonymous);
+    await checkStudioPage(admin);
+    await checkLicences(anonymous);
     await checks.checkStudioBlocked(admin.workspace, heading, ['Nothing has changed since revision 2.']);
     await checks.setStudioDocumentVersion(admin.workspace, heading, '1.1.1');
     const sendRevision = await checks.useStudioDocuments(admin.workspace, heading, { ...shown, latestRevision: 2 });

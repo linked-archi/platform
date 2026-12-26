@@ -183,17 +183,20 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
         val html = MediaType.parseMediaType("text/html; charset=UTF-8")
         val javascript = MediaType.parseMediaType("text/javascript; charset=UTF-8")
         val css = MediaType.parseMediaType("text/css; charset=UTF-8")
+        // The licence texts in the build hold characters such as "©", which a browser shows wrongly when the type
+        // does not name the character set.
+        val text = MediaType.parseMediaType("text/plain; charset=UTF-8")
         val mediaTypes = mapOf(
             "js" to javascript, "mjs" to javascript, "json" to MediaType.APPLICATION_JSON,
             "css" to MediaType.valueOf("text/css"), "wasm" to MediaType.valueOf("application/wasm"),
             "ttl" to MediaType.valueOf("text/turtle"), "trig" to MediaType.valueOf("application/trig"),
             "svg" to MediaType.valueOf("image/svg+xml"), "ico" to MediaType.valueOf("image/x-icon"),
             "png" to MediaType.IMAGE_PNG, "webp" to MediaType.valueOf("image/webp"),
-            "woff2" to MediaType.valueOf("font/woff2"), "txt" to MediaType.TEXT_PLAIN,
+            "woff2" to MediaType.valueOf("font/woff2"), "txt" to text,
         )
         // The build also holds the licence and notices of the Metamodel Studio's page: its N3 bundle carries none of
         // its own, so they are answered beside it, as text (PD-21).
-        val buildMediaTypes = mediaTypes + MediaType.parseMediaType("text/plain; charset=UTF-8").let { mapOf("" to it, "md" to it) }
+        val buildMediaTypes = mediaTypes + mapOf("" to text, "md" to text)
         val pageCsp = listOf(
             "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self'",
             "img-src 'self' data: https:", "connect-src 'self'", "object-src 'none'", "base-uri 'none'",

@@ -136,7 +136,7 @@ Workspace page signs out this way for **Sign out** in the Workspace's top bar.
 pins of `config/runtime.env`. It holds the service's JAR, the operator's JAR with the
 [import](#import-a-canonical-model), the model codec with the packages it runs with, and a Workspace build
 made from `WORKSPACE_COMMIT` of the Workspace's repository. That build's version names the commit, as a
-pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.76bb46f58e0b`.
+pre-release of the version after the Workspace's latest release, such as `0.1.1-commit.6b4bbd8ed1e5`.
 
 The last stage installs the updates that Ubuntu published after the base image was made. `NOTICE`, in
 `/opt/linked-archi`, says where the licences of everything in the image are.
@@ -1225,11 +1225,12 @@ The service checks both pins at startup, and refuses a build without the two pag
 la-gram's editing session (`la-gram-session/index.html`) and the Metamodel Studio's page
 (`metamodel-studio/index.html`). It serves the verified client modules, workers, WebAssembly and both
 pages under `/workspace/build/<archive-sha256>/`. Each page has a content security policy of its own
-and may be framed by the same origin only. The studio's licence and notices are served beside it as
-text, since its bundled N3 library carries none of its own. The model's bundled public
-catalogue and its checksum manifest are under `/workspace/metamodel/<bundle-sha256>/`. These
-checksummed static paths can be fetched without a session, as can `/workspace/delivery.json`, which names
-them ([a page of your own](#embed-the-workspace-in-a-page-of-your-own)). The page and all model data use the
+and may be framed by the same origin only. The licences are served there too, as text:
+`third-party-licences.txt` lists the npm packages in the build, and each of the two pages has its own
+licence files beside it. The model's bundled public catalogue and its checksum manifest are under
+`/workspace/metamodel/<bundle-sha256>/`. These checksummed static paths can be fetched without a session,
+as can `/workspace/delivery.json`, which names them
+([a page of your own](#embed-the-workspace-in-a-page-of-your-own)). The page and all model data use the
 authenticated session and current grants. Workspace still checks the metamodel manifest against
 each opened model version. An unavailable pin produces an opening error. The page serves one
 bundled kernel asset set, and names the earlier ones a version may be pinned to and still open on it
