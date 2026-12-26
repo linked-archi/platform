@@ -1,4 +1,5 @@
 plugins { kotlin("jvm"); application; id("com.gradleup.shadow") }
+apply(from = rootProject.file("gradle/third-party-licences.gradle.kts"))
 application { mainClass.set("org.linkedarchi.platform.LocalPlatformApp") }
 dependencies {
     implementation("tools.jackson.core:jackson-databind")
@@ -11,7 +12,10 @@ dependencies {
     testImplementation("org.eclipse.rdf4j:rdf4j-rio-rdfxml")
     testImplementation("org.eclipse.rdf4j:rdf4j-rio-jsonld")
 }
-tasks.shadowJar { archiveFileName.set("linked-archi-app.jar") }
+tasks.shadowJar {
+    archiveFileName.set("linked-archi-app.jar")
+    manifest { attributes("Implementation-Version" to project.version) }
+}
 
 tasks.register<JavaExec>("runEditing") {
     group = "application"

@@ -2,4 +2,20 @@ Linked.Archi Platform
 Copyright 2026 Linked.Archi
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
-Component notices are provided with their respective packages.
+
+Its builds also carry the work of others:
+
+- The JARs bundle Java libraries. META-INF/third-party-licences.txt in each JAR lists them with their licences.
+- The hosted service's image holds, beside the two JARs:
+  - the npm packages of the model codec. model-codec/dist/third-party-licences.txt lists them with their licences.
+    One of them is @linked.archi/kernel, whose metamodel files are under Creative Commons licences, as its NOTICE
+    says;
+  - in workspace/, the package of the Linked.Archi Workspace, with its own LICENSE and NOTICE;
+  - Node.js, under the licences in node-LICENSE;
+  - the Eclipse Temurin Java runtime, under the licences in /opt/java/openjdk/legal/. Its source code is published
+    at https://adoptium.net/;
+  - Ubuntu and its packages, under the licences in /usr/share/doc/. Their source code is published at
+    https://launchpad.net/ubuntu.
+
+third-party/ in the source repository holds the licence texts that some of the libraries and packages do not ship
+themselves.

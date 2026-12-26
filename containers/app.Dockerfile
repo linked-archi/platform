@@ -4,8 +4,9 @@ FROM ${BUILD_JDK_IMAGE} AS build
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
-COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties ./
+COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties LICENSE NOTICE ./
 COPY gradle gradle
+COPY third-party third-party
 COPY app/build.gradle.kts app/
 COPY hosted/build.gradle.kts hosted/
 COPY integration/build.gradle.kts integration/

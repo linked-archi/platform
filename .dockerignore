@@ -20,6 +20,7 @@
 !model-codec/package.json
 !model-codec/package-lock.json
 !model-codec/build.mjs
+!model-codec/third-party-licences.mjs
 !model-codec/src/
 !model-codec/src/**
 !.local/
@@ -31,6 +32,11 @@
 !projectors/graph-projector/pyproject.toml
 !projectors/graph-projector/src/
 !projectors/graph-projector/src/**
+
+!LICENSE
+!NOTICE
+!third-party/
+!third-party/**
 
 !gradlew
 !gradle/

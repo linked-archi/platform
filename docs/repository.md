@@ -13,7 +13,9 @@ linked-archi-platform/
 ├── gradlew / gradlew.bat        Checksum-pinned Gradle 9.9.4 wrapper
 ├── settings.gradle.kts          app, integration and qualification:rules modules
 ├── build.gradle.kts             Kotlin 2.4.21, Java 25, common JVM test/package settings
-├── gradle.properties            RDF4J version and build JVM settings
+├── gradle.properties            RDF4J version, the JARs' version and build JVM settings
+├── gradle/                      The wrapper's pin, and the script that puts the libraries' licences into the JARs
+├── third-party/                 Licence texts of the Java libraries and npm packages that ship none
 ├── compose.yaml                 App and RDF4J containers and named volumes
 ├── containers/                  Container builds and health checks; hosted.Dockerfile is the hosted service's image
 ├── config/                      Runtime pins and RDF4J repository configuration
@@ -48,6 +50,7 @@ The platform uses one Gradle multi-project build with Kotlin DSL. Main code live
 `src/main/kotlin`; the existing Java/JUnit tests remain regression checks under `src/test/java`.
 The wrapper downloads a checksum-pinned Gradle distribution. Kotlin and Shadow plugin versions
 are pinned in the root build; `gradle.properties` pins the RDF4J BOM. JDK 25 is required locally.
+The JARs' version is `0.0.0-SNAPSHOT`, unless a build passes another one with `-Pversion`.
 The selected versions support that runtime: [Gradle compatibility](https://docs.gradle.org/9.9.4/userguide/compatibility.html)
 and [Kotlin Gradle compatibility](https://kotlinlang.org/docs/gradle-configure-project.html). For Kotlin 2.4.21,
 Kotlin's page lists Gradle versions up to 9.7.0. Gradle 9.9 is newer, but it is tested with Kotlin 2.4.21 and compiles
@@ -84,6 +87,13 @@ Application output is `app/build/libs/linked-archi-app.jar`; the proof is
 `app/build/contract-fixtures/`. Shadow merges RDF4J service descriptors so packaged JARs retain
 parser/writer/query discovery. Docker builds use the same wrapper with the digest-pinned
 `BUILD_JDK_IMAGE` from `config/runtime.env`; Maven is no longer required.
+
+The app's and the hosted service's JARs hold in `META-INF/` the platform's `LICENSE` and `NOTICE`, and
+`third-party-licences.txt`, which lists the libraries the JAR bundles with their licences.
+`gradle/third-party-licences.gradle.kts` writes that list. In the hosted service's image,
+`model-codec/third-party-licences.mjs` writes the same list for the model codec's npm packages. If a new
+library or package ships no licence text, the build fails and says where to add one, unless it is under
+the Apache License 2.0.
 
 Rule tests need semantic assets. Ordinary Gradle builds skip that suite unless `RULE_ASSETS`
 is set. Use `make qualify-rules` for the bounded, hash-checked run; a plain `./gradlew build`

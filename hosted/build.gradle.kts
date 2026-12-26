@@ -5,6 +5,7 @@ plugins {
     kotlin("plugin.spring") version "2.4.21"
     id("org.springframework.boot") version "4.1.4"
 }
+apply(from = rootProject.file("gradle/third-party-licences.gradle.kts"))
 
 dependencies {
     implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))

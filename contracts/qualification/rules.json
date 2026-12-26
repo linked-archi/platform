@@ -1,12 +1,12 @@
 {
   "schemaVersion": "linked-archi.rule-qualification/v1",
-  "createdAt": "2026-12-25T18:27:33.202857+00:00",
+  "createdAt": "2026-12-26T02:38:24.550569+00:00",
   "passed": true,
   "syntheticOnly": true,
   "platformIntegration": "not-implemented",
   "engine": "RDF4J 6.1.0 ShaclSail + bounded SPARQL CONSTRUCT subset",
-  "dependencyLockSha256": "b9a99e320a39b70777c247d20d24e851a950812c3f888848c90026fb8eee4363",
-  "qualificationSourceSha256": "b2579101dd056178deaea9872ac81466bb6f3e9329e1ecd1ae1ec9acc6347fce",
+  "dependencyLockSha256": "214486aca8f5b660291d18e8e671495fc91ee919b260b1598968f67e69a6fdfc",
+  "qualificationSourceSha256": "8113778d0efb585b92ea370dcf56aa846922cddcfd1c0778f773798923876bb2",
   "observations": {
     "archimate-3.2.compiledRules": "21",
     "archimate-3.2.derivationRestrictions": "positive-and-invalid-access-negative",
