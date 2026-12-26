@@ -5,9 +5,15 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
-The first release is the hosted service, the platform that people sign in to: one image, which also holds the
+## 0.1.0 — 2026-12-26
+
+The first release. It is the hosted service, the platform that people sign in to: one image, which also holds the
 Workspace, and a starter that runs the image on one computer. The [upload prototype](docs/local-development.md) stays
 in the repository and is not part of a release.
+
+[Start a new installation](docs/releases.md#start-a-new-installation) has the commands that run the release on your
+computer. An installation whose image you built from the repository takes the release as an
+[upgrade](docs/releases.md#upgrade-an-installation).
 
 ### Added
 
@@ -41,10 +47,10 @@ in the repository and is not part of a release.
 
 - **The Editing API can still change.** Its description is a draft until version 1.0.0.
   [Version numbers](docs/releases.md#version-numbers) says how a release tells you that it changed.
-- **Work through a Git host needs a la-gram with the platform's kernel**, 0.1.14. The first la-gram release with it
-  will be 0.7.0, which is not there yet. la-gram 0.6.0 has an earlier kernel. Until 0.7.0, use la-gram's
+- **Work through a Git host needs a newer la-gram than its release 0.6.0**, which reads and writes models with an
+  earlier kernel than the platform. Until la-gram 0.7.0 is released, use its
   [alpha](https://app.linked.archi/la-gram-alpha/), which is built from its `main` branch.
 - **What the release was tested with:** PostgreSQL 18.7, RDF4J 6.1.0, Keycloak 26.8.3 as the starter's identity
-  provider, la-gram's `main` branch at
-  [`53047b4`](https://github.com/linked-archi/la-gram/commit/53047b41fdbd6c32fde6d091a3bd6de300047583), and
-  Metamodel Studio 0.3.4.
+  provider, Metamodel Studio 0.3.4, and la-gram's `main` branch at
+  [`53047b4`](https://github.com/linked-archi/la-gram/commit/53047b41fdbd6c32fde6d091a3bd6de300047583), which has the
+  platform's kernel, 0.1.14.
