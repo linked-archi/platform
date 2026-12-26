@@ -105,9 +105,9 @@ hosted-image: check-docker
 		--build-arg VERSION="$(VERSION)" --build-arg REVISION="$(REVISION)" --build-arg CREATED="$(CREATED)" .
 
 # Builds the image and runs examples/starter on it as its README says, alone and with own-ui/, in a Compose project
-# of its own that it removes at the end; checks the page, the shell, the sign-in, the API and signing out over HTTP.
-# With VERSION, it also checks that the image and the service's log name that version.
-# It needs the ports 8080 and 8081.
+# of its own that it removes at the end; checks the page, the shell, the sign-in, the API and signing out over HTTP,
+# and runs the commands for a backup and a restore that docs/hosted-foundation.md gives. With VERSION, it also
+# checks that the image and the service's log name that version. It needs the ports 8080 and 8081.
 .PHONY: verify-starter
 verify-starter: hosted-image
 	python3 scripts/verify-starter.py --image "$(HOSTED_IMAGE)" $(if $(VERSION),--version "$(VERSION)")

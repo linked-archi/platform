@@ -64,7 +64,8 @@ JDK 25, Docker with Compose v2, Python 3, and Node 22.12 or later on the 22.x li
 - `make build-model-codec` builds the model codec into `model-codec/dist/`.
 - `make hosted-image` builds the hosted service's image, which `examples/starter/` runs with Compose: a
   change to the service's settings, its start or its packaging is tried there too. `make verify-starter`
-  builds it and runs the starter as its README says, alone and with `own-ui/`, and checks it over HTTP.
+  builds it, runs the starter as its README says, alone and with `own-ui/`, and checks it over HTTP. It also
+  runs the commands of [Back up and restore](docs/hosted-foundation.md#back-up-and-restore) as they are written.
 - `make qualify-…`: the hosted qualification runs. They exercise the la-gram, Metamodel Studio and
   Workspace builds named by environment variables; [Hosted foundation](docs/hosted-foundation.md) and
   [Branch interoperability](docs/branch-interoperability.md) say what each one covers and needs.

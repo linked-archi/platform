@@ -2,8 +2,8 @@
 
 An example to copy. It runs the Linked.Archi platform with everything it needs on one computer: a PostgreSQL
 database, an identity provider with two accounts, the platform with the Workspace it serves, and a sample
-model. The [integrator's guide](../../docs/integrators-guide.md) walks through it. It is for development: every address is on this computer, sign-in is over plain HTTP and the passwords
-are in the files.
+model. The [integrator's guide](../../docs/integrators-guide.md) walks through it. It is for development: every
+address is on this computer, sign-in is over plain HTTP and the passwords are in the files.
 
 ## Run it
 
@@ -40,7 +40,8 @@ with a screen of its own in the bar, **Guidelines**. Change an element as `sam` 
 **Sign out** at the end of the bar and sign in as `alex` to review and publish it.
 
 `docker compose down` stops everything and keeps the data. `docker compose down --volumes` removes the data, so
-that the next start begins again with the sample model.
+that the next start begins again with the sample model. To keep a copy of the data first, see
+[Back up and restore](../../docs/hosted-foundation.md#back-up-and-restore).
 
 ## What is in it
 

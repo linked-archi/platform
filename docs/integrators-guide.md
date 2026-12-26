@@ -230,7 +230,7 @@ The platform has no releases yet. Its image is built from a commit of this repos
 the commit that `config/runtime.env` names, and the Editing API's description is a draft. A route or a payload
 changes in the same commit as its description in `contracts/`.
 
-To take a newer platform: update the checkout, run `make hosted-image`, and `docker compose up --wait` in your
-copy. The platform's container is made again from the new image; the service brings the database's tables up
-to date when it starts, and the models and data stay in their volumes. `delivery.json` then names the new
-Workspace version. Reload your pages and look at your screens.
+To take a newer platform: make a [backup](hosted-foundation.md#back-up-and-restore), update the checkout, run
+`make hosted-image`, and `docker compose up --wait` in your copy. The platform's container is made again from the
+new image; the service brings the database's tables up to date when it starts, and the models and data stay in
+their volumes. `delivery.json` then names the new Workspace version. Reload your pages and look at your screens.
