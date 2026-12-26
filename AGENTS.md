@@ -8,6 +8,7 @@ its own ([PD-13](docs/decisions.md#pd-13)); the hosted service serves a pinned b
 | Path | Holds |
 |---|---|
 | `README.md` | what the platform is, how to run it and its checks |
+| `CHANGELOG.md`, `RELEASING.md` | what changed for those who run the platform, work in it or build on it; how a release is made |
 | `docs/` | the published documentation (MkDocs): guides to what runs today, the requirements, the target architecture and the [decision register](docs/decisions.md) (PD-n) |
 | `hosted/` | the hosted service: Spring Boot, OIDC sign-in, PostgreSQL with Flyway migrations |
 | `app/` | the upload prototype's API and workers, and `editing/`: the Git and RDF4J model stores, change sets and review that the hosted service builds on |
@@ -66,6 +67,8 @@ JDK 25, Docker with Compose v2, Python 3, and Node 22.12 or later on the 22.x li
   change to the service's settings, its start or its packaging is tried there too. `make verify-starter`
   builds it, runs the starter as its README says, alone and with `own-ui/`, and checks it over HTTP. It also
   runs the commands of [Back up and restore](docs/hosted-foundation.md#back-up-and-restore) as they are written.
+- `make release-files VERSION=0.0.0-SNAPSHOT` makes the files of a release in `.local/release/` and publishes nothing:
+  the image for amd64 and arm64, and the starter that names it. [RELEASING.md](RELEASING.md) says how a release is made.
 - `make qualify-…`: the hosted qualification runs. They exercise the la-gram, Metamodel Studio and
   Workspace builds named by environment variables; [Hosted foundation](docs/hosted-foundation.md) and
   [Branch interoperability](docs/branch-interoperability.md) say what each one covers and needs.
@@ -84,10 +87,15 @@ JDK 25, Docker with Compose v2, Python 3, and Node 22.12 or later on the 22.x li
    `docs/` that describes the feature; [Repository and runtime](docs/repository.md) when ownership,
    routes, ports or storage change; a decision in the register. Then `make docs-build`, which is
    strict: a warning fails it.
+5. **Changelog.** A change that matters to those who run the platform, work in it or build on it adds a line under
+   *Unreleased* in `CHANGELOG.md`, written for them. If they have something to do, the line goes under *To do when
+   upgrading*. [Releases and compatibility](docs/releases.md#what-you-build-on) lists the parts that they build on
+   ([PD-26](docs/decisions.md#pd-26)).
 
 GitHub CI runs the app's tests and JAR, `make qualify-hosted-foundation`, `make verify-contracts` and
 `make docs-build` on pull requests and on pushes to `main`, and beside them `make verify-starter` and
-`make verify-app-image`, which builds the app inside its image, where there is no Node.
+`make verify-app-image`, which builds the app inside its image, where there is no Node. A pull request that changes what
+a release is made or tested with also runs the Release workflow, which then publishes nothing.
 After every push to `main`, the Documentation workflow publishes the site on GitHub Pages at
 <https://linked-archi.github.io/platform/>. When a push to `main` changes a Gradle build file, the
 Dependency graph workflow tells GitHub which Java libraries the app's and the hosted service's JARs

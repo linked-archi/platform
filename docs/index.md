@@ -9,7 +9,8 @@ People work in the [Linked.Archi Workspace](https://github.com/linked-archi/work
 app with an inventory, fact sheets, diagrams, reports and reviews.
 
 The platform runs, and has no release yet. Its image is built from the
-[repository](https://github.com/linked-archi/platform).
+[repository](https://github.com/linked-archi/platform). [Releases and compatibility](releases.md) says what a release
+will hold and what can change from one to the next.
 
 ## Where to start
 
@@ -19,6 +20,7 @@ The platform runs, and has no release yet. Its image is built from the
 | run it for your organisation | [Run the service's image](hosted-foundation.md#run-the-services-image) |
 | add your name, colours and screens, or show the Workspace in a page of your own | [Integrator's guide](integrators-guide.md) |
 | write a program that reads models or proposes changes | [A program with a key](integrators-guide.md#a-program-with-a-key), [Editing API](../contracts/openapi-editing.json) |
+| take a newer platform | [Releases and compatibility](releases.md) |
 | change the platform itself | [Repository and runtime](repository.md) |
 | know why it is built the way it is | [Decision register](decisions.md) |
 

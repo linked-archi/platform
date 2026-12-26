@@ -16,6 +16,8 @@ linked-archi-platform/
 ├── gradle.properties            RDF4J version, the JARs' version and build JVM settings
 ├── gradle/                      The wrapper's pin, and the script that puts the libraries' licences into the JARs
 ├── third-party/                 Licence texts of the Java libraries and npm packages that ship none
+├── CHANGELOG.md                 What changed for those who run the platform, work in it or build on it
+├── RELEASING.md                 How a release is made
 ├── compose.yaml                 App and RDF4J containers and named volumes
 ├── containers/                  Container builds and health checks; hosted.Dockerfile is the hosted service's image
 ├── config/                      Runtime pins and RDF4J repository configuration
@@ -86,6 +88,7 @@ From the platform root:
 ./gradlew :app:test :app:shadowJar :integration:shadowJar
 make verify-api-contracts       # The app tests that start no git program, in the pinned JDK container + schema validation
 make verify-app-image          # The app tests that need no Node, and the app's JAR, inside its image; CI runs it too
+make release-files VERSION=0.0.0-SNAPSHOT # The hosted service's image for amd64 and arm64, and the files of a release
 make record-rule-qualification # Separate hash-checked, asset-dependent qualification
 make verify                    # Isolated HTTP, restart, kill and cold-restore proof
 make verify-upload             # Isolated three-format import proof
@@ -180,6 +183,7 @@ The earlier interface is in `app/src/main/resources/web/`. The new interface is 
 | Sign-in and sign-out of the hosted service, the page that sign-in lands on, the signed-out page, the page of a sign-in that did not succeed, the answer to a request without a session | `hosted/src/main/kotlin/org/linkedarchi/platform/hosted/HostedPlatformApp.kt`, `HostedSignOut.kt`, `HostedSignInHandler` in `HostedInvitationPages.kt` |
 | The hosted service's image | `containers/hosted.Dockerfile`, its pins in `config/runtime.env` |
 | The starter installation | `examples/starter/` |
+| What a release holds, and how it is tested and published | `scripts/release.py`, `.github/workflows/release.yml`, `RELEASING.md` |
 | Current runtime documentation | This page, [hosted foundation](hosted-foundation.md) and [local development](local-development.md) |
 | Planned connectors, catalogues and MCP service | [Target architecture](architecture.md) |
 

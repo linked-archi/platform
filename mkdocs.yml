@@ -9,6 +9,7 @@ docs_dir: docs
 dev_addr: 127.0.0.1:8000
 strict: true
 watch:
+  - CHANGELOG.md
   - ui/README.md
   - app/README.md
   - integration/README.md
@@ -54,6 +55,8 @@ nav:
           - Integrator's guide: integrators-guide.md
           - Hosted foundation: hosted-foundation.md
           - Branch interoperability: branch-interoperability.md
+          - Releases and compatibility: releases.md
+          - Changelog: CHANGELOG.md
       - The upload prototype:
           - Local development: local-development.md
           - Vue workspace guide: ui/README.md

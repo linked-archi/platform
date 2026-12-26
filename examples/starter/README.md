@@ -9,31 +9,33 @@ address is on this computer, sign-in is over plain HTTP and the passwords are in
 
 Docker with Compose v2 is all it needs, and the ports 8080 and 8081 free.
 
-1. Build the platform's image, once, in a checkout of the platform:
+1. With the starter of a [release](../../docs/releases.md), there is nothing to do in this step: its `compose.yaml`
+    names the release's image, which the next step downloads. In a checkout of the platform's repository, build the
+    image once:
 
-   ```sh
-   make hosted-image
-   ```
+    ```sh
+    make hosted-image
+    ```
 
-   The first build takes about a quarter of an hour; a later one reuses what has not changed.
+    The first build takes about a quarter of an hour; a later one reuses what has not changed.
 
 2. In this folder:
 
-   ```sh
-   docker compose up --wait
-   docker compose run --rm registry
-   ```
+    ```sh
+    docker compose up --wait
+    docker compose run --rm registry
+    ```
 
-   The first command returns once the platform answers, about twenty seconds after the images are there. The
-   second writes the tenant, the workspace, the accounts' roles and the sample model's place; run again, it
-   writes nothing.
+    The first command returns once the platform answers, about twenty seconds after the images are there. The
+    second writes the tenant, the workspace, the accounts' roles and the sample model's place; run again, it
+    writes nothing.
 
 3. Open <http://localhost:8080/workspace/> and sign in.
 
-   | Account | Password | In the workspace |
-   | --- | --- | --- |
-   | `alex` | `alex` | administrator: reviews and publishes changes, manages members, keys and metamodel sets |
-   | `sam` | `sam` | editor: changes the model and submits the changes for review |
+    | Account | Password | In the workspace |
+    | --- | --- | --- |
+    | `alex` | `alex` | administrator: reviews and publishes changes, manages members, keys and metamodel sets |
+    | `sam` | `sam` | editor: changes the model and submits the changes for review |
 
 The Workspace opens the sample model, *Acme online shop*, under the installation's name, *Acme Architecture*,
 with a screen of its own in the bar, **Guidelines**. Change an element as `sam` and submit it. Then choose
@@ -47,7 +49,7 @@ that the next start begins again with the sample model. To keep a copy of the da
 
 | Path | Holds |
 | --- | --- |
-| `compose.yaml` | the services, and the development passwords at its top |
+| `compose.yaml` | the services; at its top, the platform's image and the development passwords |
 | `config/application.yml` | this installation's settings: its address, the model the Workspace opens, and the folder that extends the Workspace page |
 | `identity/realm.json` | the identity provider's realm: the platform's registration, with the addresses the provider returns to after sign-in and after sign-out, and the two accounts |
 | `seed/` | the sample model, how it is imported, and `registry.sql`: the tenant, the workspace, the accounts' roles and the model's place |

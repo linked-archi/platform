@@ -151,7 +151,7 @@ The last stage installs the updates that Ubuntu published after the base image w
 
 `make hosted-image VERSION=0.1.0` builds the image as a version. The two JARs, the service's first log line and the
 image's label `org.opencontainers.image.version` then name it. Without `VERSION`, the JARs are `0.0.0-SNAPSHOT` and
-the label is empty.
+the label is empty. The image of a [release](releases.md) is built in the same way, for amd64 and arm64.
 
 The image brings its own settings: the Git model store and the bundle directory under `/var/lib/linked-archi`,
 the codec, and the [Workspace delivery](#serve-a-pinned-workspace-build) of that build with the codec's kernel
@@ -236,6 +236,9 @@ The database is restored before the platform starts, because the platform makes 
 - **Restore with the release that made the backup, or with a later one.** The service brings the tables of an earlier
   release up to date when it starts. It also starts on the tables of a later release, with no more than a warning in
   its log, so check the release yourself.
+- **Restore on Linux 5.6 or later, with the image for the computer's own architecture.** The `tar` in the image uses a
+  system call that an older kernel does not have, and an emulator of another architecture does not either. It then
+  stops with *Function not implemented*. Docker Desktop brings a kernel that is new enough.
 - **Stop an RDF4J server too**, and copy its complete data folder. Restore that folder before the server starts.
 - **Keep the settings with the rest of your configuration.** A backup does not hold them: the files in
   `/etc/linked-archi`, the folder that extends the Workspace page, the SSH keys for a Git host, and the environment

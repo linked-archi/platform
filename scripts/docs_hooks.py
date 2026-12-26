@@ -3,10 +3,11 @@ from pathlib import Path
 import posixpath
 import re
 from urllib.parse import unquote, urlsplit
+from mkdocs.exceptions import PluginError
 from mkdocs.structure.files import File
 
 ROOT = Path(__file__).resolve().parents[1]
-GUIDES = ("ui/README.md", "app/README.md", "integration/README.md", "examples/starter/README.md")
+GUIDES = ("CHANGELOG.md", "ui/README.md", "app/README.md", "integration/README.md", "examples/starter/README.md")
 PUBLIC_CONTRACTS = (
     "contracts/openapi-local.json",
     "contracts/openapi-editing.json",
@@ -22,6 +23,8 @@ PUBLIC_CONTRACTS = (
     "contracts/qualification/rules.json",
 )
 _LINK = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)")
+# A step of a numbered list, a blank line, and then a line that is indented by one to three spaces.
+_CUT_STEP = re.compile(r"^\d+\. .*\n(?:.+\n)*\n {1,3}(?=\S)", re.MULTILINE)
 _sources = {}
 _destinations = {}
 
@@ -48,6 +51,11 @@ def on_files(files, config):
 
 def on_page_markdown(markdown, page, config, files):
     source = _sources[page.file.src_uri]
+    # GitHub keeps such a line in the step. The site's Markdown ends the list there, and numbers the next step 1.
+    cut = _CUT_STEP.search(markdown)
+    if cut:
+        line = markdown.count("\n", 0, cut.end()) + 1
+        raise PluginError(f"{source.relative_to(ROOT)}, line {line}: indent what belongs to a numbered step by four spaces")
 
     def rewrite(match):
         label, href = match.groups()

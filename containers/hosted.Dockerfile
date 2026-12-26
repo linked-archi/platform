@@ -10,10 +10,15 @@ ARG BUILD_JDK_IMAGE
 ARG NODE_IMAGE
 ARG HOSTED_JRE_IMAGE
 
+# The node that the image runs, for the image's architecture.
 FROM ${NODE_IMAGE} AS node
 
+# The stages from here to the last one make files that are the same for every architecture. BUILDPLATFORM is the
+# architecture of the computer that builds, so an image for amd64 and arm64 gets the same files, made once and
+# without emulation. Only the last stage runs once for each architecture.
+
 # The service's JAR and the operator's JAR. Their tests are not run here: they need Docker.
-FROM ${BUILD_JDK_IMAGE} AS jars
+FROM --platform=$BUILDPLATFORM ${BUILD_JDK_IMAGE} AS jars
 # A release gives its version. Without one, the JARs have the version of gradle.properties.
 ARG VERSION
 WORKDIR /build
@@ -26,12 +31,15 @@ COPY integration/build.gradle.kts integration/
 COPY qualification/rules/build.gradle.kts qualification/rules/
 COPY app/src/main app/src/main
 COPY hosted/src/main hosted/src/main
+# `make prepare-app` leaves three examples for the upload prototype in a checkout, and Git ignores them. The service
+# does not use them. Without them, the same commit gives the same JARs wherever the image is built.
+RUN rm -rf app/src/main/resources/fixtures
 # The cache keeps Gradle and the dependencies it fetched for the next build, not in the image.
 RUN --mount=type=cache,target=/root/.gradle \
     ./gradlew --no-daemon --console=plain ${VERSION:+"-Pversion=$VERSION"} :hosted:bootJar :app:shadowJar
 
 # The model codec, then the packages it runs with and no others, and the list of those packages' licences.
-FROM ${NODE_IMAGE} AS codec
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS codec
 WORKDIR /build/model-codec
 COPY LICENSE ../
 COPY third-party ../third-party
@@ -41,7 +49,7 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci && npm run build && npm ci --omit=dev && node third-party-licences.mjs
 
 # The Workspace's package, built as its repository builds a candidate.
-FROM ${NODE_IMAGE} AS workspace
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS workspace
 ARG WORKSPACE_REPOSITORY=https://github.com/linked-archi/workspace.git
 ARG WORKSPACE_COMMIT
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git \
@@ -59,31 +67,17 @@ RUN --mount=type=cache,target=/root/.npm \
     && npm run build \
     && mkdir /build/package && npm pack --ignore-scripts --pack-destination /build/package
 
-FROM ${HOSTED_JRE_IMAGE}
-# The base image can be weeks old, so Ubuntu's updates are installed first.
-# git: the Git model store. ssh: a model bound to repositories of a Git host.
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git openssh-client \
-    && rm -rf /var/lib/apt/lists/*
-# The model codec runs with the node it was built with.
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
-RUN groupadd --gid 10001 linkedarchi \
-    && useradd --uid 10001 --gid 10001 --no-create-home linkedarchi \
-    && mkdir -p /var/lib/linked-archi /etc/linked-archi /opt/linked-archi/config \
-    && chown 10001:10001 /var/lib/linked-archi
+# What the image holds, as settings the service reads from its working folder, beside an installation's own. The
+# two digests are those of this build: the service checks at each start that the files are still these. The codec
+# names the digest of its kernel's assets, so that one implementation computes it. The folders are those of the image.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS settings
 WORKDIR /opt/linked-archi
-# NOTICE says where the licences of everything in the image are.
-COPY LICENSE NOTICE ./
-COPY --from=node /usr/local/LICENSE node-LICENSE
-COPY --from=jars /build/hosted/build/libs/linked-archi-hosted.jar /build/app/build/libs/linked-archi-app.jar ./
-COPY --from=codec /build/model-codec/package.json /build/model-codec/package-lock.json model-codec/
 COPY --from=codec /build/model-codec/dist model-codec/dist
 COPY --from=codec /build/model-codec/node_modules model-codec/node_modules
 COPY --from=workspace /build/package/ workspace/
-# What the image holds, as settings the service reads from its working folder, beside an installation's own. The
-# two digests are those of this build: the service checks at each start that the files are still these. The codec
-# names the digest of its kernel's assets, so that one implementation computes it.
 RUN <<'EOF'
 set -eu
+mkdir /opt/linked-archi/config
 archive="$(ls /opt/linked-archi/workspace/*.tgz)"
 archive_sha256="$(sha256sum "$archive" | cut -d ' ' -f 1)"
 printf '{"describe":true}' > /tmp/describe.json
@@ -104,6 +98,28 @@ linked-archi:
 YAML
 cat /opt/linked-archi/config/application.yml
 EOF
+
+FROM ${HOSTED_JRE_IMAGE}
+# The base image can be weeks old, so Ubuntu's updates are installed first.
+# git: the Git model store. ssh: a model bound to repositories of a Git host.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+# The model codec runs with the node it was built with.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+RUN groupadd --gid 10001 linkedarchi \
+    && useradd --uid 10001 --gid 10001 --no-create-home linkedarchi \
+    && mkdir -p /var/lib/linked-archi /etc/linked-archi \
+    && chown 10001:10001 /var/lib/linked-archi
+WORKDIR /opt/linked-archi
+# NOTICE says where the licences of everything in the image are.
+COPY LICENSE NOTICE ./
+COPY --from=node /usr/local/LICENSE node-LICENSE
+COPY --from=jars /build/hosted/build/libs/linked-archi-hosted.jar /build/app/build/libs/linked-archi-app.jar ./
+COPY --from=codec /build/model-codec/package.json /build/model-codec/package-lock.json model-codec/
+COPY --from=codec /build/model-codec/dist model-codec/dist
+COPY --from=codec /build/model-codec/node_modules model-codec/node_modules
+COPY --from=workspace /build/package/ workspace/
+COPY --from=settings /opt/linked-archi/config config
 # The service needs the folder of the metamodel bundles to exist when it starts. Made at each start, so that an
 # empty volume is enough.
 COPY <<'EOF' /opt/linked-archi/start-hosted.sh

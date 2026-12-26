@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run examples/starter as its README says, alone and then with own-ui/, and check it over HTTP.
 
-The image is the one `make hosted-image` builds; `make verify-starter` builds it first. The run is a Compose
+The image is the one `make hosted-image` builds; `make verify-starter` builds it first. The release workflow runs the
+starter of a release instead (--starter), whose compose.yaml names the release's image. The run is a Compose
 project of its own, removed with its volumes at the end, so a starter of one's own keeps its data. It needs the
 ports 8080 and 8081 of this computer. What a browser draws is not checked here: the page, its extension, the
 sign-in through the development identity provider, the API with the session, and signing out of the platform and
@@ -161,7 +162,7 @@ def subjects():
 def same_as_file(browser, url, path):
     status, _, _, body = browser.get(url)
     expect(status == 200, f"GET {url} answered {status}")
-    expect(body == path.read_bytes(), f"GET {url} is not {path.relative_to(ROOT)}")
+    expect(body == path.read_bytes(), f"GET {url} is not the starter's {path.relative_to(STARTER)}")
 
 
 def signed_in(browser, user):
@@ -176,10 +177,22 @@ def signed_in(browser, user):
     return session
 
 
+def image_of_the_starter():
+    """The image that the starter's compose.yaml names."""
+    result = subprocess.run(["docker", "compose", "config", "--format", "json"], cwd=STARTER, text=True, capture_output=True)
+    expect(result.returncode == 0, f"docker compose does not read {STARTER / ALONE}: {result.stderr.strip()}")
+    return json.loads(result.stdout)["services"]["platform"]["image"]
+
+
 def check_the_image(image):
     """The image names the platform, not the system it is built on, and holds the licence files of NOTICE."""
-    result = subprocess.run(["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", image],
-                            text=True, capture_output=True)
+    inspect = ["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", image]
+    result = subprocess.run(inspect, text=True, capture_output=True)
+    if result.returncode != 0:
+        # The image of a release is in a registry. The one of a checkout is on this computer only.
+        pulled = subprocess.run(["docker", "pull", "--quiet", image], text=True, capture_output=True)
+        expect(pulled.returncode == 0, f"there is no image {image}, and it cannot be downloaded: {pulled.stderr.strip()}")
+        result = subprocess.run(inspect, text=True, capture_output=True)
     expect(result.returncode == 0, f"there is no image {image}")
     labels = json.loads(result.stdout) or {}
     title = labels.get("org.opencontainers.image.title")
@@ -342,41 +355,46 @@ def seed(files, image, expected):
 
 
 def main():
+    global STARTER
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--image", default="linked-archi-hosted:local", help="the platform's image")
+    parser.add_argument("--starter", type=Path, default=STARTER, help="the starter's folder (default: examples/starter)")
+    parser.add_argument("--image", help="the platform's image (default: the one that the starter's compose.yaml names)")
     parser.add_argument("--version", help="the release that the image must be; without it, the version is not checked")
     parser.add_argument("--keep", action="store_true", help="leave the installation running at the end")
     arguments = parser.parse_args()
+    STARTER = arguments.starter.resolve()
 
     files = ALONE
+    image = arguments.image
     try:
-        label = check_the_image(arguments.image)
+        image = image or image_of_the_starter()
+        label = check_the_image(image)
         print("== The starter alone", flush=True)
-        expect(compose(files, arguments.image, "up", "--wait").returncode == 0, "docker compose up --wait failed")
-        seed(files, arguments.image, "Seeded:")
-        seed(files, arguments.image, "nothing written")
+        expect(compose(files, image, "up", "--wait").returncode == 0, "docker compose up --wait failed")
+        seed(files, image, "Seeded:")
+        seed(files, image, "nothing written")
         ok("the registry is seeded once, and a second run writes nothing")
         if arguments.version:
-            check_the_version(files, arguments.image, label, arguments.version)
+            check_the_version(files, image, label, arguments.version)
         check_the_platform(Browser())
         print("== The starter's backup", flush=True)
-        check_a_backup(files, arguments.image)
+        check_a_backup(files, image)
 
         print("== The starter with own-ui/", flush=True)
         files = WITH_OWN_UI
-        expect(compose(files, arguments.image, "up", "--wait").returncode == 0, "docker compose up --wait failed")
-        seed(files, arguments.image, "nothing written")
+        expect(compose(files, image, "up", "--wait").returncode == 0, "docker compose up --wait failed")
+        seed(files, image, "nothing written")
         check_own_ui(Browser())
         print("The starter runs as its README says, alone and with own-ui/.", flush=True)
         return 0
     except Failure as failure:
         print(f"FAILED {failure}", file=sys.stderr, flush=True)
-        compose(files, arguments.image, "--profile", "seed", "logs", "--no-color", "--tail", "200")
+        if image:
+            compose(files, image, "--profile", "seed", "logs", "--no-color", "--tail", "200")
         return 1
     finally:
-        if not arguments.keep:
-            compose(WITH_OWN_UI, arguments.image, "--profile", "seed", "down", "--volumes", "--remove-orphans",
-                    capture=True)
+        if image and not arguments.keep:
+            compose(WITH_OWN_UI, image, "--profile", "seed", "down", "--volumes", "--remove-orphans", capture=True)
 
 
 if __name__ == "__main__":
