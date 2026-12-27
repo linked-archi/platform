@@ -4,10 +4,9 @@ A release is a version of the [hosted service](hosted-foundation.md): the platfo
 This page says what is in a release, how to take one, and what can change from one to the next. The
 [changelog](../CHANGELOG.md) lists the changes.
 
-**There is no release yet.** The first will be 0.1.0. Until then, the image is built from the
-[repository](https://github.com/linked-archi/platform), and you take a newer platform from there. Make a
-[backup](hosted-foundation.md#back-up-and-restore), update the checkout, run `make hosted-image`, and then run
-`docker compose up --wait` in your copy of the starter.
+The [documentation site](https://linked-archi.github.io/platform/) describes the branch `main`, so it can describe
+something that the latest release does not have yet. To read a page as it was in a release, open the
+[repository](https://github.com/linked-archi/platform) at the tag of the release, such as `v0.1.0`.
 
 ## What is in a release
 
@@ -34,7 +33,8 @@ The [upload prototype](local-development.md) is not part of a release. The packa
 
 ### Start a new installation
 
-These commands download the starter of a release, check it and run it on your computer:
+You need Docker with Compose v2, and the ports 8080 and 8081 free. These commands download the starter of a release,
+check it and run it on your computer. `version` is the release that you take:
 
 ```sh
 version=0.1.0
@@ -50,10 +50,11 @@ docker compose run --rm registry
 
 On a computer without `sha256sum`, `shasum -a 256 --check SHA256SUMS` does the same.
 
-The folder is an example to copy, with development passwords.
-[Make it yours](../examples/starter/README.md#make-it-yours) says how to give it your model, your accounts and your
-identity provider. [Run the service's image](hosted-foundation.md#run-the-services-image) describes an installation
-that people use.
+Then open <http://localhost:8080/workspace/> and sign in as `alex` with the password `alex`. The
+[starter's guide](../examples/starter/README.md) says what is in the folder. It is an example to copy, with development
+passwords. [Make it yours](../examples/starter/README.md#make-it-yours) says how to give it your model, your accounts
+and your identity provider. [Run the service's image](hosted-foundation.md#run-the-services-image) describes an
+installation that people use.
 
 ### Upgrade an installation
 
@@ -71,6 +72,9 @@ The service names its version when it starts:
 ```sh
 docker compose logs platform | grep "Starting HostedPlatformAppKt"
 ```
+
+An installation whose image you built from the repository takes a release with the same steps, if the release is newer
+than the commit that you built.
 
 ### Go back to the release before
 

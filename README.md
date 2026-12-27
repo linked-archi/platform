@@ -10,13 +10,15 @@ app with an inventory, fact sheets, diagrams, reports and reviews. The models ar
 [Linked.Archi metamodels](https://meta.linked.archi/).
 
 **[Documentation](https://linked-archi.github.io/platform/)** ·
+[Releases](https://github.com/linked-archi/platform/releases) ·
 [Starter](examples/starter/README.md) ·
 [Integrator's guide](docs/integrators-guide.md) ·
 [Editing API](contracts/openapi-editing.json) ·
 [Issues](https://github.com/linked-archi/platform/issues)
 
-**Status:** the platform runs, and has no release yet. Its image is built from this repository.
-[Releases and compatibility](docs/releases.md) says what a release will hold and what can change from one to the next.
+**Status:** the platform is released, and still changes. Until version 1.0.0, you may have to do something when you take
+a new release. [Releases and compatibility](docs/releases.md) says how the version number tells you, and the
+[changelog](CHANGELOG.md) lists what changed.
 
 ## What it does
 
@@ -44,18 +46,24 @@ app with an inventory, fact sheets, diagrams, reports and reviews. The models ar
 
 ## Try it
 
-You need Docker with Compose v2, and the ports 8080 and 8081 free. In a checkout of this repository:
+You need Docker with Compose v2, and the ports 8080 and 8081 free. These commands download the starter of a release and
+run it:
 
 ```sh
-make hosted-image                  # the first build takes about a quarter of an hour
-cd examples/starter
+version=0.1.0
+curl -fL "https://github.com/linked-archi/platform/releases/download/v$version/linked-archi-starter-$version.tar.gz" | tar -xz
+cd "linked-archi-starter-$version"
 docker compose up --wait
-docker compose run --rm registry   # writes the sample organisation, once
+docker compose run --rm registry
 ```
 
-Open <http://localhost:8080/workspace/> and sign in as `alex` with the password `alex`. This is the
-[starter](examples/starter/README.md): the platform on one computer, with a database, an identity provider with two
-accounts and a sample model. It is an example to copy, and its passwords are for development only.
+The last command writes the sample organisation. Then open <http://localhost:8080/workspace/> and sign in as `alex` with
+the password `alex`. This is the [starter](examples/starter/README.md): the platform on one computer, with a database,
+an identity provider with two accounts and a sample model. It is an example to copy, and its passwords are for
+development only.
+
+[Start a new installation](docs/releases.md#start-a-new-installation) also checks the download. In a checkout of this
+repository, the starter runs an image that [you build there](examples/starter/README.md#run-it).
 
 ## Run an installation
 
@@ -89,13 +97,13 @@ You need JDK 25, Docker with Compose v2, Python 3, and Node 22.12 or later on th
 [Repository and runtime](docs/repository.md) maps the folders, the processes and the ports, and [AGENTS.md](AGENTS.md)
 has the rules for a change. The main checks are:
 
-```sh
-./gradlew :app:test :app:shadowJar   # the model stores, editing and review, and the prototype's API
-make qualify-hosted-foundation       # the hosted service, against a disposable database and identity provider
-make verify-starter                  # builds the hosted service's image and runs the starter on it
-make verify-contracts                # the API descriptions and schemas
-make docs-build                      # the documentation; a warning fails it
-```
+| Command | What it checks |
+| --- | --- |
+| `./gradlew :app:test :app:shadowJar` | the model stores, editing and review, and the prototype's API |
+| `make qualify-hosted-foundation` | the hosted service, against a disposable database and identity provider |
+| `make verify-starter` | the starter, on the hosted service's image, which it builds first |
+| `make verify-contracts` | the API descriptions and schemas |
+| `make docs-build` | the documentation; a warning fails it |
 
 [CI](.github/workflows/ci.yml) runs them on every pull request and on every push to `main`, together with
 `make verify-app-image`, which tests the prototype's app inside its image. [RELEASING.md](RELEASING.md) says how a
@@ -105,8 +113,9 @@ builds of other Linked.Archi tools: [Hosted foundation](docs/hosted-foundation.m
 
 ## Documentation
 
-The site is at <https://linked-archi.github.io/platform/>. It is built from `docs/` after every push to `main`, and
-`make docs` serves it on your computer at <http://127.0.0.1:8000/>.
+The site is at <https://linked-archi.github.io/platform/>. It is built from `docs/` after every push to `main`, so it
+can describe something that the latest release does not have yet. `make docs` serves it on your computer at
+<http://127.0.0.1:8000/>.
 
 It keeps what runs today apart from what is planned. The [requirements](docs/requirements.md) and the
 [target architecture](docs/architecture.md) describe a larger platform: connectors that fetch models on a schedule,
