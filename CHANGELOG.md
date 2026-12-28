@@ -5,7 +5,7 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
-## 0.1.0 — 2026-12-26
+## 0.1.0 — 2026-12-28
 
 The first release. It is the hosted service, the platform that people sign in to: one image, which also holds the
 Workspace, and a starter that runs the image on one computer. The [upload prototype](docs/local-development.md) stays
@@ -50,6 +50,11 @@ computer. An installation whose image you built from the repository takes the re
 - **Work through a Git host needs a newer la-gram than its release 0.6.0**, which reads and writes models with an
   earlier kernel than the platform. Until la-gram 0.7.0 is released, use its
   [alpha](https://app.linked.archi/la-gram-alpha/), which is built from its `main` branch.
+- **Deleting one of two relationships between the same elements can hide the other from a report.** For example, an
+  application has a read access and a write access to the same data object. Both share one direct connection in the
+  model, and deleting either access removes it. The report *What is affected if this element changes?* then leaves the
+  application out, although it still has the other access. A merge can have the same effect. Until the next release
+  corrects this, delete the relationship that is left and draw it again.
 - **What the release was tested with:** PostgreSQL 18.7, RDF4J 6.1.0, Keycloak 26.8.3 as the starter's identity
   provider, Metamodel Studio 0.3.4, and la-gram's `main` branch at
   [`53047b4`](https://github.com/linked-archi/la-gram/commit/53047b41fdbd6c32fde6d091a3bd6de300047583), which has the
