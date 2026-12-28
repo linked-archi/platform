@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { Quad } from '@rdfjs/types';
 import { readPermittedPermissions } from '@linked.archi/kernel/model-manager/direct-permissions.js';
-import { mergeSnapshots, settleEditProvenance, shaclCountCheck, type MergeConflict, type MergeSide } from '@linked.archi/kernel/model-manager/model-merge.js';
+import {
+  mergeSnapshots, settleEditProvenance, settleSharedTriples, shaclCountCheck, type MergeConflict, type MergeSide,
+} from '@linked.archi/kernel/model-manager/model-merge.js';
 import { typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { splitTableShapes } from '@linked.archi/kernel/model-manager/relationship-validity.js';
+import { parseLine } from '@linked.archi/kernel/model-manager/snapshot-lines.js';
 import { snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
 import { nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
@@ -126,6 +129,32 @@ function resolutionPlan(conflicts: MergeConflict[], described: ReturnType<typeof
   return { groups, resolutionGroups };
 }
 
+/**
+ * Keeps or removes the direct triples that two conflicts share. Call it after the choices are applied to `lines`.
+ *
+ * Two relationships between the same two elements can stand for one direct triple, such as `billing serves portal`. The
+ * triple stays while one of the two relationships does. When each of them is in a conflict, only both choices together
+ * decide that, so the kernel leaves the triple out of the lines of both conflicts.
+ *
+ * A triple that is missing in all of the merged `versions` is not added, because a merge adds no statement of its own.
+ */
+function settleShared(lines: Set<string>, conflicts: readonly MergeConflict[], versions: readonly (readonly string[])[]) {
+  if (!conflicts.some(conflict => conflict.shared)) return;
+  const pointing = new Map<string, string[]>();
+  for (const line of lines) {
+    // Skip the lines whose object is not a triple term, because parsing every line of a large model takes long.
+    if (!line.endsWith(')>> .')) continue;
+    const { o } = parseLine(line);
+    pointing.set(o, [...pointing.get(o) ?? [], line]);
+  }
+  const model = { has: (line: string) => lines.has(line), pointingAt: (term: string) => pointing.get(term) ?? [] };
+  for (const conflict of conflicts) {
+    const { add, remove } = settleSharedTriples(model, conflict);
+    for (const line of remove) lines.delete(line);
+    for (const line of add) if (versions.some(version => version.includes(line))) lines.add(line);
+  }
+}
+
 export function mergeModel(base: Quad[], target: Quad[], source: Quad[], store: ObservableRdfStore, shapes: Quad[],
                            choices?: Readonly<Record<string, MergeChoice>>) {
   // Use the target version's sealed metamodel for the same constraints as la-gram's Git driver.
@@ -138,7 +167,8 @@ export function mergeModel(base: Quad[], target: Quad[], source: Quad[], store: 
   const relationship = NAMESPACES.arch + 'QualifiedRelationship';
   const shacl = splitTableShapes(shapes, tables, forms, type => hierarchy(type).includes(relationship));
   const parents = [base, target, source];
-  const result = mergeSnapshots(snapshotOf(base), snapshotOf(target), snapshotOf(source), {
+  const versions = [snapshotOf(base), snapshotOf(target), snapshotOf(source)] as const;
+  const result = mergeSnapshots(...versions, {
     singleValued: SingleValued.from({
       getQuads: (s, p, o) => store.getQuads(s, p, o).filter(q => q.graph.termType !== 'DefaultGraph'),
     }),
@@ -153,13 +183,14 @@ export function mergeModel(base: Quad[], target: Quad[], source: Quad[], store: 
     requireInput(plan, 'This merge cannot be resolved with a complete set of branch choices.');
     requireInput(Object.keys(choices).length === plan.groups.length &&
       plan.groups.every(({ preview }) => Object.hasOwn(choices, preview.id)),
-    'Choose a side for every conflict group in this review.');
+    'This merge now has other conflicts than its review shows. Start the merge again.');
     const settled = new Set(result.merged);
     for (const group of plan.groups) {
       const effect = group[choices[group.preview.id]!];
       for (const line of effect.removed) settled.delete(line);
       for (const line of effect.added) settled.add(line);
     }
+    settleShared(settled, result.conflicts, versions);
     return { text: settleEditProvenance([...settled].sort()).join('\n') + '\n', conflicts: [] };
   }
   return { text: result.merged.join('\n') + '\n', conflicts, resolutionGroups: plan?.resolutionGroups };

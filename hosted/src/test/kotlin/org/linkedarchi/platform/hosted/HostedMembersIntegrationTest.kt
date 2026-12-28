@@ -4,6 +4,8 @@ import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets.UTF_8
 import java.sql.Connection
+import java.time.Duration
+import java.time.Instant
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -213,6 +215,8 @@ class HostedMembersIntegrationTest {
             assertEquals(listOf("Invitee@Example.TEST", "editor"), listOf(invited.required("email").asString(), invited.required("role").asString()))
             assertEquals(listOf("model"), invited.required("grants").single().required("writeRoles").values().map { it.asString() })
             assertEquals(directory.required("created").required("expiresAt").asString(), invited.required("expiresAt").asString())
+            assertEquals(Duration.ofDays(7), Duration.between(
+                Instant.parse(invited.required("createdAt").asString()), Instant.parse(invited.required("expiresAt").asString())))
             assertFalse(admin.expectResponse(200, members).body().decodeToString().contains(token))
             revision = directory.required("revision").asString()
 

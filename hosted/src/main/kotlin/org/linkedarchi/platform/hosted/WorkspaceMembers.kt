@@ -119,10 +119,13 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
             throw MemberFailure(409, "invitation_exists", "This address has a pending invitation. Revoke it to send a new one.")
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
         val id = UUID.randomUUID()
+        // The lifetime is counted in hours. PostgreSQL would add a day in the time zone of the connection, and a day on
+        // which summer time starts or ends there does not have 24 hours.
         val expiresAt = jdbc.sql("""
             INSERT INTO workspace_invitations (tenant_id, workspace_id, id, token_sha256, email, role,
                                                invited_by_issuer, invited_by_subject, expires_at)
-            VALUES (:tenantId, :workspaceId, :id, :token, :email, :role, :issuer, :subject, CURRENT_TIMESTAMP + interval '7 days')
+            VALUES (:tenantId, :workspaceId, :id, :token, :email, :role, :issuer, :subject,
+                    CURRENT_TIMESTAMP + 7 * interval '24 hours')
             RETURNING expires_at
         """.trimIndent()).scope(tenantId, workspaceId, principal).param("id", id).param("token", invitationTokenHash(token))
             .param("email", email).param("role", settings.role)

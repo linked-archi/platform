@@ -9,9 +9,9 @@ A release is the image of the hosted service and the starter that runs it. The
 ## What the workflow does
 
 1. **build** checks that the commit can be released. The commit is on `main` and CI passed on it, `CHANGELOG.md` has a
-   dated entry for the version, the version is not released yet, and the publication will wait for a reviewer. Then the
-   job builds the image for amd64 and arm64 into one archive, and makes the starter, its checksum and the text of the
-   release.
+   dated entry for the version, the commands in `README.md` and `docs/releases.md` download the version, the version is
+   not released yet, and the publication will wait for a reviewer. Then the job builds the image for amd64 and arm64
+   into one archive, and makes the starter, its checksum and the text of the release.
 2. **starter** pushes the archive to a registry on the runner and runs the release's starter on it, on a runner of each
    architecture. The checks are those of `make verify-starter`.
 3. **publish** waits for the approval of a reviewer. Then it pushes the same archive to `ghcr.io/linked-archi/platform`

@@ -21,7 +21,8 @@ const BUNDLED_SETS = [
   '19054dda64d2e8853209eed7e36d7727b9464d8e326026086a5ee3161c1f6e6c', // kernel 0.1.11
   'e112ce5c172e45cc4e89c7a41ad8f7c5336efbd2343510e7e79c8d23db41199a', // kernel 0.1.12
   '3bbaf7f128410dea70dc7b4dfd7bb48991185715646be86b955957af6ead4cf5', // kernel 0.1.13
-  'eb8d85ccee40e5f13ecad6a095437dcfd17cdb6d8a1439db7db17c8acd918366', // kernel 0.1.14
+  'eb8d85ccee40e5f13ecad6a095437dcfd17cdb6d8a1439db7db17c8acd918366', // kernel 0.1.14 and 0.1.15
+  'a8e6be7c7c2d7fafeddf7fb8497293a8bf0b7cd391824594256bc563805e41b3', // kernel 0.1.16
 ];
 export const SHA256 = /^[a-f0-9]{64}$/;
 export const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;

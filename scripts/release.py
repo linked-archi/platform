@@ -32,6 +32,8 @@ PLATFORMS = {"linux/amd64", "linux/arm64"}
 STARTER = "examples/starter"
 # How the starter of the repository names the image that `make hosted-image` builds.
 LOCAL_IMAGE = "linked-archi-hosted:local"
+# The pages whose commands download the starter of a release.
+COMMAND_PAGES = ("README.md", "docs/releases.md")
 RELEASE = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 REHEARSAL = re.compile(RELEASE.pattern + r"-SNAPSHOT")
 
@@ -172,11 +174,20 @@ def check(version):
     if not is_release(version):
         fail(f"{version} is a rehearsal, not a release")
     commit = git("rev-parse", "HEAD")
+
+    def committed(path):
+        # The tag gets the files of the commit. Those of the folder can have changes that are not committed.
+        return git("show", f"{commit}:{path}")
+
     against = []
     try:
-        changelog_entry(version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        changelog_entry(version, committed("CHANGELOG.md"))
     except ValueError as error:
         against.append(str(error))
+    for page in COMMAND_PAGES:
+        named = re.findall(r"^version=(\S+)$", committed(page), re.MULTILINE)
+        if named != [version]:
+            against.append(f"the commands in {page} download {' and '.join(named) or 'no version'}, not {version}")
     comparison = github(f"compare/main...{commit}")
     if comparison is None or comparison["status"] not in ("identical", "behind"):
         against.append(f"the commit {commit} is not on main")

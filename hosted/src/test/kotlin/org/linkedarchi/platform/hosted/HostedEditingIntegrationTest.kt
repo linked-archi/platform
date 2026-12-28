@@ -246,6 +246,7 @@ class HostedEditingIntegrationTest {
         checkHead(viewer.browser, "${model.branches}/$sourceId", sourcePublished.id)
         assertScopedVersion(scopedEditor, model, published.id)
         qualifyOptional(model, actors)
+        qualifySharedTriple(model, actors)
         published
     }
 
@@ -295,6 +296,57 @@ class HostedEditingIntegrationTest {
                 actors["viewer"].browser.rdf(200, model.rdf(id)))
             curator.error(409, "head_changed", model.publish(another.text("id")), publishBody(another) + ("mode" to "direct"))
         } finally { changePolicy(admin, model, "optional", "four-eyes") }
+    }
+
+    /**
+     * Two relationships of one type between the same two elements share one direct triple. Checks that a merge keeps the
+     * triple exactly while one of the two relationships is in the model.
+     */
+    private fun qualifySharedTriple(model: RegisteredModel, actors: BrowserActors) {
+        val editor = actors["editor"]
+        fun branch(name: String, from: String) =
+            editor.post(201, model.branches, mapOf("name" to name, "fromVersion" to from)).text("id")
+        fun edit(branch: String, base: String, removed: String, added: String) =
+            publish(actors["curator"], model, editor.post(201, model.changes(branch), change(base, removed, added))).id
+        fun merge(target: String, head: String, source: String, version: String) = editor.post(201, "${model.branches}/$target/merges",
+            mapOf("sourceBranchId" to source, "sourceVersion" to version, "expectedHeadVersion" to head))
+        /** The properties by which Hosting names Payments directly in the candidate of a review. */
+        fun direct(review: JsonNode): List<String> {
+            assertEquals("ready", review.text("state"))
+            val hosting = editor.browser.rdf(200, model.reviewRdf(review.text("id"))).decodeToString()
+                .substringAfter("\nm:hosting a ").substringBefore(".\n")
+            return Regex("am4:(\\w+) [^;]*m:payments\\b(?!-)").findAll(hosting).map { it.groupValues[1] }.toList()
+        }
+        val first = "hosting-serves-payments"
+        val second = "nightly-settlement"
+        val serves = statement("semantic", "hosting", "${ARCHIMATE}serves", "<${SHOP}payments>")
+        val associated = statement("semantic", "hosting", "${ARCHIMATE}associatedWith", "<${SHOP}payments>")
+
+        // One side deletes the only relationship while the other side draws a second one.
+        val deleting = branch("one-deleted", model.seed)
+        val deleted = edit(deleting, model.seed, serving(first, "payments") + serves, "")
+        val drawing = branch("second-drawn", model.seed)
+        val drawn = edit(drawing, model.seed, "", serving(second, "payments"))
+        assertEquals(listOf("serves"), direct(merge(deleting, deleted, drawing, drawn)))
+
+        // One side deletes the first relationship and moves the second to the web shop. The other side makes both
+        // associations, which then share a triple of their own.
+        val moving = branch("second-moved", drawn)
+        val moved = edit(moving, drawn, serving(first, "payments") + serving(second, "payments") + serves, serving(second, "web-shop"))
+        val retyping = branch("both-associations", drawn)
+        val retyped = edit(retyping, drawn, serving(first, "payments") + serving(second, "payments") + serves,
+            association(first, "payments") + association(second, "payments") + associated)
+        val conflicted = merge(moving, moved, retyping, retyped)
+        assertEquals("conflicted", conflicted.text("state"))
+        val groups = conflicted.required("resolution").required("groups").values().map { it.text("id") }
+        assertEquals(2, groups.size)
+        fun resolve(vararg sides: String) = editor.post(201, "${model.review(conflicted.text("id"))}/resolve", mapOf(
+            "expectedHeadVersion" to moved, "expectedSourceHeadVersion" to retyped,
+            "choices" to groups.zip(sides) { id, side -> mapOf("id" to id, "side" to side) },
+        ))
+        assertEquals(emptyList<String>(), direct(resolve("target", "target")), "No association is left between the two")
+        assertEquals(listOf("associatedWith"), direct(resolve("target", "source")))
+        assertEquals(listOf("associatedWith"), direct(resolve("source", "target")))
     }
 
     private fun changePolicy(admin: Actor, model: RegisteredModel, expected: String, to: String) {
@@ -532,6 +584,8 @@ class HostedEditingIntegrationTest {
         const val TENANT = "qualify"
         const val SHOP = "https://example.org/acme/shop/"
         const val LABEL = "http://www.w3.org/2004/02/skos/core#prefLabel"
+        const val CORE = "https://meta.linked.archi/core#"
+        const val ARCHIMATE = "https://meta.linked.archi/archimate4/onto#"
         val ZERO = "0".repeat(64)
         val json: JsonMapper = JsonMapper.builder().build()
         val TRIG = mapOf("Accept" to "application/trig")
@@ -559,6 +613,20 @@ class HostedEditingIntegrationTest {
 
         fun statement(role: String, entity: String, predicate: String, obj: String) =
             "<${SHOP}graph/$role> { <$SHOP$entity> <$predicate> $obj . }\n"
+
+        fun serving(id: String, target: String) = relationship(id, "Serving", "serves", target)
+
+        fun association(id: String, target: String) = relationship(id, "Association", "associatedWith", target)
+
+        /** Returns the statements of a relationship from Hosting to [target], without the direct triple it reifies. */
+        fun relationship(id: String, type: String, property: String, target: String) =
+            statement("semantic", "hosting", "${ARCHIMATE}qualified$type", "<$SHOP$id>") +
+                statement("semantic", id, "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "<$ARCHIMATE$type>") +
+                statement("semantic", id, "http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies",
+                    "<<(<${SHOP}hosting> <$ARCHIMATE$property> <$SHOP$target>)>>") +
+                statement("semantic", id, "${CORE}inModel", "<${SHOP}model>") +
+                statement("semantic", id, "${CORE}source", "<${SHOP}hosting>") +
+                statement("semantic", id, "${CORE}target", "<$SHOP$target>")
 
         fun change(base: String, removed: String, added: String) = mapOf("baseVersion" to base, "origin" to "workspace",
             "removed" to mapOf("trig" to removed, "sha256" to sha(removed.toByteArray())),

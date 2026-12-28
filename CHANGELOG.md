@@ -5,6 +5,33 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
+### Changed
+
+- **Administration names its workspace in its title**, so you see whose members, keys and metamodels you manage.
+- **An open form no longer hides the buttons in *Members and access*.** **Add member** and **Invite by e-mail** stay
+  above the lists, and a form opens right below them. When you close it, you are back at the row that you came from.
+  *Service principals* works in the same way.
+
+### Fixed
+
+- **Deleting one of two relationships between the same elements no longer hides the other from a report.** For example,
+  an application has a read access and a write access to the same data object. When you delete one of them, the report
+  *What is affected if this element changes?* still lists the application. The same is true for a merge in which one
+  side deletes a relationship and the other side draws a second one. In a model that lost such a connection with 0.1.0,
+  the Workspace shows it again. To put it back into the stored model, which programs read, delete the relationship that
+  is left and draw it again.
+- **A merge no longer gives a line in a diagram one end from each side.** When one side reconnects the start of a line
+  and the other side its end, the merge asks for a choice.
+- **The link of an invitation leaves the screen when you revoke the invitation.**
+
+### Good to know
+
+- **The kernel is newer: 0.1.16.** The tables of the database are the same. After someone has published a version of a
+  model with this release, going back to 0.1.0 needs a backup, as
+  [Go back to the release before](docs/releases.md#go-back-to-the-release-before) says.
+- **A merge with conflicts that is open during the upgrade may have to start again**, because the newer kernel can find
+  other conflicts between the same versions.
+
 ## 0.1.0 — 2026-12-28
 
 The first release. It is the hosted service, the platform that people sign in to: one image, which also holds the

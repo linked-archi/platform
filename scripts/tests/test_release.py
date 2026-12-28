@@ -111,9 +111,17 @@ class CheckTests(unittest.TestCase):
              RUNS: {"workflow_runs": [{"conclusion": "success"}]},
              "environments/release": {"protection_rules": [{"type": "branch_policy"}, {"type": "required_reviewers"}]}}
 
-    def check(self, version, **changed):
-        """Run the check with GitHub's answers, of which some are changed. None stands for an answer of 404."""
+    # The files of that commit.
+    FILES = {"CHANGELOG.md": CHANGELOG, **dict.fromkeys(("README.md", "docs/releases.md"), "```sh\nversion=0.2.0\ncurl\n```\n")}
+
+    def check(self, version, files=None, **changed):
+        """Run the check on a commit, of which some files are changed, with GitHub's answers, of which some are changed.
+        None stands for an answer of 404."""
         answers = {path: value for path, value in {**self.READY, **changed}.items() if value is not None}
+        committed = {f"{self.COMMIT}:{path}": text for path, text in {**self.FILES, **(files or {})}.items()}
+
+        def git(command, *arguments):
+            return committed[arguments[0]] if command == "show" else self.COMMIT
 
         def gh(command, **_):
             self.assertEqual(["gh", "api"], command[:2])
@@ -122,14 +130,28 @@ class CheckTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, json.dumps(answers[path]), "")
             return subprocess.CompletedProcess(command, 1, "", "gh: Not Found (HTTP 404)")
 
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(release, "ROOT", Path(folder)), \
-                mock.patch.object(release, "git", return_value=self.COMMIT), mock.patch.object(release.subprocess, "run", gh):
-            (Path(folder) / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
+        with mock.patch.object(release, "git", git), mock.patch.object(release.subprocess, "run", gh):
             release.check(version)
 
     def test_a_commit_on_main_that_passed_ci_can_be_released(self):
         self.check("0.2.0")
         self.check("0.2.0", **{f"compare/main...{self.COMMIT}": {"status": "identical"}})
+
+    def test_the_changelog_and_the_pages_are_those_of_the_commit(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(release, "ROOT", Path(folder)):
+            for path, text in self.FILES.items():
+                file = Path(folder) / path
+                file.parent.mkdir(exist_ok=True)
+                file.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "^CHANGELOG.md has no entry headed '## 0.2.0 — '"):
+                self.check("0.2.0", {"CHANGELOG.md": "# Changelog\n\n## Unreleased\n"})
+
+    def test_a_release_is_refused_while_a_command_downloads_another_version(self):
+        for page in ("README.md", "docs/releases.md"):
+            for text, named in (("version=0.1.0\n", "0.1.0"), ("version=0.2.0\nversion=0.1.0\n", "0.2.0 and 0.1.0"), ("", "no version")):
+                with self.subTest(page=page, named=named), self.assertRaisesRegex(
+                        ValueError, f"^the commands in {re.escape(page)} download {re.escape(named)}, not 0.2.0$"):
+                    self.check("0.2.0", {page: text})
 
     def test_a_commit_that_is_not_on_main_is_refused(self):
         for answer in ({"status": "ahead"}, {"status": "diverged"}, None):

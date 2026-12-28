@@ -114,7 +114,7 @@ class HostedServicePrincipalsIntegrationTest {
                 assertEquals(listOf(first.keyId, "lask_…" + first.key.takeLast(4), first.expiresAt, id("admin")),
                     listOf("id", "hint", "expiresAt", "createdBy").map { key.text(it) })
                 assertFalse(key.has("lastUsedAt"))
-                assertLifetime(first, 90)
+                assertLifetime(list, first, 90)
                 val shown = admin.expectResponse(200, principals).body().decodeToString()
                 assertFalse(shown.contains(first.key) || shown.contains(serviceKeyHash(first.key)))
                 revision = list.text("revision")
@@ -135,7 +135,7 @@ class HostedServicePrincipalsIntegrationTest {
                 list = change(admin, 201, "POST", keys, """{"lifetimeDays":30}""", csrf, revision)
                 val second = Issued.of(list).also(issued::add)
                 assertEquals(robotId, second.servicePrincipal)
-                assertLifetime(second, 30)
+                assertLifetime(list, second, 30)
                 revision = list.text("revision")
                 assertEquals("key_limit", change(admin, 409, "POST", keys, null, csrf, revision).text("code"))
                 change(admin, 400, "POST", keys, """{"lifetimeDays":45}""", csrf, revision)
@@ -150,7 +150,7 @@ class HostedServicePrincipalsIntegrationTest {
                 // An expired key is refused, and listed with its expiry until it is revoked. It is not in force.
                 list = change(admin, 201, "POST", keys, null, csrf, revision)
                 val third = Issued.of(list).also(issued::add)
-                assertLifetime(third, 90)
+                assertLifetime(list, third, 90)
                 db(postgres).use {
                     mutate(it, """UPDATE service_keys SET created_at = now() - interval '91 days', expires_at = now() - interval '1 minute'
                         WHERE id = CAST(? AS uuid)""", third.keyId)
@@ -485,9 +485,10 @@ class HostedServicePrincipalsIntegrationTest {
         assertEquals("invalid_token", json.readTree(refusal.body()).text("code"))
     }
 
-    private fun assertLifetime(key: Issued, days: Long) {
-        val left = Duration.between(Instant.now(), Instant.parse(key.expiresAt))
-        assertTrue(left > Duration.ofDays(days).minusMinutes(5) && left <= Duration.ofDays(days), "$left")
+    /** Checks the lifetime of a key of Robot, between the two times that the database gave it. */
+    private fun assertLifetime(list: JsonNode, key: Issued, days: Long) {
+        val createdAt = principal(list, "Robot").required("keys").values().single { it.text("id") == key.keyId }.text("createdAt")
+        assertEquals(Duration.ofDays(days), Duration.between(Instant.parse(createdAt), Instant.parse(key.expiresAt)))
     }
 
     private fun workspaces(program: Program): List<Pair<String, String>> =
