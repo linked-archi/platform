@@ -7,7 +7,7 @@ build and tests for its packages.
 
 | Order | Package | Baseline version | Source repository and directory |
 | --- | --- | --- | --- |
-| 1 | `@linked.archi/kernel` | `0.1.14`, since 21 December 2026 | `linked-archi/kernel` on GitHub, repository root |
+| 1 | `@linked.archi/kernel` | `0.1.16`, since 28 December 2026 | `linked-archi/kernel` on GitHub, repository root |
 | 2 | `@linked.archi/view-contracts` | `0.1.0` | `linked-archi/platform` on GitHub, `ui/packages/view-contracts` |
 | 3 | `@linked.archi/graph-core` | `0.1.0` | `linked-archi/platform` on GitHub, `ui/packages/graph-core` |
 | 4 | `@linked.archi/graph-engine` | `0.1.0` | `linked-archi/platform` on GitHub, `ui/packages/graph-engine` |
@@ -28,7 +28,7 @@ Studio, which Administration frames to edit extensions ([PD-21](decisions.md#pd-
 rdf2docs' diagram viewport. The Portal, static explorer and view adapters use the scope through
 local workspace links. The workspace lockfile integrities
 for all eight packages agree with the registry. Canvas and session both declare kernel `0.1.8` as
-an exact peer. The workspace and the model codec take kernel `0.1.14` ahead of la-gram's release on
+an exact peer. The workspace and the model codec take kernel `0.1.16` ahead of la-gram's release on
 it: an npm override gives the canvas and the session the workspace's kernel, and the workspace makes
 no npm release while it stands ([PD-22](decisions.md#pd-22)).
 
