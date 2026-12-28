@@ -120,9 +120,10 @@ Workspace page signs out this way for **Sign out** in the Workspace's top bar.
   `next` and does not log or keep the address, because it carries the ID token.
 - **Register the page after sign-out with the provider**, as the callback is registered. Its address is
   `after-sign-out` on the origin of the callback, for example `https://platform.example.org/signed-out`. A
-  provider refuses an address it does not know and leaves the browser on a page of its own. The
-  [starter](../examples/starter/README.md)'s `identity/realm.json` registers it for Keycloak, in the client's
-  `post.logout.redirect.uris`.
+  provider refuses an address it does not know and leaves the browser on a page of its own. The provider's session
+  can stay open then, so the next page signs in again without asking, as if nobody had signed out. The
+  [starter](../examples/starter/README.md)'s `identity/realm.json` registers the address for Keycloak, in the
+  client's `post.logout.redirect.uris`.
 - **An identity provider that signs people in through another one** ends its own session only. A provider that
   offers sign-in with an account of another provider is such a one. The other provider's session stays, so the
   next sign-in asks for an account again and can then pass without a password.
