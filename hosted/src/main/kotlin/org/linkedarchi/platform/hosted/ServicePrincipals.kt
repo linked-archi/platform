@@ -199,10 +199,12 @@ class ServicePrincipals(private val jdbc: JdbcClient) {
         require(lifetimeDays in serviceKeyLifetimes)
         val key = "lask_" + Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
         val id = UUID.randomUUID().toString()
+        // The lifetime is counted in hours. PostgreSQL would add a day in the time zone of the connection, and a day on
+        // which summer time starts or ends there does not have 24 hours.
         val expiresAt = jdbc.sql("""
             INSERT INTO service_keys (tenant_id, principal_id, id, token_sha256, hint, created_by_issuer, created_by_subject, expires_at)
             VALUES (:tenantId, CAST(:principalId AS uuid), CAST(:id AS uuid), :hash, :hint, :issuer, :subject,
-                    CURRENT_TIMESTAMP + CAST(:days AS integer) * interval '1 day')
+                    CURRENT_TIMESTAMP + CAST(:days AS integer) * interval '24 hours')
             RETURNING expires_at
         """.trimIndent()).param("tenantId", tenantId).param("principalId", servicePrincipalId).param("id", id)
             .param("hash", serviceKeyHash(key)).param("hint", key.takeLast(4)).param("days", lifetimeDays)
