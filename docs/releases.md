@@ -37,7 +37,7 @@ You need Docker with Compose v2, and the ports 8080 and 8081 free. These command
 check it and run it on your computer. `version` is the release that you take:
 
 ```sh
-version=0.1.0
+version=0.1.1
 release="https://github.com/linked-archi/platform/releases/download/v$version"
 curl -fL -O "$release/linked-archi-starter-$version.tar.gz"
 curl -fL -O "$release/SHA256SUMS"

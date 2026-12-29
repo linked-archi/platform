@@ -5,6 +5,11 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
+## 0.1.1 — 2026-12-29
+
+Corrections to 0.1.0, and a newer kernel. There is nothing to change in your installation: take the release as an
+[upgrade](docs/releases.md#upgrade-an-installation).
+
 ### Changed
 
 - **Administration names its workspace in its title**, so you see whose members, keys and metamodels you manage.
@@ -31,6 +36,24 @@ What changes for those who run the platform, work in it or build on it.
   [Go back to the release before](docs/releases.md#go-back-to-the-release-before) says.
 - **A merge with conflicts that is open during the upgrade may have to start again**, because the newer kernel can find
   other conflicts between the same versions.
+- **Submit your work after one save in la-gram.** As in 0.1.0, the platform accepts only one new commit on a working
+  branch, and every **Save to Git** in la-gram makes a commit. After a second one, **Submit Git changes for review**
+  ends with "The Git commit must follow the base version's Git commit." Your work is still on the branch and in
+  la-gram. If another change was published on the branch since you opened the model, make your changes again on the
+  published version, because the last step below would take that change back. Otherwise, you can submit your work in
+  this way until the next release corrects the fault:
+    1. Keep the model open in la-gram, and delete the working branch on the Git host.
+    2. Start the working branch again at the published version's commit. If your installation sets
+       `start-working-refs`, a curator or an administrator does this with **Publish to Git** on the *Review* screen.
+    3. Click **Save to Git** in la-gram. It says that the file changed in the repository. Choose
+       **Overwrite it on …**, which puts all your changes into one commit. Then submit that commit.
+- **Work through a Git host needs a newer la-gram than its release 0.6.0**, which reads and writes models with an
+  earlier kernel than the platform. Until la-gram 0.7.0 is released, use its
+  [alpha](https://app.linked.archi/la-gram-alpha/), which is built from its `main` branch.
+- **What the release was tested with:** PostgreSQL 18.7, RDF4J 6.1.0, Keycloak 26.8.3 as the starter's identity
+  provider, Metamodel Studio 0.3.4, and la-gram's `main` branch at
+  [`f7c2a9e`](https://github.com/linked-archi/la-gram/commit/f7c2a9e541079e55bf1eafc45b1cda338b388e57), which has the
+  platform's kernel, 0.1.16.
 
 ## 0.1.0 — 2026-12-28
 
