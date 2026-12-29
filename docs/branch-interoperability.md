@@ -176,7 +176,8 @@ requests into native SSH Git fetches and pushes against the disposable OpenSSH p
 the editor key. Platform's service identity writes the protected publication refs.
 
 The scenario merges a Workspace fact-sheet edit and a diagram created in Workspace with a la-gram
-diagram edit from an independent branch, on both backends. It checks the reviewed TriG against the
+diagram edit from an independent branch, on both backends. The editor saves twice in la-gram, and
+submits the two commits as one change. The scenario checks the reviewed TriG against the
 Workspace refresh and protected Git blob, and compares the RDF loaded in la-gram after pulling.
 la-gram then opens the diagram made in Workspace, and each shape has to be where the Workspace preview
 draws it. It also checks the graph and asset pins, ordered parents, and the persisted review and audit

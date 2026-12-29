@@ -1190,8 +1190,8 @@ intended service and editor identities before enabling a live binding.
 `start-working-refs` is optional and off unless set. With it, each delivery also starts the branch's
 working ref at the delivered commit, so an editor opens the working branch without preparing it in a
 Git client. A later delivery moves the working ref forward when it holds an earlier delivery or a
-submission the platform has reviewed. A working ref with a commit that has not been submitted stays
-as it is. Grant the service identity write access to the working refs for this option. Without it,
+submission the platform has reviewed. A working ref with a commit that is not reviewed yet stays as
+it is. Grant the service identity write access to the working refs for this option. Without it,
 the service identity reads the working repository and editors create the working ref themselves.
 
 Workspace shows the binding on its Review screen for a model that has one. *Publish to Git* delivers
@@ -1213,28 +1213,36 @@ The branch API supplies the opaque branch ID and its current `headVersion`.
    refs hold: whether the current head is delivered, and whether the working ref is `absent`,
    `current` (at the delivery), `behind` (at an earlier delivery or a reviewed submission) or `ahead`
    (a commit to submit). A member who may deliver or submit, with full graph read grants, can read it.
-2. The editor starts from that delivered commit, saves the model in la-gram, and pushes a single
-   child commit containing the updated TriG to the bound working ref. The
-   [changelog](../CHANGELOG.md) says which la-gram fits a release of the platform. For a later edit, start
-   from its newly delivered base. If the working ref still points to a previously reviewed
-   submission, the next delivery moves it where the binding sets `start-working-refs`. Otherwise
-   its owner can recreate it from that base or replace it with an explicit lease against the
-   reviewed working commit, as permitted by the forge.
+2. The editor starts from that delivered commit and saves the model in la-gram, which makes a commit
+   on the bound working ref with every save. There can be several commits before the next step. The
+   [changelog](../CHANGELOG.md) says which la-gram fits a release of the platform. After a submission
+   is published, the editor continues from the submitted commit or starts from the newly delivered
+   one. Where the binding sets `start-working-refs`, the next delivery moves the working ref to the
+   delivered commit, unless the ref holds a commit that is not reviewed yet. Otherwise its owner can
+   recreate it from the delivered commit or replace it with an explicit lease against the reviewed
+   working commit, as permitted by the forge.
 3. An editor, curator or administrator with all four graph read and write grants calls
    `POST /api/v1/tenants/{tenantId}/models/{modelId}/branches/{branchId}/git` with
    `{"expectedHeadVersion":"version-…","gitCommit":"<full-working-tip-oid>"}`. Platform checks
-   that the supplied commit is the current working tip and has exactly one parent, the current
-   branch's protected delivery. The codec validates the candidate using the pinned metamodel and
-   creates a review with origin `la-gram`. The OIDC principal identifies the submitter in the
-   platform audit. The Git commit ID preserves its source lineage.
+   that the supplied commit is the current working tip. The commit has to come after the branch's
+   protected delivery, or after the commit that the current head was submitted from. Platform looks
+   for either one in the last 1,000 commits. The codec validates the candidate using the pinned
+   metamodel and creates a review with origin `la-gram`. The review compares the supplied commit with
+   the current head, so it shows several commits as one change. The OIDC principal identifies the
+   submitter in the platform audit. The Git commit ID preserves its source lineage.
 4. Publish the review through the existing review API and policy. Deliver the new branch head
    separately when it should be available on the protected Git ref.
 
-If the platform head moves, open the current head and prepare the change against its protected
-delivery. If the protected Git ref diverges, fix the binding or reconcile the remote ref before
-retrying. The service uses a conditional fast-forward for delivery. It leaves the working ref in
-place unless the binding sets `start-working-refs`, and then replaces only the commit it read. The
-API derives the repository and ref from the operator binding and hosted branch.
+If another change is published while an editor works, the editor's commits do not follow the new
+platform head, and a submission is refused. Deliver the new head, merge the publication ref into the
+working ref in Git, and submit the merge commit. The merge driver of
+[la-gram-git](https://app.linked.archi/la-gram/docs/reference/la-gram-git/) merges the model by its
+elements instead of its lines.
+
+If the protected Git ref diverges, fix the binding or reconcile the remote ref before retrying. The
+service uses a conditional fast-forward for delivery. It leaves the working ref in place unless the
+binding sets `start-working-refs`, and then replaces only the commit it read. The API derives the
+repository and ref from the operator binding and hosted branch.
 
 Run the hosted Git qualification with Java 25, Node.js, Docker and the released la-gram Git CLI.
 The runner uses disposable Git repositories with separate SSH identities and exercises the binding

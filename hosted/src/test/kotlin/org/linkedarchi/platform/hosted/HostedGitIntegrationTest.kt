@@ -98,7 +98,10 @@ class HostedGitIntegrationTest {
                 }
                 val evidence = start(postgres, issuer, *properties).use { app ->
                     db(postgres).use { register(it, issuer.issuerUri, models + listOfNotNull(started)) }
-                    started?.let { qualifyStartedWorkingRef(app, issuer, it, provider) }
+                    started?.let {
+                        qualifyStartedWorkingRef(app, issuer, it, provider)
+                        qualifySeveralSaves(app, issuer, it, provider)
+                    }
                     models.associateWith { qualify(app, issuer, it, provider) }
                 }
                 start(postgres, issuer, *properties).use { app ->
@@ -552,6 +555,83 @@ class HostedGitIntegrationTest {
             assertEquals("current", editor.expect(200, "$main/git").text("workingState"))
             provider.checkout(repo, workRepo, seed.text("workingRef"))
             assertEquals(seed.text("gitCommit"), provider.gitText(repo, "rev-parse", "HEAD^"))
+        } }
+    }
+
+    /**
+     * Which commits of the working ref can be submitted. la-gram makes a commit with every save, so several can follow
+     * the delivered commit, and an editor can save again while a submission is reviewed. A change of an older version
+     * is refused until the published version is merged into it.
+     */
+    private fun qualifySeveralSaves(app: ConfigurableApplicationContext, issuer: SyntheticOidcIssuer, model: Model, provider: GitProvider) {
+        val workRepo = provider.remote("work", model.remote)
+        val workingRef = "refs/heads/work/several-saves"
+        val cli = envPath("LA_GRAM_GIT_CLI").toString()
+        val repo = Files.createDirectory(temporary.resolve("client-several-saves"))
+        provider.git(repo, "init", "--quiet")
+        browser(app).use { editor -> browser(app).use { curator ->
+            val editorCsrf = editor.login(issuer, "editor")
+            val curatorCsrf = curator.login(issuer, "curator")
+            val fork = editor.post(201, model.branches, mapOf("name" to "several-saves", "fromVersion" to model.seed), editorCsrf)
+            val branch = model.branch(fork.text("id"))
+
+            fun deliver(version: String) = curator.post(201, "$branch/git-publication", expected(version), curatorCsrf).text("gitCommit")
+            fun workingTip() = provider.tip(repo, workRepo, workingRef)
+            fun push(vararg options: String): String {
+                provider.git(repo, "push", "--quiet", *options, workRepo, "HEAD:$workingRef")
+                return provider.gitText(repo, "rev-parse", "HEAD")
+            }
+            fun save(name: String, changed: String, vararg options: String): String {
+                val text = Files.readString(repo.resolve(MODEL_FILE))
+                assertTrue(text.contains("\"$name\"@en"), name)
+                Files.writeString(repo.resolve(MODEL_FILE), text.replace("\"$name\"@en", "\"$changed\"@en"))
+                provider.command(repo, listOf("node", cli, "fix", MODEL_FILE))
+                provider.git(repo, "commit", "--quiet", "--all", "-m", "Rename $name")
+                return push(*options)
+            }
+            fun submit(status: Int, version: String, commit: String) =
+                editor.post(status, "$branch/git", expected(version) + ("gitCommit" to commit), editorCsrf)
+            fun publish(version: String, review: JsonNode) = curator.post(201, "${model.path}/reviews/${review.text("id")}/publish",
+                expected(version) + ("candidateSha256" to review.text("candidateSha256")), curatorCsrf)
+
+            deliver(model.seed)
+            provider.checkout(repo, workRepo, workingRef)
+            save("Payments", "Payments, first save")
+            val second = save("Customer", "Customer, second save")
+            val review = submit(201, model.seed, second)
+            assertEquals(sha(Files.readAllBytes(repo.resolve(MODEL_FILE))), review.text("candidateSha256"))
+
+            // The delivery of the reviewed version leaves the working ref at the newer save, which is submitted next.
+            val third = save("Hosting", "Hosting, saved during the review")
+            val first = publish(model.seed, review)
+            assertEquals(second, first.text("gitCommit"))
+            val delivered = deliver(first.text("id"))
+            assertEquals(third, workingTip())
+            assertEquals("ahead", editor.expect(200, "$branch/git").text("workingState"))
+            val next = submit(201, first.text("id"), third)
+            assertEquals(first.text("id"), next.text("baseVersion"))
+            val head = publish(first.text("id"), next).text("id")
+            val current = deliver(head)
+            assertEquals(current, workingTip())
+            assertEquals("invalid_change_set", submit(422, head, current).text("code"))
+
+            // A working ref that was deleted on the forge starts again when the same version is delivered once more.
+            provider.git(repo, "push", "--quiet", "--delete", workRepo, workingRef)
+            assertEquals(current, deliver(head))
+            assertEquals(current, workingTip())
+
+            // An editor who still works on the version before merges the published one, with la-gram's merge driver.
+            provider.checkout(repo, workRepo, workingRef)
+            provider.git(repo, "checkout", "--quiet", "--detach", delivered)
+            val refused = submit(422, head, save("Web shop", "Web shop of the older version", "--force"))
+            assertEquals("invalid_change_set", refused.text("code"))
+            assertTrue(refused.text("message").contains("Merge the published branch into the working branch"), refused.text("message"))
+            Files.writeString(Files.createDirectories(repo.resolve(".git/info")).resolve("attributes"), "$MODEL_FILE merge=la-gram\n")
+            provider.git(repo, "-c", "merge.la-gram.driver=node \"$cli\" merge %O %A %B %P", "merge", "--quiet", "--no-edit", current)
+            val merged = submit(201, head, push())
+            val candidate = curator.rdf("${model.path}/reviews/${merged.text("id")}/rdf").decodeToString()
+            for (name in listOf("Payments, first save", "Customer, second save", "Hosting, saved during the review",
+                "Web shop of the older version")) assertTrue(candidate.contains("\"$name\"@en"), name)
         } }
     }
 

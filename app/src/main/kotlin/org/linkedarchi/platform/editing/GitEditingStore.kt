@@ -311,6 +311,10 @@ internal fun readGitRef(repo: Path, ref: String): String? {
     return gitOid(result.checked())
 }
 
+/** Returns whether [commit] is [ancestor] or comes after it. Returns `false` when the repository lacks one of them. */
+internal fun isGitAncestor(repo: Path, ancestor: String, commit: String): Boolean =
+    runGit(repo, listOf("merge-base", "--is-ancestor", ancestor, commit)).code == 0
+
 internal fun updateGitRefs(repo: Path, commands: List<String>): GitResult =
     runGit(repo, listOf("update-ref", "--no-deref", "--stdin"), commands.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8))
 

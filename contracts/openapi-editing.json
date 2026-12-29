@@ -1129,7 +1129,7 @@
         "operationId": "ingestHostedGitCommit",
         "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "summary": "Stage the bound Git work ref's current commit for review",
-        "description": "Requires an editing-enabled model and an editor, curator or administrator with full graph read and write grants. The requested commit must be the exact tip of the configured working ref, with a single parent equal to the protected delivery of the current platform branch head. The platform records the authenticated proposer, reads the configured TriG blob and validates the candidate against the base version's asset pin. A hosted branch bound to source refresh accepts changes through its refresh route. Staging leaves both branch heads unchanged.",
+        "description": "Requires an editing-enabled model and an editor, curator or administrator with full graph read and write grants. The requested commit must be the exact tip of the configured working ref. It must come after the protected delivery of the current platform branch head, or after the commit that the head version was submitted from, and one of these two must be among the last 1,000 commits. The review compares the requested commit with the head version, so several commits are reviewed as one change. The platform records the authenticated proposer, reads the configured TriG blob and validates the candidate against the base version's asset pin. A hosted branch bound to source refresh accepts changes through its refresh route. Staging leaves both branch heads unchanged.",
         "requestBody": {
           "required": true,
           "content": {

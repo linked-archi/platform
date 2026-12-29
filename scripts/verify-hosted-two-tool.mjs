@@ -514,13 +514,20 @@ async function run(browser, backend, model, published) {
     assert.equal(value(parse(workspace.reviewed), createdView.iri, prefLabel), createdView.name);
     assert.equal(await head(viewer, source.id), model.version, 'Workspace only advances the target branch');
 
+    // la-gram makes a commit with every save. The editor saves twice, and submits both saves as one change.
     const initialX = value(seedQuads, placement, boundsX);
     await modeller.movePayments(editorPage);
+    const firstCommit = await modeller.save(editorPage);
+    const firstSave = await modeller.readWorking(firstCommit);
+    assert.deepEqual(firstSave.parents, [gitSeed.gitCommit]);
+    const firstX = value(parse(firstSave.trig), placement, boundsX);
+    assert(firstX && firstX !== initialX, 'The la-gram diagram edit must change the Payments placement');
+    await modeller.movePayments(editorPage);
     const moved = value(parse(await modeller.read(editorPage)), placement, boundsX);
-    assert(moved && moved !== initialX, 'The la-gram diagram edit must change the Payments placement');
-    const gitCommit = await modeller.save(editorPage);
+    assert(moved && moved !== firstX, 'The second la-gram diagram edit must change the Payments placement again');
+    const gitCommit = await modeller.save(editorPage, { again: true });
     const working = await modeller.readWorking(gitCommit);
-    assert.deepEqual(working.parents, [gitSeed.gitCommit]);
+    assert.deepEqual(working.parents, [firstCommit]);
     const gitQuads = parse(working.trig);
     assert.equal(value(gitQuads, placement, boundsX), moved);
     assert.equal(value(gitQuads, storefront, prefLabel), value(seedQuads, storefront, prefLabel));
