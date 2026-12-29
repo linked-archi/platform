@@ -147,7 +147,7 @@ release gives its full name, with the digest.
 The image holds the service's JAR, the operator's JAR with the [import](#import-a-canonical-model), the model codec
 with the packages it runs with, and a Workspace build made from `WORKSPACE_COMMIT` of the Workspace's repository. That
 build's version names the commit, as a pre-release of the version after the Workspace's latest release, such as
-`0.1.1-commit.dc13cbb626ca`. `NOTICE`, in `/opt/linked-archi`, says where the licences of everything in the image are.
+`0.1.1-commit.983ffae15211`. `NOTICE`, in `/opt/linked-archi`, says where the licences of everything in the image are.
 
 In a checkout of the repository, `make hosted-image` builds the image as `linked-archi-hosted:local`, from
 `containers/hosted.Dockerfile` with the pins of `config/runtime.env`. The last stage installs the updates that Ubuntu
@@ -372,7 +372,7 @@ its immutable TriG blob.
 
 Qualify these routes against both stores with disposable databases and a `la-gram-git` on the kernel the codec
 pins, since the run checks the asset pin of the versions the CLI stores. That is the published CLI once la-gram
-releases it on kernel `0.1.16`, and until then a build of la-gram's `main` with that kernel
+releases it on kernel `0.1.17`, and until then a build of la-gram's `main` with that kernel
 ([PD-22](decisions.md#pd-22)).
 
 ```sh
@@ -383,7 +383,7 @@ make qualify-hosted-models \
 ## Import a canonical model
 
 Build the codec from the platform checkout with Node.js 22 or later. Keep its `node_modules` beside `dist`
-when placing it on the operator or hosted service machine. The package lock pins `@linked.archi/kernel@0.1.16`
+when placing it on the operator or hosted service machine. The package lock pins `@linked.archi/kernel@0.1.17`
 and the RDF runtime. The service account needs Node on its `PATH`.
 
 ```sh
@@ -450,10 +450,10 @@ the digests of the kernel releases in order and refuses to run on assets that ar
   versions than a review from before the upgrade shows. The platform then refuses the choices with the reason,
   and a new preview of the merge shows the conflicts as they are now.
 - **An installation does not read a version of a later one.** A version pinned to bundled assets of a
-  later kernel than the installed one is refused with the reason. After the first version is published on
-  the newer kernel, going back to the release before means [restoring](#back-up-and-restore) the backup
-  made before the upgrade. The digest beside a bundle's pin is a record and is not checked when the
-  version is read.
+  later kernel than the installed one is refused with the reason. If the newer kernel has other bundled
+  assets, going back to the release before means [restoring](#back-up-and-restore) the backup made before
+  the upgrade, as soon as the first version is published on that kernel. The digest beside a bundle's pin
+  is a record and is not checked when the version is read.
 - **The Workspace page names the earlier digests.** Where the page's assets are those the codec has
   installed, the page gives Workspace the earlier digests the codec reads with them, and Workspace opens
   a version pinned to one of them on the page's assets.

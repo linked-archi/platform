@@ -82,11 +82,12 @@ Name the image of the earlier release again and run `docker compose up --wait`. 
 are true:
 
 - The newer release did not change the tables of the database.
-- Nobody has published a version of a model on a newer kernel. The earlier release refuses to read such a version.
+- The kernel of the newer release has the same metamodel files, or nobody has published a version of a model with it.
+  The earlier release refuses to read a version that is pinned to newer metamodel files.
 
 Otherwise, [restore](hosted-foundation.md#back-up-and-restore) the backup that you made before the upgrade. What people
-did after that backup is lost. The text of a release says whether it changes the tables, and whether it has a newer
-kernel.
+did after that backup is lost. The text of a release says whether it changes the tables, and whether you can go back
+without a backup.
 
 ## Version numbers
 

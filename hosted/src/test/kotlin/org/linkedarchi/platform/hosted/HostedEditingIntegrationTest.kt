@@ -249,6 +249,7 @@ class HostedEditingIntegrationTest {
         assertScopedVersion(scopedEditor, model, published.id)
         qualifyOptional(model, actors)
         qualifySharedTriple(model, actors)
+        qualifyKeptProperty(model, actors)
         published
     }
 
@@ -349,6 +350,49 @@ class HostedEditingIntegrationTest {
         assertEquals(emptyList<String>(), direct(resolve("target", "target")), "No association is left between the two")
         assertEquals(listOf("associatedWith"), direct(resolve("target", "source")))
         assertEquals(listOf("associatedWith"), direct(resolve("source", "target")))
+    }
+
+    /**
+     * One side of a merge deletes an element that has a custom property, and the other side renames the element. Checks
+     * that the property is in the result when the renamed element is chosen, and that nothing of either is left when the
+     * deletion is chosen.
+     */
+    private fun qualifyKeptProperty(model: RegisteredModel, actors: BrowserActors) {
+        val editor = actors["editor"]
+        fun branch(name: String, from: String) =
+            editor.post(201, model.branches, mapOf("name" to name, "fromVersion" to from)).text("id")
+        fun edit(branch: String, base: String, removed: String, added: String) =
+            publish(actors["curator"], model, editor.post(201, model.changes(branch), change(base, removed, added))).id
+        fun label(name: String) = statement("semantic", "backup", LABEL, "\"$name\"@en")
+        val withoutName = statement("semantic", "backup", TYPE, "<${ARCHIMATE}Service>") +
+            statement("semantic", "backup", "${CORE}inModel", "<${SHOP}model>") +
+            statement("semantic", "backup", "${SCHEMA}additionalProperty", "<${SHOP}backup-owner>") +
+            statement("semantic", "backup-owner", TYPE, "<${SCHEMA}PropertyValue>") +
+            statement("semantic", "backup-owner", "${SCHEMA}name", "\"Owner\"") +
+            statement("semantic", "backup-owner", "${SCHEMA}value", "\"Operations\"")
+
+        val deleting = branch("backup-deleted", model.seed)
+        val base = edit(deleting, model.seed, "", withoutName + label("Backup"))
+        val renaming = branch("backup-renamed", base)
+        val deleted = edit(deleting, base, withoutName + label("Backup"), "")
+        val renamed = edit(renaming, base, label("Backup"), label("Nightly backup"))
+        val conflicted = editor.post(201, "${model.branches}/$deleting/merges",
+            mapOf("sourceBranchId" to renaming, "sourceVersion" to renamed, "expectedHeadVersion" to deleted))
+        assertEquals("conflicted", conflicted.text("state"))
+        val group = conflicted.required("resolution").required("groups").values().single().text("id")
+        fun resolve(side: String): String {
+            val review = editor.post(201, "${model.review(conflicted.text("id"))}/resolve", mapOf(
+                "expectedHeadVersion" to deleted, "expectedSourceHeadVersion" to renamed,
+                "choices" to listOf(mapOf("id" to group, "side" to side)),
+            ))
+            assertEquals("ready", review.text("state"))
+            return editor.browser.rdf(200, model.reviewRdf(review.text("id"))).decodeToString()
+        }
+        val kept = resolve("source")
+        for (part in listOf("Nightly backup", "additionalProperty", "PropertyValue", "\"Owner\"", "\"Operations\"")) {
+            assertTrue(kept.contains(part), "The renamed element is kept without $part")
+        }
+        assertFalse(resolve("target").contains("backup"), "Something of the deleted element is left")
     }
 
     private fun changePolicy(admin: Actor, model: RegisteredModel, expected: String, to: String) {
@@ -592,6 +636,8 @@ class HostedEditingIntegrationTest {
         const val SHOP_NAME = "Acme online shop"
         const val NEW_NAME = "Acme web shop"
         const val LABEL = "http://www.w3.org/2004/02/skos/core#prefLabel"
+        const val TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+        const val SCHEMA = "https://schema.org/"
         const val CORE = "https://meta.linked.archi/core#"
         const val ARCHIMATE = "https://meta.linked.archi/archimate4/onto#"
         val ZERO = "0".repeat(64)
@@ -634,7 +680,7 @@ class HostedEditingIntegrationTest {
         /** Returns the statements of a relationship from Hosting to [target], without the direct triple it reifies. */
         fun relationship(id: String, type: String, property: String, target: String) =
             statement("semantic", "hosting", "${ARCHIMATE}qualified$type", "<$SHOP$id>") +
-                statement("semantic", id, "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "<$ARCHIMATE$type>") +
+                statement("semantic", id, TYPE, "<$ARCHIMATE$type>") +
                 statement("semantic", id, "http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies",
                     "<<(<${SHOP}hosting> <$ARCHIMATE$property> <$SHOP$target>)>>") +
                 statement("semantic", id, "${CORE}inModel", "<${SHOP}model>") +
