@@ -1,6 +1,7 @@
 package org.linkedarchi.platform.hosted
 
 import java.io.IOException
+import java.time.Duration
 import java.util.concurrent.Semaphore
 import org.linkedarchi.platform.editing.PublishedModelStore
 import org.linkedarchi.platform.editing.PublishedModelVersion
@@ -26,12 +27,39 @@ internal class HostedModelApi(
 ) {
     private val turtleExportSlots = Semaphore(2)
 
+    /**
+     * Lists the workspace's models that the account can read. Each has the names that the model gives itself at the head
+     * of `main`, so that a person can tell the models apart (PD-27).
+     */
     @GetMapping("/workspaces/{workspaceId}/models")
     fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, principal: HostedPrincipal): Map<String, Any> {
         workspaces.find(tenantId, workspaceId, principal) ?: missing()
-        return mapOf("models" to registry.list(tenantId, workspaceId, principal).map {
-            mapOf("id" to it.id, "workspaceId" to it.workspaceId, "modelIri" to it.modelIri)
+        val started = System.nanoTime()
+        return mapOf("models" to registry.list(tenantId, workspaceId, principal).map { binding ->
+            buildMap {
+                put("id", binding.id)
+                put("workspaceId", binding.workspaceId)
+                put("modelIri", binding.modelIri)
+                // The list is of use without the names, so a slow store holds it up for a few seconds only, and not once
+                // for each model.
+                if (System.nanoTime() - started < NAMES_TIME.toNanos()) names(tenantId, binding)?.let { put("names", it) }
+            }
         })
+    }
+
+    /**
+     * Returns the model's names. Returns `null` when the account does not read the model graph, which holds them, when the
+     * head of `main` does not record them, and when the store cannot be read.
+     */
+    private fun names(tenantId: String, binding: HostedModelBinding): List<Map<String, String>>? {
+        if ("model" !in binding.readRoles) return null
+        val store = backends.store(binding.backend) ?: return null
+        return try {
+            store.names(tenantId, binding.id, binding.modelIri)
+        } catch (failure: Exception) {
+            logger.warn("Reading a model's names failed ({})", failure.javaClass.simpleName)
+            null
+        }
     }
 
     @GetMapping("/models/{modelId}/editing-access")
@@ -178,6 +206,9 @@ internal class HostedModelApi(
 
     private companion object {
         const val BUNDLED_ASSETS = "la-gram-bundled"
+
+        /** Time that a list of models spends on reading their names. The models after that are listed without names. */
+        val NAMES_TIME: Duration = Duration.ofSeconds(3)
         val logger = LoggerFactory.getLogger(HostedModelApi::class.java)
         fun rdfType(path: String): MediaType = MediaType.parseMediaType(when (path.substringAfterLast('.').lowercase()) {
             "trig" -> "application/trig"

@@ -446,7 +446,7 @@ internal class EditingService(
         val candidate = Version(versionId, listOfNotNull(expected, review.sourceVersion), review.candidate,
             review.gitCommit, editor.id, pinned, review.sourceRefresh, operationId,
             if (onBundled) null else review.bundledAssetsSha256 ?: target.bundledAssets(definition),
-            reviewId = review.id, changes = review.changes)
+            reviewId = review.id, changes = review.changes, names = review.names)
         val created = if (store.version(key, versionId) == null) {
             requireHead(branch(key, editor, review.branchId), expected)
             if (review.resolvedFrom != null) {
@@ -526,8 +526,9 @@ internal class EditingService(
             if (validation.blocked) null else portable, commit, findings = validation.findings,
             resolution = resolution, resolvedFrom = resolvedFrom, sourceRefresh = sourceRefresh, message = message,
             assetBundle = adopt, bundledAssetsSha256 = validation.bundledAssets,
-            // A blocked candidate is never published, so its changes are not kept.
-            changes = validation.changes.takeUnless { validation.blocked }).also { store.saveReview(key, it) }
+            // A blocked candidate is never published, so its changes and the model's names are not kept.
+            changes = validation.changes.takeUnless { validation.blocked },
+            names = validation.names.takeUnless { validation.blocked }).also { store.saveReview(key, it) }
     }
 
     private fun requireEditableTarget(editor: Editor, branchId: String) {
@@ -598,9 +599,9 @@ internal fun verifyModel(trig: String, definition: ModelDefinition) {
 }
 
 internal fun provisionModelSeed(store: EditingStore, key: ModelKey, definition: ModelDefinition, trig: String,
-                                gitSeed: String? = null, bundledAssets: String? = null): Branch {
+                                gitSeed: String? = null, bundledAssets: String? = null, names: List<ModelName>? = null): Branch {
     val seed = Version(newId("version"), emptyList(), trig, gitSeed, assetBundle = definition.assetBundle,
-        bundledAssetsSha256 = bundledAssets.takeIf { definition.assetBundle.id != BUNDLED_ASSETS_ID })
+        bundledAssetsSha256 = bundledAssets.takeIf { definition.assetBundle.id != BUNDLED_ASSETS_ID }, names = names)
     val main = Branch(newId("branch"), "main", seed.id)
     if (!store.provision(key, definition, main, seed))
         throw EditingFailure(409, "branch_exists", "This model identifier is already in use.")

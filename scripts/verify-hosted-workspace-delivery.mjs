@@ -780,6 +780,65 @@ async function qualifyMove(browser, backend, model, revision, publication, adopt
   }
 }
 
+/**
+ * The editor opens another model from the list behind the model's name in the top bar (PD-27). The list has the models
+ * of the editor's two workspaces, by the names that the models give themselves. With unsaved work, the browser asks
+ * before it leaves the page: the editor first stays, with the draft, and then leaves. The other model is in the other
+ * store and on another metamodel. The list on its page leads back to the first model.
+ */
+async function qualifyModelList(browser, model, other) {
+  const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'model-list-checks.mjs')).href);
+  const editor = await openWorkspace(browser, model, 'editor', true);
+  const { page, workspace } = editor;
+  const shop = 'Acme online shop';
+  const shops = [config.models, config.extension?.models, config.extension?.adopting]
+    .flatMap(models => Object.values(models ?? {})).map(item => item.id).sort();
+  const listed = opened => [
+    { workspace: 'Architecture', models: shops.map(id => ({ name: shop, id, open: id === opened })) },
+    { workspace: other.workspace, models: [{ name: other.name, id: other.id, open: other.id === opened }] },
+  ];
+  // Clicks the other model while the page has unsaved work, and gives the browser's question that answer.
+  const chooseWithDraft = answer => Promise.all([
+    page.waitForEvent('dialog').then(async question => {
+      const type = question.type();
+      await question[answer]();
+      assert.equal(type, 'beforeunload');
+    }),
+    checks.chooseModel(workspace, other.id),
+  ]);
+  const opened = async (id, element) => {
+    await page.waitForURL(url => url.pathname === hostPath && url.searchParams.get('tenant') === config.tenantId &&
+      url.searchParams.get('model') === id);
+    await page.getByText('Workspace ready.', { exact: true }).waitFor();
+    await editor.inventory.click();
+    await name(editor, element).waitFor();
+  };
+  try {
+    const drafted = 'Payments in a draft';
+    await rename(editor, 'Payments', drafted);
+    await checks.openModelList(workspace, shop);
+    assert.deepEqual(await checks.readModelList(workspace), listed(model.id));
+    await chooseWithDraft('dismiss');
+    await checks.closeModelList(workspace);
+    await name(editor, drafted).waitFor();
+    assert.equal(new URL(page.url()).search, '', 'The page of the first model is still open');
+
+    await checks.openModelList(workspace, shop);
+    await chooseWithDraft('accept');
+    await opened(other.id, other.element);
+    await checks.openModelList(workspace, other.name);
+    assert.deepEqual(await checks.readModelList(workspace), listed(other.id));
+    // The browser asks nothing this time, because this page has no unsaved work. The draft went with the first page.
+    await checks.chooseModel(workspace, model.id);
+    await opened(model.id, 'Payments');
+    assert.deepEqual(editor.errors, []);
+    console.log(`PASS Workspace ${config.package.version} lists the ${shops.length + 1} models of two workspaces by their own names, ` +
+      'opens another one and comes back, and the browser asks first when there is unsaved work');
+  } finally {
+    await editor.context.close();
+  }
+}
+
 const studioFile = 'metamodel-studio/index.html';
 // The Metamodel Studio's page loads only its own files and is framed by this origin alone (PD-21).
 const studioPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
@@ -1087,6 +1146,9 @@ async function qualify(browser, backend, model) {
 const browser = await launch();
 try {
   const evidence = {};
+  // First, while the configured model has its Payments element, which is what opening a Workspace waits for. The run
+  // renames that element below.
+  await qualifyModelList(browser, config.models.git, config.otherWorkspaceModel);
   for (const backend of ['git', 'rdf4j']) {
     evidence[backend] = await qualify(browser, backend, config.models[backend]);
     if (config.extension)

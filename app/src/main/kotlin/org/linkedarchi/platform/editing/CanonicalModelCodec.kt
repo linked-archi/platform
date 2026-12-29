@@ -16,7 +16,8 @@ import tools.jackson.databind.JsonNode
 /**
  * What a codec run answered. The asset pin of [definition] is the one the run was made with, and [bundledAssets]
  * the bundled set of the installed kernel: for a run on the bundled assets the same digest. [changes] is what the
- * model changes in the baseline, where the run was asked for it and the list was short enough to keep (PD-24).
+ * model changes in the baseline, where the run was asked for it and the list was short enough to keep (PD-24). [names]
+ * are the model's names, which the codec gives when it validates a model (PD-27).
  */
 internal data class CanonicalModel(
     val definition: ModelDefinition, val rdf: String, val validation: Validation? = null,
@@ -24,6 +25,7 @@ internal data class CanonicalModel(
     val resolutionGroups: List<MergeResolutionGroup> = emptyList(),
     val bundledAssets: String? = null,
     val changes: List<ConceptChange>? = null,
+    val names: List<ModelName>? = null,
 )
 internal data class MergeInputs(val base: String, val source: String, val choices: Map<String, String>? = null)
 
@@ -193,7 +195,17 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
                 Validation(blocked.asBoolean(), findings.values().map(EditingRecords::stringMap), output, bundled)
             } else null
             CanonicalModel(definition, output, validation, bundledAssets = bundled,
-                changes = if (changes) readChanges(directory, response) else null)
+                changes = if (changes) readChanges(directory, response) else null, names = readNames(response))
+        }
+    }
+
+    /** Reads the model's names from the codec's answer. Returns `null` when it has none, as without a validation (PD-27). */
+    private fun readNames(response: JsonNode): List<ModelName>? {
+        if (!response.has("names")) return null
+        return try {
+            checkNotNull(EditingRecords.names(response.path("names"))) { "The names are not a list." }
+        } catch (failure: RuntimeException) {
+            throw IOException("The model codec returned invalid model names.", failure)
         }
     }
 

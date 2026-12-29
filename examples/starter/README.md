@@ -118,7 +118,7 @@ to the starter alone. Compose 2.24.4 or later is needed for this file.
 | Path | Holds |
 | --- | --- |
 | `own-ui/portal/index.html`, `portal.css` | the page: its header, a sign-in link for a browser that has not signed in, and the place of the Workspace |
-| `own-ui/portal/portal.js` | asks the platform whether the browser is signed in (`/api/v1/session`), where the Workspace build is (`/workspace/delivery.json`), and puts the Workspace in the page with the model to open. It gives the Workspace the function behind **Sign out**, which ends the session with the session's CSRF token and sends the browser to the address the platform answers |
+| `own-ui/portal/portal.js` | asks the platform whether the browser is signed in (`/api/v1/session`), where the Workspace build is (`/workspace/delivery.json`), and puts the Workspace in the page with the model that the page's address names, or the sample model. It gives the Workspace two functions: the one behind **Sign out**, which ends the session with the session's CSRF token and sends the browser to the address the platform answers, and the one that returns the page's address for another model, for the list that the model's name opens |
 | `own-ui/nginx.conf` | the web server: the page with a content security policy that lets the Workspace run, and the platform behind it |
 
 In your own installation the page is served by your own web server or application, in front of the platform

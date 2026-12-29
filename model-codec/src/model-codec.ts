@@ -19,6 +19,7 @@ import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
 import { ValidationEngine } from '@linked.archi/kernel/rdf-engine/validation-engine.js';
 import { recordChanges } from './changes.js';
 import { MAX_MERGE_CHOICE_GROUPS, mergeModel, type MergeChoice } from './merge.js';
+import { modelNames } from './names.js';
 import {
   BUNDLE_ID, DEFAULT_BUNDLE, InputError, SHA256, bundledSets, decodeUtf8, isRecord, openAssetBundle, requireInput,
   type SealedDocuments,
@@ -493,6 +494,10 @@ async function convert(request: Request) {
       sameQuads(mergedTriples, normalized, false, 'Canonical serialization would change the merged RDF terms.');
       checkMergedGraphs(normalized, [base, input, source]);
     }
+    // The names go into the record of the version that is made from this model, so that the list of models can show
+    // them (PD-27). They are read here because the validation takes the model out of the store.
+    const names = request.validate
+      ? modelNames(store, modelIri, normalized.filter(quad => quad.graph.value === graphs.model)) : undefined;
     // A model on a set of its own uses the terms of the revision it is pinned to, and no later one's.
     const terms = request.validate && documents ? undefinedTerms(normalized, documents) : [];
     const validation = request.validate ? checkValidation(store, io, shapeGraphs, request.reportValidation, terms) : undefined;
@@ -508,8 +513,8 @@ async function convert(request: Request) {
     if (request.outputFormat === 'turtle') sameQuads(normalized, parse(output, 'turtle'), false, 'Turtle serialization would change RDF terms.');
     requireInput(Buffer.byteLength(output, 'utf8') <= MAX_RDF_BYTES, 'The canonical RDF exceeds the size limit.');
     writeFileSync(request.output, output, { encoding: 'utf8', flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW });
-    return { modelIri, assetBundle: pin, bundledAssetsSha256: bundled, graphs, ...(validation && { validation }),
-      ...(changes && { changes: changes.count }) };
+    return { modelIri, assetBundle: pin, bundledAssetsSha256: bundled, graphs, ...(names && { names }),
+      ...(validation && { validation }), ...(changes && { changes: changes.count }) };
   } finally {
     rdfStore.dispose();
   }

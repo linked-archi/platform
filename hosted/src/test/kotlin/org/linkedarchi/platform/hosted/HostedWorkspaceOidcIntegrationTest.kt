@@ -70,6 +70,10 @@ class HostedWorkspaceOidcIntegrationTest {
         // it on the set once the set is published.
         val adopting = if (publication == null) emptyMap() else
             stores.mapValues { (backend, open) -> open().use { seed(it, codec, backend, "adopting-$backend", seed) } }
+        // A model in a workspace of its own, for the delivery run: the editor opens it from the list of models (PD-27).
+        val orders = if (delivery == null) null else stores.getValue("rdf4j")().use {
+            seed(it, codec, "rdf4j", "orders-rdf4j", Files.readString(ordersFixture()), format = "turtle")
+        }
         val kernelAssets = (if (hostedJar == null) workspace else codecEntry.parent.parent)
             .resolve("node_modules/@linked.archi/kernel/assets")
         val hostProperties = if (delivery == null) qualificationHost(workspace) else pinnedHost(kernelAssets, delivery, models)
@@ -84,9 +88,9 @@ class HostedWorkspaceOidcIntegrationTest {
             val sessions = if (delivery == null) SyntheticOidcIssuer.Sessions.NONE else SyntheticOidcIssuer.Sessions.ENDED_ON_REQUEST
             SyntheticOidcIssuer(sessions).use { issuer ->
                 val evidence = withHost(hostedJar, postgres, issuer, *properties, *hostProperties) { baseUrl ->
-                    db(postgres).use { seedRegistry(it, issuer.issuerUri, models.values + extensions.values + adopting.values) }
+                    db(postgres).use { seedRegistry(it, issuer.issuerUri, models.values + extensions.values + adopting.values, orders) }
                     runWorkspace(workspace, baseUrl, issuer.enableBrowserControl(), models, delivery, extensions, authored,
-                        studio?.resolve("published"), adopting)
+                        studio?.resolve("published"), adopting, orders)
                 }
                 assertEquals(models.keys + if (publication == null) emptySet()
                     else setOf("metamodelSet", "metamodelRevision", "metamodelStudio"), evidence.propertyNames().toSet())
@@ -194,8 +198,8 @@ class HostedWorkspaceOidcIntegrationTest {
     }
 
     private fun seed(store: PublishedModelStore, codec: CanonicalModelCodec, backend: String, model: String, input: String,
-                     bundle: String = "la-gram-bundled"): Seed {
-        val branch = store.provisionNormalized(TENANT, model, input, "trig", codec, bundle)
+                     bundle: String = "la-gram-bundled", format: String = "trig"): Seed {
+        val branch = store.provisionNormalized(TENANT, model, input, format, codec, bundle)
         val version = branch.getValue("headVersion") as String
         val stored = checkNotNull(store.version(TENANT, model, version))
         val pin = json.valueToTree<JsonNode>(stored.manifest.getValue("assetBundle"))
@@ -203,7 +207,8 @@ class HostedWorkspaceOidcIntegrationTest {
         return Seed(model, branch.getValue("id") as String, version, stored.trig.toByteArray(), pin.text("sha256"), backend)
     }
 
-    private fun seedRegistry(connection: Connection, issuer: String, models: Collection<Seed>) {
+    /** Registers [models] in one workspace with an account of each role, and [orders] in a second one with the editor alone. */
+    private fun seedRegistry(connection: Connection, issuer: String, models: Collection<Seed>, orders: Seed?) {
         connection.autoCommit = false
         mutate(connection, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Workspace OIDC qualification")
         mutate(connection, "INSERT INTO workspaces (tenant_id, id, name) VALUES (?, ?, ?)", TENANT, WORKSPACE, "Architecture")
@@ -215,10 +220,10 @@ class HostedWorkspaceOidcIntegrationTest {
             ModelGrant("scoped-editor", "editor", "{model,semantic}", "{semantic}"),
             ModelGrant("scoped-curator", "curator", "{semantic}", "{}"),
         )
+        val insertMember = "INSERT INTO workspace_memberships (tenant_id, workspace_id, issuer, subject, role) VALUES (?, ?, ?, ?, ?)"
         for ((subject, role) in grants) {
             mutate(connection, "INSERT INTO principals (issuer, subject) VALUES (?, ?)", issuer, subject)
-            mutate(connection, "INSERT INTO workspace_memberships (tenant_id, workspace_id, issuer, subject, role) VALUES (?, ?, ?, ?, ?)",
-                TENANT, WORKSPACE, issuer, subject, role)
+            mutate(connection, insertMember, TENANT, WORKSPACE, issuer, subject, role)
         }
         val insertModel = """
             INSERT INTO hosted_model_bindings (tenant_id, model_id, workspace_id, model_iri, backend, editing_enabled, require_graph_grants)
@@ -234,12 +239,19 @@ class HostedWorkspaceOidcIntegrationTest {
                 mutate(connection, insertGrant, TENANT, model.id, issuer, subject, readGraphs, writeGraphs)
             }
         }
+        if (orders != null) {
+            mutate(connection, "INSERT INTO workspaces (tenant_id, id, name) VALUES (?, ?, ?)", TENANT, "orders", ORDERS_WORKSPACE)
+            mutate(connection, insertMember, TENANT, "orders", issuer, "editor", "editor")
+            mutate(connection, insertModel, TENANT, orders.id, "orders", ORDERS_IRI, orders.backend)
+            mutate(connection, insertGrant, TENANT, orders.id, issuer, "editor", ALL_GRAPHS, ALL_GRAPHS)
+        }
         connection.commit()
     }
 
     private fun runWorkspace(workspace: Path, baseUrl: URI, control: SyntheticOidcIssuer.BrowserControl,
                              models: Map<String, Seed>, delivery: JsonNode?, extensions: Map<String, Seed> = emptyMap(),
-                             authored: JsonNode? = null, published: Path? = null, adopting: Map<String, Seed> = emptyMap()): JsonNode {
+                             authored: JsonNode? = null, published: Path? = null, adopting: Map<String, Seed> = emptyMap(),
+                             orders: Seed? = null): JsonNode {
         val fixture = if (delivery == null) workspace.resolve("scripts/verify-hosted-oidc.mjs")
             else platformFile("scripts/verify-hosted-workspace-delivery.mjs")
         check(Files.isRegularFile(fixture)) { "The Workspace browser qualification script is missing" }
@@ -261,6 +273,9 @@ class HostedWorkspaceOidcIntegrationTest {
             "workspaceRoot" to workspace.toString(),
             "package" to delivery,
             "models" to models.mapValues { (_, model) -> model.input() },
+            // The model of the second workspace, with one of its elements, as the fixture names them in English.
+            "otherWorkspaceModel" to mapOf("id" to checkNotNull(orders).id, "workspace" to ORDERS_WORKSPACE,
+                "name" to "Acme orders (ArchiMate 3.2)", "element" to "Order component"),
         ) + if (authored == null) emptyMap() else mapOf("extension" to mapOf(
             "bundleId" to authored.text("bundleId"), "fieldIri" to authored.text("fieldIri"),
             "models" to extensions.mapValues { (_, model) -> model.input() },
@@ -621,6 +636,8 @@ class HostedWorkspaceOidcIntegrationTest {
         const val TENANT = "workspace-oidc"
         const val WORKSPACE = "architecture"
         const val MODEL_IRI = "https://example.org/acme/shop/model"
+        const val ORDERS_WORKSPACE = "Order handling"
+        const val ORDERS_IRI = "https://example.org/acme/orders/model"
         const val ALL_GRAPHS = "{model,semantic,views,provenance}"
         val TRIG = mapOf("Accept" to "application/trig")
         // The version a generated document declares; the taxonomy declares none.
@@ -632,6 +649,7 @@ class HostedWorkspaceOidcIntegrationTest {
         fun digest(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
         fun JsonNode.text(name: String): String = checkNotNull(required(name).stringValue())
         fun shopFixture(): Path = platformFile("contracts/qualification/branch-interop/shop.trig")
+        fun ordersFixture(): Path = platformFile("contracts/qualification/model-codec/archimate32-seed.ttl")
         fun platformFile(relative: String): Path = generateSequence(Path.of("").toAbsolutePath(), Path::getParent)
             .map { it.resolve(relative) }.first(Files::isRegularFile)
     }

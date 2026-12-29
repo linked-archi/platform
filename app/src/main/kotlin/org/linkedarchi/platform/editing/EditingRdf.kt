@@ -25,10 +25,12 @@ internal data class MergeResult(val trig: String?, val conflicts: List<Map<Strin
                                 val resolutionGroups: List<MergeResolutionGroup> = emptyList())
 /**
  * [bundledAssets] is the bundled set of the installed kernel the validation ran with, where the codec ran it.
- * [changes] is what the model changes in the version it was made from, where the codec recorded that (PD-24).
+ * [changes] is what the model changes in the version it was made from, where the codec recorded that (PD-24), and
+ * [names] are the model's names, where the codec gave them (PD-27).
  */
 internal data class Validation(val blocked: Boolean, val findings: List<Map<String, String>>, val canonical: String? = null,
-                               val bundledAssets: String? = null, val changes: List<ConceptChange>? = null)
+                               val bundledAssets: String? = null, val changes: List<ConceptChange>? = null,
+                               val names: List<ModelName>? = null)
 
 internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = null) {
     private val cli = cli?.toRealPath()
@@ -61,7 +63,7 @@ internal class EditingRdf(cli: Path?, private val codec: CanonicalModelCodec? = 
             canonical.convert(trig, "trig", "trig", bundle.id, bundle.sha256, validate = true,
                 reportValidation = true, baseline = targetTriG, adoption = adoption, changes = targetTriG != null)
         }
-        return checkNotNull(result.validation).copy(changes = result.changes)
+        return checkNotNull(result.validation).copy(changes = result.changes, names = result.names)
     }
 
     fun merge(base: String, target: String, source: String, definition: ModelDefinition,

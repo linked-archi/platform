@@ -8,7 +8,8 @@ import java.nio.file.Path
  * its index, as the platform's codec does, and finds nothing to report. The routes that need a codec run with it; what
  * the kernel makes of a model is not what the suites that use it check, so they need neither the kernel nor la-gram.
  *
- * It records no changes for History, unless a test gives it the list of the next change with [recordNext].
+ * It records no changes for History, unless a test gives it the list of the next change with [recordNext], and no names
+ * of a model, unless a test gives it the names with [nameModels].
  */
 internal class PassThroughCodec(private val folder: Path) {
     val entry: Path = folder.resolve("model-codec.cjs").also { Files.writeString(it, SCRIPT) }
@@ -21,8 +22,17 @@ internal class PassThroughCodec(private val folder: Path) {
         Files.writeString(folder.resolve(NEXT_CHANGES), changes)
     }
 
+    /**
+     * Gives the codec the names to answer for every model that it validates from now on, in the form the codec writes
+     * them. With `null` it answers without names, as a codec does that does not know them.
+     */
+    fun nameModels(names: String?) {
+        if (names == null) Files.deleteIfExists(folder.resolve(NAMES)) else Files.writeString(folder.resolve(NAMES), names)
+    }
+
     private companion object {
         const val NEXT_CHANGES = "changes-next.json"
+        const val NAMES = "names.json"
 
         val SCRIPT = """
             'use strict';
@@ -33,6 +43,7 @@ internal class PassThroughCodec(private val folder: Path) {
             const BUNDLED = sha256('pass-through bundled assets');
             const ROLES = ['model', 'semantic', 'views', 'provenance'];
             const NEXT_CHANGES = path.join(__dirname, '$NEXT_CHANGES');
+            const NAMES = path.join(__dirname, '$NAMES');
 
             // A sealed set is pinned by its index, once every document has the SHA-256 the index gives it.
             function pin(directory, bundleId) {
@@ -59,6 +70,7 @@ internal class PassThroughCodec(private val folder: Path) {
               const converted = { assetBundle, bundledAssetsSha256: BUNDLED, modelIri: namespace + 'model',
                 graphs: Object.fromEntries(ROLES.map(role => [role, namespace + 'graph/' + role])) };
               if (request.reportValidation) converted.validation = { blocked: false, findings: [] };
+              if (request.validate && fs.existsSync(NAMES)) converted.names = JSON.parse(fs.readFileSync(NAMES, 'utf8'));
               // The list a test gave for this change, written where the request asks, as the codec writes its own.
               if (request.changes && fs.existsSync(NEXT_CHANGES)) {
                 const changes = fs.readFileSync(NEXT_CHANGES);

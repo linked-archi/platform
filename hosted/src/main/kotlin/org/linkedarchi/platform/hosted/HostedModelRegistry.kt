@@ -28,6 +28,11 @@ class HostedModelRegistry(private val jdbc: JdbcClient) {
         scopedBindings(SELECT_READABLE + " AND b.workspace_id = :workspaceId ORDER BY b.model_id", tenantId, principal)
             .param("workspaceId", workspaceId).query(MODEL_BINDING).list()
 
+    /** Returns the first model that the account can read in the tenant, by workspace and identifier. */
+    fun first(tenantId: String, principal: HostedPrincipal): HostedModelBinding? =
+        scopedBindings(SELECT_READABLE + " ORDER BY b.workspace_id, b.model_id LIMIT 1", tenantId, principal)
+            .query(MODEL_BINDING).optional().orElse(null)
+
     fun find(tenantId: String, modelId: String, principal: HostedPrincipal): HostedModelBinding? =
         scopedBindings(SELECT_READABLE + " AND b.model_id = :modelId", tenantId, principal)
             .param("modelId", modelId).query(MODEL_BINDING).optional().orElse(null)

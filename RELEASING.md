@@ -65,6 +65,13 @@ change its visibility to public. A public package cannot be made private again. 
    days at most. Its summary shows the text of the release, the digest of the image and the checksums. The artifact
    `release` has the files themselves.
 7. **Look at the result**: the job **published** has passed, and the release is on GitHub with its two files.
+8. **Build [tools.linked.archi](https://tools.linked.archi/) again.** Its page about the platform shows the latest
+   release and the commands that start it. The site looks for new releases only when it is built, which happens every
+   Monday and after each change to the site. This command builds it now:
+
+   ```sh
+   gh workflow run pages.yml -R linked-archi/tools
+   ```
 
 ## When a run stops
 

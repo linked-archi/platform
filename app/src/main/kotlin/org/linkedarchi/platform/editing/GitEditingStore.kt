@@ -212,6 +212,16 @@ internal class GitEditingStore(root: Path) : EditingStore {
         }
     }
 
+    override fun modelNames(key: ModelKey, modelIri: String, branch: String): List<ModelName>? {
+        val repo = repository(key) ?: return null
+        // A list of models reads this for each model, and starting Git takes most of the time. So the first Git process
+        // reads two records: the model's, and the branch's, which gives the id that leads to the branch's head.
+        val (model, named) = readRecords(repo, listOf(MODEL_REF, branchNameRef(branch)))
+        if (model == null || named == null || EditingRecords.decodeModel(model).modelIri != modelIri) return null
+        val head = "${branchRef(EditingRecords.decodeBranch(named).id)}:$VERSION_METADATA"
+        return readRecords(repo, listOf(head)).single()?.let(EditingRecords::decodeVersionNames)
+    }
+
     private fun repositoryPath(key: ModelKey): Path =
         root.resolve(safeId(key.tenantId)).resolve(safeId(key.modelId) + ".git")
 
@@ -254,6 +264,14 @@ internal class GitEditingStore(root: Path) : EditingStore {
 
     private fun readBlob(repo: Path, oid: String): String =
         runGit(repo, listOf("cat-file", "blob", gitOid(oid)), outputLimit = BLOB_LIMIT).text()
+
+    /** Reads the records that [names] name to Git, with one Git process. A record that is not there is `null`. */
+    private fun readRecords(repo: Path, names: List<String>): List<String?> {
+        // cat-file --batch emits one header, the single-line JSON blob and a newline per object, or that it is missing.
+        val lines = runGit(repo, listOf("cat-file", "--batch"), utf8(names.joinToString("\n", postfix = "\n")),
+            outputLimit = BLOB_LIMIT).checked().lineSequence().iterator()
+        return names.map { name -> if (lines.next() == "$name missing") null else lines.next() }
+    }
 
     private fun readTreeBlob(repo: Path, oid: String, file: String): String =
         runGit(repo, listOf("cat-file", "blob", "${gitOid(oid)}:$file"), outputLimit = BLOB_LIMIT).text()

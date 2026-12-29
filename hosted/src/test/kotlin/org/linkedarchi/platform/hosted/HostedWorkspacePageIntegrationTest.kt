@@ -2,14 +2,9 @@ package org.linkedarchi.platform.hosted
 
 import java.nio.file.Files
 import java.nio.file.Path
-import java.security.MessageDigest
 import java.sql.Connection
-import java.util.HexFormat
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
-import java.util.zip.GZIPOutputStream
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -28,11 +23,7 @@ class HostedWorkspacePageIntegrationTest {
 
     @Test
     fun `serve the page with the integrator's folder and describe the delivery without a session`() {
-        val archive = archive()
-        val archiveSha256 = digest(Files.readAllBytes(archive))
-        val assets = Files.createDirectory(root.resolve("assets"))
-        val ontology = Files.writeString(assets.resolve("core.ttl"), "@prefix arch: <https://example.org/arch#> .")
-        val assetSha256 = digest("core.ttl\t${digest(Files.readAllBytes(ontology))}\n".toByteArray())
+        val build = SyntheticWorkspaceBuild(root)
         val folder = Files.createDirectory(root.resolve("extension"))
         Files.writeString(folder.resolve("extension.css"), "la-workspace { --law-accent: #0a7c6e; }")
         Files.writeString(folder.resolve("extension.js"), "export function configure(config) { return config; }")
@@ -44,13 +35,7 @@ class HostedWorkspacePageIntegrationTest {
         postgres().use { postgres ->
             postgres.start()
             SyntheticOidcIssuer().use { issuer ->
-                start(postgres, issuer,
-                    "--linked-archi.workspace-delivery.archive=$archive",
-                    "--linked-archi.workspace-delivery.sha256=$archiveSha256",
-                    "--linked-archi.workspace-delivery.metamodel-assets=$assets",
-                    "--linked-archi.workspace-delivery.metamodel-sha256=$assetSha256",
-                    "--linked-archi.workspace-delivery.tenant-id=$TENANT",
-                    "--linked-archi.workspace-delivery.model-id=$MODEL",
+                start(postgres, issuer, *build.settings(TENANT, MODEL),
                     "--linked-archi.workspace-delivery.extension-directory=$folder",
                     sources = arrayOf(HeldRequests::class.java),
                 ).use { app ->
@@ -60,15 +45,15 @@ class HostedWorkspacePageIntegrationTest {
                         assertTrue(delivery.headers().firstValue("Cache-Control").orElse("").contains("no-cache"))
                         val described = anonymous.expect(200, "/workspace/delivery.json")
                         assertEquals(setOf("version", "build", "metamodel", "earlierMetamodels"), described.propertyNames().toSet())
-                        assertEquals("0.2.0-test", described.required("version").asString())
-                        assertEquals("/workspace/build/$archiveSha256/", described.required("build").asString())
-                        assertEquals("/workspace/metamodel/$assetSha256/", described.required("metamodel").asString())
+                        assertEquals(SyntheticWorkspaceBuild.VERSION, described.required("version").asString())
+                        assertEquals("/workspace/build/${build.archiveSha256}/", described.required("build").asString())
+                        assertEquals("/workspace/metamodel/${build.assetsSha256}/", described.required("metamodel").asString())
                         assertEquals(0, described.required("earlierMetamodels").size())
                         // What it names is answered without a session too; the page and what only it loads are not.
-                        anonymous.expectResponse(200, "/workspace/build/$archiveSha256/la-workspace.js")
-                        val licences = anonymous.expectResponse(200, "/workspace/build/$archiveSha256/third-party-licences.txt")
+                        anonymous.expectResponse(200, "/workspace/build/${build.archiveSha256}/la-workspace.js")
+                        val licences = anonymous.expectResponse(200, "/workspace/build/${build.archiveSha256}/third-party-licences.txt")
                         assertEquals("text/plain;charset=UTF-8", licences.headers().firstValue("Content-Type").orElse("").replace(" ", ""))
-                        assertEquals(LICENCES, licences.body().decodeToString())
+                        assertEquals(SyntheticWorkspaceBuild.LICENCES, licences.body().decodeToString())
                         for (path in listOf("/workspace/", "/workspace/page.css", "/workspace/launch.js",
                                 "/workspace/extension/extension.css", "/workspace/extension/extension.js")) {
                             anonymous.expectResponse(401, path)
@@ -139,32 +124,9 @@ class HostedWorkspacePageIntegrationTest {
         db.commit()
     }
 
-    private fun archive(): Path {
-        val archive = root.resolve("workspace.tgz")
-        val entries = mapOf(
-            "package/package.json" to """{"name":"@linked.archi/workspace","version":"0.2.0-test"}""",
-            "package/dist/la-workspace.js" to "export {}",
-            "package/dist/third-party-licences.txt" to LICENCES,
-            "package/dist/la-gram-session/index.html" to "<!doctype html>",
-            "package/dist/metamodel-studio/index.html" to "<!doctype html>",
-        )
-        TarArchiveOutputStream(GZIPOutputStream(Files.newOutputStream(archive))).use { tar ->
-            for ((name, text) in entries) {
-                val bytes = text.toByteArray()
-                tar.putArchiveEntry(TarArchiveEntry(name).apply { size = bytes.size.toLong() })
-                tar.write(bytes)
-                tar.closeArchiveEntry()
-            }
-        }
-        return archive
-    }
-
-    private fun digest(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
-
     private companion object {
         const val TENANT = "example"
         const val WORKSPACE = "architecture"
         const val MODEL = "shop"
-        const val LICENCES = "Copyright © 2026 Zoë Example"
     }
 }

@@ -69,6 +69,44 @@ class CanonicalModelCodecTest {
         }
     }
 
+    @Test
+    fun `the names the codec gives a model are read`() {
+        val names = listOf(ModelName("Acme shop", "en"), ModelName("Acme-Laden", "de-AT"), ModelName("Acme"), ModelName("😀".repeat(200)))
+        assertEquals(names, named(Json.encode(names.map(ModelName::json))).names)
+        // A model without a name records that it has none. An earlier codec gives no names, and none are recorded.
+        assertEquals(emptyList<ModelName>(), named("[]").names)
+        assertNull(named(null).names)
+    }
+
+    @Test
+    fun `names the codec gets wrong are refused`() {
+        for (names in listOf(
+            "{}", "\"Acme shop\"", "null", "[\"Acme shop\"]", "[{}]",
+            Json.encode(listOf(mapOf("value" to ""))),
+            Json.encode(listOf(mapOf("value" to "x".repeat(201)))),
+            Json.encode(listOf(mapOf("value" to "Acme shop", "language" to "not a tag"))),
+            Json.encode(listOf(mapOf("value" to 7))),
+        )) {
+            val failure = assertThrows(IOException::class.java, { named(names) }, names)
+            assertEquals("The model codec returned invalid model names.", failure.message)
+        }
+    }
+
+    /** Converts a model with a stand-in codec, which answers with [names] as JSON where it is not null. */
+    private fun named(names: String?): CanonicalModel {
+        val entry = Files.writeString(root.resolve("codec.mjs"), """
+            import { readFileSync, writeFileSync } from 'node:fs';
+            const request = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+            writeFileSync(request.output, readFileSync(request.input));
+            const digest = '0'.repeat(64);
+            const graphs = Object.fromEntries(['model', 'semantic', 'views', 'provenance']
+              .map(role => [role, 'https://example.test/shop/graphs/' + role]));
+            process.stdout.write(JSON.stringify({ assetBundle: { id: request.bundleId, sha256: digest },
+              bundledAssetsSha256: digest, modelIri: 'https://example.test/shop', graphs ${names?.let { ", names: $it" } ?: ""} }));
+        """.trimIndent())
+        return CanonicalModelCodec(entry).convert(MODEL, "trig", "trig", BUNDLED_ASSETS_ID, null, validate = true)
+    }
+
     /**
      * Validates a model against a baseline with a stand-in codec, which writes [changes] as its list of changes and
      * answers [count], each where it is not null.

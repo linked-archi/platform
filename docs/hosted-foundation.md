@@ -147,7 +147,7 @@ release gives its full name, with the digest.
 The image holds the service's JAR, the operator's JAR with the [import](#import-a-canonical-model), the model codec
 with the packages it runs with, and a Workspace build made from `WORKSPACE_COMMIT` of the Workspace's repository. That
 build's version names the commit, as a pre-release of the version after the Workspace's latest release, such as
-`0.1.1-commit.4d1d50d34512`. `NOTICE`, in `/opt/linked-archi`, says where the licences of everything in the image are.
+`0.1.1-commit.dc13cbb626ca`. `NOTICE`, in `/opt/linked-archi`, says where the licences of everything in the image are.
 
 In a checkout of the repository, `make hosted-image` builds the image as `linked-archi-hosted:local`, from
 `containers/hosted.Dockerfile` with the pins of `config/runtime.env`. The last stage installs the updates that Ubuntu
@@ -268,6 +268,7 @@ model's branches are those of the backup.
 | `GET /api/v1/tenants/{tenantId}/workspaces` | Workspace list restricted to current memberships |
 | `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Workspace metadata and the caller's role, or 404 |
 | `PATCH /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Rename with `{"name":"Architecture"}` as a workspace administrator |
+| `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models` | The workspace's models that the caller can read, each with its identifier, its IRI and [its names](#bind-published-models-to-workspaces) |
 | `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | As a workspace administrator: the members, their roles, model grants, verified addresses and last sign-in, and pending invitations, with the list's revision |
 | `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | Add an account of the administrator's issuer, with its role and grants |
 | `PUT /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/{memberId}` | Replace a member's role and grants |
@@ -323,9 +324,14 @@ VALUES ('example', 'shop', 'architecture', 'https://example.org/acme/shop/model'
 ```
 
 The hosted service checks membership and the model binding before accessing storage. Workspace members can
-list models at `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models`, then use the branch and
-version GET routes in the [Editing API](../contracts/openapi-editing.json). Each backend owns its branch
-history and publishes an immutable version with its asset pin. Request either representation of an immutable
+list models at `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models`. Each model in the list has the
+`names` that it gives itself in the head version of `main`, one for each language that it is named in
+([PD-27](decisions.md#pd-27)). The names are statements of the model graph, so a member who does not read that graph
+gets the model without them. A version that was stored by release 0.1.1 or an earlier one does not record names. They
+appear when the next change to the model is published.
+
+The branch and version GET routes are in the [Editing API](../contracts/openapi-editing.json). Each backend owns its
+branch history and publishes an immutable version with its asset pin. Request either representation of an immutable
 version under `/api/v1/tenants/{tenantId}/models/{modelId}/versions/{versionId}`. Both reads use the same
 workspace membership check.
 
@@ -1294,7 +1300,15 @@ linked-archi:
 
 Proxy `/workspace/`, `/api/`, `/oauth2/`, `/login` with the OIDC callback under it, `/logout`, `/signed-out` and
 `/invitations/` to the hosted service on the same HTTPS origin. Open `/workspace/` and sign in. Workspace opens
-the configured model, and its top bar ends with **Sign out** ([Sign-out](#sign-out)). Before it, the top bar
+the configured model. An account that cannot read that model gets the first one that it can read, by the
+identifiers of the workspace and the model, or 404 when there is none.
+
+The model's name in the top bar opens a list of the models that the account can read, under the names of their
+workspaces. Choosing one opens its address, such as `/workspace/?tenant=example&model=another-model`. A model whose
+latest version records no name is listed by its identifier, unless it is the open one
+([the names](#bind-published-models-to-workspaces)).
+
+The top bar ends with **Sign out** ([Sign-out](#sign-out)). Before it, the top bar
 shows the signed-in account by the address in the session's `email`, when the identity provider verified one.
 Home lists the reviews on the open branch: the account's own, the latest published, and, for an account that may
 publish, those waiting for review. When the session has an `email` and a fact sheet's form in the model has a field
@@ -1303,9 +1317,8 @@ to. The account is the subscriber in the model with that address. An element's f
 lists the open branch's versions that changed the element or a relationship with an end at it, newest first. Each
 entry says when the version was published and what it changed ([Read a branch's History](#read-a-branchs-history)).
 Each Workspace screen has an address under the fragment, such as `/workspace/#/inventory`.
-An authenticated link such as `/workspace/?tenant=example&model=another-model` opens another model
-when the account has access and its model version uses the installed bundle, or a sealed extension
-bundle of it that the service can read.
+A link to another model opens it when the account has access and its model version uses the installed bundle,
+or a sealed extension bundle of it that the service can read.
 
 The service checks both pins at startup, and refuses a build without the two pages Workspace frames:
 la-gram's editing session (`la-gram-session/index.html`) and the Metamodel Studio's page
@@ -1346,6 +1359,10 @@ make qualify-workspace-delivery \
 A pre-release candidate can be built in a clean Workspace checkout with `npm ci`, `npm run build`
 and `npm pack --ignore-scripts`. Record the checkout commit and the archive SHA-256 for the
 qualification. Repeat it with the published archive before promoting a release.
+
+The run starts with the list that the model's name in the top bar opens. An editor who has models in two
+workspaces finds all of them there by their own names, opens the one of the other workspace, and comes back the
+same way. When the editor has unsaved work, the browser asks before it leaves the page.
 
 The run ends with [sign-out](#sign-out) in the page. **Sign out** in the Workspace's bar ends the platform's
 session and the test issuer's, and the browser lands on the signed-out page. A page opened after that leads to
@@ -1435,13 +1452,15 @@ export function mounted(workspace) {  // the <la-workspace> element, in the page
 ```
 
 `configure` may return a promise, or nothing to keep the configuration it was given. That configuration has
-the page's `signOut`, the function behind **Sign out** in the Workspace's top bar ([Sign-out](#sign-out)). A
-configuration that `configure` returns without `signOut` has no such button. The Workspace's
+two functions of the page. `signOut` is the function behind **Sign out** in the Workspace's top bar
+([Sign-out](#sign-out)). `modelAddress` returns the address of each model in the list that the model's name
+opens. A configuration that `configure` returns without `signOut` has no such button, and without
+`modelAddress` the model's name opens no list. The Workspace's
 [guide to embedding](https://github.com/linked-archi/workspace/blob/main/docs/embedding.md) describes
-`branding`, `screens`, `signOut`, the theme properties and the events. When the module does not load or one of
-its functions throws, the Workspace opens with the page's own configuration and the status line says that the
-extension failed. The page's content security policy holds for the extension: scripts, styles and
-requests of this origin only.
+`branding`, `screens`, `signOut`, `modelAddress`, the theme properties and the events. When the module does
+not load or one of its functions throws, the Workspace opens with the page's own configuration and the status
+line says that the extension failed. The page's content security policy holds for the extension: scripts,
+styles and requests of this origin only.
 
 The [starter](../examples/starter/README.md)'s `shell/` is such a folder, with a name, a mark, colours and a
 screen of the installation's own, to copy.
@@ -1502,8 +1521,21 @@ When the function throws, the Workspace says that signing out failed, and the pe
 `linked-archi.web.after-sign-out` to the page's path, so that the browser comes back to the page, and register
 that address with the identity provider.
 
+To let people open another model there, let the page read the model from its own address, and give the Workspace a
+function as `modelAddress`, which returns the address for a model. The model's name in the Workspace's top bar then
+opens a list of the models that the account can read:
+
+```js
+const modelId = new URLSearchParams(location.search).get('model') ?? 'shop';
+workspace.config = {
+  // …as above, with this modelId in the source, and:
+  modelAddress: ({ id }) => `/architecture/?model=${encodeURIComponent(id)}`,
+};
+```
+
 The [starter](../examples/starter/README.md#a-page-of-your-own)'s `own-ui/` is such a page, with a web server in
-front of the platform that serves it, to copy. Its `signOut` also handles a session that has already ended.
+front of the platform that serves it, to copy. It has both functions, and its `signOut` also handles a session that
+has already ended.
 
 ### Qualify the packaged hosted server
 

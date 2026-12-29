@@ -100,8 +100,12 @@ class HostedKernelUpgradeIntegrationTest {
 
                         for ((model, history) in stored.models) {
                             verifyHistory(actors, model, history)
+                            // The list has the names that the earlier codec recorded. The codec of release 0.1.0 recorded none.
+                            assertEquals(history.names, listedNames(actors, model))
                             if (model.adopts) verifyAdopted(actors, postgres, model, history, terms, stored.bundle, sets)
                             else verifyPlain(actors, postgres, model, history, sets)
+                            // The installed codec validated the changes that were published since, and it records the names.
+                            assertEquals(listOf("Acme online shop"), listedNames(actors, model))
                             verifyHistory(actors, model, history)
                         }
                     }
@@ -127,7 +131,8 @@ class HostedKernelUpgradeIntegrationTest {
         }
         val open = editor.post(201, model.changes(model.main), change(base, label("customer", "Customer"), label("customer", "Shopper")))
         assertEquals("ready", open.text("state"))
-        return History(snapshot(actors, model, listOf(model.seed, base) + branches.values.map { it.version }), base, branches, open)
+        return History(snapshot(actors, model, listOf(model.seed, base) + branches.values.map { it.version }), base, branches, open,
+            listedNames(actors, model))
     }
 
     /** A model that took the published set on the first kernel: its version records the bundled set beside the pin. */
@@ -140,7 +145,7 @@ class HostedKernelUpgradeIntegrationTest {
         assertEquals(pinOf(bundle), pinOf(adopted.required("assetBundle")))
         assertEquals(sets.earlier, adopted.text("bundledAssetsSha256"))
         val id = adopted.text("id")
-        return History(snapshot(actors, model, listOf(model.seed, id)), id, emptyMap(), null)
+        return History(snapshot(actors, model, listOf(model.seed, id)), id, emptyMap(), null, listedNames(actors, model))
     }
 
     /** What was stored is answered as it was stored: no version is rewritten, and none is made that nobody asked for. */
@@ -166,6 +171,7 @@ class HostedKernelUpgradeIntegrationTest {
         assertEquals(open, actors["curator"].browser.expect(200, model.review(open.text("id"))))
         val reviewed = publish(actors, model, open)
         assertEquals(bundled(sets.earlier), pinOf(reviewed.required("assetBundle")))
+        assertEquals(history.names, listedNames(actors, model))
 
         // A change made now is validated by the installed kernel, and its version pins the installed set.
         val moved = publish(actors, model, editor.post(201, model.changes(model.main),
@@ -245,6 +251,11 @@ class HostedKernelUpgradeIntegrationTest {
         }
     }
 
+    /** Returns the model's names in the list of its workspace, or `null` when the list has none for it (PD-27). */
+    private fun listedNames(actors: Actors, model: Model): List<String>? =
+        actors["viewer"].browser.expect(200, model.list).required("models").values().single { it.text("id") == model.id }
+            .get("names")?.values()?.map { it.text("value") }
+
     private fun publish(actors: Actors, model: Model, review: JsonNode): JsonNode {
         assertEquals("ready", review.text("state"), review.toString())
         return actors["curator"].post(201, model.publish(review.text("id")), publishBody(review))
@@ -263,7 +274,7 @@ class HostedKernelUpgradeIntegrationTest {
                 listOf(false, true).map { adopts ->
                     val id = "${if (adopts) "adopted" else "plain"}-$backend"
                     val main = it.provisionNormalized(site.tenant, id, shop, "trig", codec, "la-gram-bundled")
-                    Model(site.tenant, id, backend, adopts, main.getValue("id") as String, main.getValue("headVersion") as String)
+                    Model(site, id, backend, adopts, main.getValue("id") as String, main.getValue("headVersion") as String)
                 }
             }
         }
@@ -320,16 +331,23 @@ class HostedKernelUpgradeIntegrationTest {
     private class Head(val branch: String, val version: String)
     private class Version(val manifest: JsonNode, val rdf: ByteArray)
 
-    /** What the first installation left: its versions as it answered them, the head of main, and a review left open. */
-    private class History(val versions: Map<String, Version>, val head: String, val branches: Map<String, Head>, val open: JsonNode?)
+    /**
+     * What the first installation left: its versions as it answered them, the head of main, a review left open, and the
+     * model's names in the list.
+     */
+    private class History(val versions: Map<String, Version>, val head: String, val branches: Map<String, Head>, val open: JsonNode?,
+                          val names: List<String>?)
     private class Terms(val manifest: String, val type: String, val field: String)
 
     private class Site(val tenant: String, val workspace: String, val origin: String) {
+        val models = "/api/v1/tenants/$tenant/workspaces/$workspace/models"
         val sets = "/api/v1/tenants/$tenant/workspaces/$workspace/asset-bundles"
         fun check(bundle: JsonNode) = "$sets/${bundle.text("id")}/check"
     }
 
-    private class Model(val tenant: String, val id: String, val backend: String, val adopts: Boolean, val main: String, val seed: String) {
+    private class Model(site: Site, val id: String, val backend: String, val adopts: Boolean, val main: String, val seed: String) {
+        val tenant = site.tenant
+        val list = site.models
         private val path = "/api/v1/tenants/$tenant/models/$id"
         val branches = "$path/branches"
         fun changes(branch: String) = "$branches/$branch/change-sets"

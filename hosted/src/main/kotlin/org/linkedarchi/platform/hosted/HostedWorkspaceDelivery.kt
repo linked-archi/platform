@@ -67,9 +67,12 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
                   @AuthenticationPrincipal user: OidcUser?): ResponseEntity<String> {
         val principal = user.signedIn().hostedPrincipal()
         val tenantId = tenant ?: settings.tenantId
-        val modelId = model ?: settings.modelId
-        if (!validId(tenantId) || !validId(modelId)) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid workspace model.")
-        if (registry.find(tenantId, modelId, principal) == null) missing()
+        if (!validId(tenantId) || (model != null && !validId(model)))
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid workspace model.")
+        // An address without a model opens the installation's landing model. An account that cannot read that one gets the
+        // first model that it can read, instead of a page that says nothing was found (PD-27).
+        val binding = registry.find(tenantId, model ?: settings.modelId, principal)
+            ?: (if (model == null) registry.first(tenantId, principal) else null) ?: missing()
 
         // The integrator's stylesheet and module, when the folder has them at this request (WorkspaceExtensionFolder).
         val extensionStyles = if (extension?.has(EXTENSION_STYLES) == true)
@@ -90,7 +93,7 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
                 |  <script type="module" src="/workspace/launch.js"></script>
                 |</head>
                 |<body>
-                |  <div id="workspace-host" data-tenant="$tenantId" data-model="$modelId"
+                |  <div id="workspace-host" data-tenant="$tenantId" data-model="${binding.id}"
                 |    data-build="${buildPath()}"
                 |    data-metamodel="${metamodelPath()}"
                 |    data-earlier-metamodels="${earlierAssets.joinToString(" ")}"

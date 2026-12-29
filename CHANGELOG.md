@@ -5,6 +5,20 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
+### Added
+
+- **A list of your models, behind the model's name in the top bar.** It has all the models that you can read, under
+  the names of their workspaces, and opens the one that you choose. If the Workspace is in a page of your own, give
+  it the function `modelAddress` to have the list there too. See [Embed the Workspace in a page of your
+  own](docs/hosted-foundation.md#embed-the-workspace-in-a-page-of-your-own).
+- **The names of the models in the Editing API.** The list of a workspace's models has the `names` that each model
+  gives itself.
+
+### Changed
+
+- **`/workspace/` opens a model that you can read.** If you cannot read the model that the settings name, you get
+  the first one that you can read. Until now, the answer was that the page was not found.
+
 ### Fixed
 
 - **You can save several times in la-gram before you submit.** la-gram makes a commit with every save, but the platform
@@ -12,6 +26,12 @@ What changes for those who run the platform, work in it or build on it.
   You can also save again while your review waits, and submit that work once the reviewed version is published to Git.
   If another change is published while you work, the platform asks you to merge the published branch into the working
   branch in Git.
+
+### Good to know
+
+- **A model is listed by its identifier until its next change is published**, because earlier releases did not
+  record the names. Only the model that you have open is listed by its name at once. A change that was proposed
+  before the upgrade does not record the names either.
 
 ## 0.1.1 — 2026-12-29
 
