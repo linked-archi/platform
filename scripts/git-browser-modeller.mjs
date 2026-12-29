@@ -253,12 +253,15 @@ export async function propertyRow(page, concept, predicate) {
   return { row, value: row.locator('.property-value') };
 }
 
-export async function saveToGit(page) {
+/** Saves the model to Git and returns the commit. With `again`, the page has saved before and has the access token. */
+export async function saveToGit(page, { again = false } = {}) {
   await page.evaluate(() => { void window.__LA_GRAM_UI__.runCommand({ command: 'module', value: 'git:save' }); });
   const dialog = page.locator('.la-dialog').last();
   await dialog.waitFor();
-  await dialog.locator('.la-button.primary').click();
-  await page.locator('.la-dialog [name="token"]').fill(browserToken);
+  if (!again) {
+    await dialog.locator('.la-button.primary').click();
+    await page.locator('.la-dialog [name="token"]').fill(browserToken);
+  }
   const pending = page.waitForResponse(item => item.url().includes('/contents/') && item.request().method() === 'PUT');
   await page.locator('.la-dialog .la-button.primary').click();
   const response = await pending;

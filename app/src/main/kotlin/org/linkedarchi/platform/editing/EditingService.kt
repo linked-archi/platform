@@ -220,10 +220,10 @@ internal class EditingService(
         val branch = branch(key, editor, branchId)
         requireHead(branch, expected)
         val base = version(key, expected)
-        val publishedParent by lazy { gitOutbox?.publishedCommit(key, base.id) }
-        if (base.gitCommit == null && publishedParent == null)
+        val bases = setOfNotNull(base.gitCommit, gitOutbox?.publishedCommit(key, base.id))
+        if (bases.isEmpty())
             throw EditingFailure(422, "invalid_change_set", "The branch base is missing its Git binding.")
-        val trig = git.read(key, branch.name, commit) { parent -> parent == base.gitCommit || parent == publishedParent }
+        val trig = git.read(key, branch.name, commit, bases)
         rdf.read(trig, definition.graphs.values)
         return saveCandidate(key, editor, definition.copy(assetBundle = base.pinnedAssets(definition)),
             branch, expected, null, trig, "la-gram", commit, targetTriG = base.trig)
@@ -238,7 +238,7 @@ internal class EditingService(
         requireEditableTarget(editor, branch.id)
         requireHead(branch, expected)
         val base = version(key, expected)
-        val trig = git.read(key, branch, commit)
+        val trig = git.read(key, branch, base, commit)
         return saveCandidate(key, editor, definition.copy(assetBundle = base.pinnedAssets(definition)),
             branch, expected, null, trig, "la-gram", commit, targetTriG = base.trig)
     }

@@ -5,6 +5,14 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
+### Fixed
+
+- **You can save several times in la-gram before you submit.** la-gram makes a commit with every save, but the platform
+  accepted only one new commit on a working branch. It now takes all commits after the published version as one change.
+  You can also save again while your review waits, and submit that work once the reviewed version is published to Git.
+  If another change is published while you work, the platform asks you to merge the published branch into the working
+  branch in Git.
+
 ## 0.1.1 — 2026-12-29
 
 Corrections to 0.1.0, and a newer kernel. There is nothing to change in your installation: take the release as an

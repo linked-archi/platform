@@ -14,7 +14,8 @@ internal class GitInbox(root: Path, private val modelFile: String) {
 
     fun readSeed(key: ModelKey, oid: String): String = read(key, "main", oid)
 
-    fun read(key: ModelKey, branch: String, oid: String, matchesParent: ((String) -> Boolean)? = null): String {
+    /** Reads the model at commit [oid] of the bound ref. [bases] is the condition of [readCommittedGitModel]. */
+    fun read(key: ModelKey, branch: String, oid: String, bases: Set<String>? = null): String {
         if (!gitObjectId.matches(oid)) invalidGitChange("An exact Git commit ID is required.")
         val directory = root.resolve(key.tenantId).resolve(key.modelId)
         if (!Files.isDirectory(directory) || directory.toRealPath() != directory ||
@@ -23,19 +24,21 @@ internal class GitInbox(root: Path, private val modelFile: String) {
         val repo = directory.resolve(".git")
         val ref = "refs/heads/$branch"
         val head = readGitRef(repo, ref) ?: invalidGitChange("The bound Git ref is unavailable.")
-        if (runGit(repo, listOf("merge-base", "--is-ancestor", oid, head)).code != 0)
-            invalidGitChange("The commit is outside the bound Git ref.")
-        return readCommittedGitModel(repo, oid, modelFile, matchesParent)
+        if (!isGitAncestor(repo, oid, head)) invalidGitChange("The commit is outside the bound Git ref.")
+        return readCommittedGitModel(repo, oid, modelFile, bases)
     }
 }
 
-internal fun readCommittedGitModel(repo: Path, oid: String, modelFile: String, matchesParent: ((String) -> Boolean)?): String {
-    if (matchesParent != null) {
-        val parents = runGit(repo, listOf("rev-list", "--parents", "--max-count=1", oid, "--"))
-        val lineage = parents.output.toString(Charsets.UTF_8).trim().split(' ')
-        if (parents.code != 0 || lineage.size != 2 || lineage.first() != oid || !matchesParent(lineage[1]))
-            invalidGitChange("The Git commit must follow the base version's Git commit.")
-    }
+/**
+ * Reads the file [modelFile] from commit [oid].
+ *
+ * With [bases], the commit is a change of the version that these commits hold, so it has to come after one of them.
+ * Other commits can lie in between, because a modeller makes one with every save.
+ */
+internal fun readCommittedGitModel(repo: Path, oid: String, modelFile: String, bases: Set<String>?): String {
+    if (bases != null && bases.none { it != oid && isGitAncestor(repo, it, oid) })
+        invalidGitChange("The Git commit does not follow the published version. Merge the published branch into the " +
+            "working branch in Git, then submit the new commit.")
     val blob = "$oid:$modelFile"
     val type = runGit(repo, listOf("cat-file", "-t", blob))
     if (type.code != 0 || type.checked() != "blob") invalidGitChange("The commit does not contain the bound model file.")

@@ -28,25 +28,32 @@ class HostedGitBinding(
     ).joinToString(" ", transform = ::shellArgument)
     internal val outbox = GitOutbox(outboxRoot, modelFile)
 
-    internal fun read(key: ModelKey, branch: Branch, commit: String): String {
+    /**
+     * Reads the model at [commit], the newest commit on the branch's working ref, as a change of the head version
+     * [base]. The commit has to come after the delivery of that version, or after the commit that the version was
+     * submitted from. An editor who saves again while a submission is reviewed continues from the submitted commit.
+     */
+    internal fun read(key: ModelKey, branch: Branch, base: Version, commit: String): String {
         if (!gitObjectId.matches(commit)) invalidGitChange("An exact Git commit ID is required.")
-        val parent = outbox.publishedCommit(key, branch.headVersion)
+        val delivery = outbox.publishedCommit(key, base.id)
             ?: invalidGitChange("Deliver the current branch head before submitting Git changes.")
         val outbound = checkNotNull(outbox.repository(key))
         val published = "refs/heads/published/${branch.name}"
-        if (tip(outbound, publication, published) != parent)
+        if (tip(outbound, publication, published) != delivery)
             refChanged("The protected Git ref differs from the current branch head. Deliver the current version and retry.")
 
         return scratch { repo ->
             runGit(repo, listOf("init", "--bare", "--template=", "--quiet")).checked()
+            // The repository borrows the deliveries from the outbox, so the fetch transfers only the commits after them.
+            Files.writeString(repo.resolve("objects/info/alternates"), "${outbound.resolve("objects")}\n")
             val working = "refs/heads/work/${branch.name}"
             if (tip(repo, work, working) != commit)
                 invalidGitChange("The commit must be the current tip of the bound Git working ref.")
             if (network(repo, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-                    "--depth=2", "--", work, "$working:$SCRATCH_REF").code != 0) unavailable()
+                    "--depth=$SUBMITTED_HISTORY", "--", work, "$working:$SCRATCH_REF").code != 0) unavailable()
             if (readGitRef(repo, SCRATCH_REF) != commit)
                 invalidGitChange("The Git working ref changed during submission. Submit its current tip.")
-            readCommittedGitModel(repo, commit, modelFile) { it == parent }
+            readCommittedGitModel(repo, commit, modelFile, setOfNotNull(delivery, base.gitCommit))
         }
     }
 
@@ -77,7 +84,7 @@ class HostedGitBinding(
             put("workingState", when {
                 working == null -> "absent"
                 delivered && working == delivery -> "current"
-                working in reviewed || (outbound != null && published != null && isAncestor(outbound, working, published)) -> "behind"
+                working in reviewed || (outbound != null && published != null && isGitAncestor(outbound, working, published)) -> "behind"
                 else -> "ahead"
             })
         }
@@ -119,14 +126,11 @@ class HostedGitBinding(
     private fun startWorking(repo: Path, ref: String, commit: String, reviewed: () -> Set<String>) {
         try {
             val current = tip(repo, work, ref)
-            if (current == commit || (current != null && current !in reviewed() && !isAncestor(repo, current, commit))) return
+            if (current == commit || (current != null && current !in reviewed() && !isGitAncestor(repo, current, commit))) return
             network(repo, "push", "--no-follow-tags", "--force-with-lease=$ref:${current.orEmpty()}", "--", work, "$commit:$ref")
         } catch (_: EditingFailure) {
         }
     }
-
-    private fun isAncestor(repo: Path, ancestor: String, commit: String): Boolean =
-        runGit(repo, listOf("merge-base", "--is-ancestor", ancestor, commit)).code == 0
 
     private fun publishedRef(branch: Branch) = "refs/heads/published/${branch.name}"
     private fun workingRef(branch: Branch) = "refs/heads/work/${branch.name}"
@@ -145,6 +149,9 @@ class HostedGitBinding(
 
     private companion object {
         const val SCRATCH_REF = "refs/heads/fetched"
+
+        /** Maximum depth of the history that is searched, from a submitted commit back, for the version it starts from. */
+        const val SUBMITTED_HISTORY = 1000
         val account = Regex("[A-Za-z0-9][A-Za-z0-9_.-]*")
         val pathPart = Regex("[A-Za-z0-9][A-Za-z0-9_.-]*")
 
