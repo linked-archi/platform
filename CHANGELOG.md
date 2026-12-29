@@ -5,6 +5,11 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
+## 0.1.2 — 2026-12-29
+
+You can open another model from the top bar, and save several times in la-gram before you submit. There is nothing to
+change in your installation: take the release as an [upgrade](docs/releases.md#upgrade-an-installation).
+
 ### Added
 
 - **A list of your models, behind the model's name in the top bar.** It has all the models that you can read, under
@@ -39,9 +44,16 @@ What changes for those who run the platform, work in it or build on it.
   before the upgrade does not record the names either.
 - **The kernel is newer: 0.1.17.** Its metamodel files are the same as those of 0.1.16, and so are the tables of the
   database. You can go back to 0.1.1 without a backup, even after someone has published a version of a model with this
-  release.
+  release. Going back to 0.1.0 needs a backup once someone has published, as it does from 0.1.1.
 - **A merge with conflicts that is open during the upgrade may have to start again**, because the newer kernel can find
   other conflicts between the same versions.
+- **Work through a Git host still needs a newer la-gram than its release 0.6.0**, which has an earlier kernel than the
+  platform. Until la-gram 0.7.0 is released, use its [alpha](https://app.linked.archi/la-gram-alpha/), which is built
+  from its `main` branch.
+- **What the release was tested with:** PostgreSQL 18.7, RDF4J 6.1.0, Keycloak 26.8.3 as the starter's identity
+  provider, Metamodel Studio 0.3.4, and la-gram's `main` branch at
+  [`f59049e`](https://github.com/linked-archi/la-gram/commit/f59049ef7a9da92627feca3e24b9c982e5c28481), which has the
+  platform's kernel, 0.1.17.
 
 ## 0.1.1 — 2026-12-29
 
