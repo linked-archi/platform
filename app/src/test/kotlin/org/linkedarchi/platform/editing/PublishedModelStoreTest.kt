@@ -5,6 +5,7 @@ import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable
@@ -93,6 +94,38 @@ class PublishedModelStoreTest {
                     assertEquals(pinned.second, published.storageManifest(key.tenantId, key.modelId, version.id)?.get("bundledAssetsSha256"))
                 }
             }
+        }
+    }
+
+    @Test
+    fun `adding a model again finds the same one, and never replaces another`(@TempDir root: Path) {
+        val namespace = "https://example.test/architecture/"
+        fun checked(kind: String, blocked: Boolean = false) = CheckedModel(
+            ModelDefinition("${namespace}model", AssetBundle(BUNDLED_ASSETS_ID, "0".repeat(64)), graphRoles.associateWith { "${namespace}graph/$it" }),
+            "<${namespace}graph/model> { <${namespace}model> <urn:kind> <$kind> . }\n", "0".repeat(64), listOf(ModelName("Shop", "en")),
+            blocked, emptyList())
+        val shop = checked("urn:Model")
+        val reviewer = Editor("reviewer", "tenant", setOf("publish"), graphRoles.toSet(), graphRoles.toSet())
+        PublishedModelStore.git(root).use { store ->
+            assertFalse(store.holds("tenant", "shop", shop))
+            assertEquals(AddedModel.STORED, store.add("tenant", "shop", shop))
+            assertEquals(listOf(mapOf("value" to "Shop", "language" to "en")), store.names("tenant", "shop", shop.modelIri))
+            val branches = store.branches("tenant", "shop")
+            assertEquals(AddedModel.SAME, store.add("tenant", "shop", shop))
+            assertEquals(AddedModel.ANOTHER, store.add("tenant", "shop", checked("urn:Other")))
+            assertEquals(branches, store.branches("tenant", "shop"))
+            assertEquals(AddedModel.STORED, store.add("other", "shop", checked("urn:Other")))
+            assertThrows(IllegalArgumentException::class.java) { store.add("tenant", "broken", checked("urn:Model", blocked = true)) }
+            // Once somebody has published a change, the model is no longer the one that was added.
+            GitEditingStore(root).use { editing ->
+                val key = ModelKey("tenant", "shop")
+                val main = editing.branches(key).single()
+                val review = Review("review", main.id, main.headVersion, main.headVersion, null, "ready", "author", "workspace", shop.rdf)
+                editing.saveReview(key, review)
+                EditingService(editing, EditingRdf(null)).publishVersion(key, reviewer, review.id, main.headVersion, sha256(shop.rdf))
+            }
+            assertFalse(store.holds("tenant", "shop", shop))
+            assertEquals(AddedModel.ANOTHER, store.add("tenant", "shop", shop))
         }
     }
 

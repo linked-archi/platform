@@ -3,6 +3,8 @@ package org.linkedarchi.platform.editing
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
+import java.util.concurrent.Executors
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -90,6 +92,64 @@ class CanonicalModelCodecTest {
             val failure = assertThrows(IOException::class.java, { named(names) }, names)
             assertEquals("The model codec returned invalid model names.", failure.message)
         }
+    }
+
+    @Test
+    fun `a run that takes too long or too much memory is refused with the limit it reached`() {
+        val slow = codec("setInterval(() => {}, 1000);", time = Duration.ofSeconds(1))
+        assertRefused(422, "model_too_large", "the check did not finish in 1 seconds", slow)
+        // Node aborts when it reaches its own limit, and the system kills a process that takes the last of the memory.
+        for (ending in listOf("process.abort();", "process.kill(process.pid, 'SIGKILL'); setInterval(() => {}, 1000);"))
+            assertRefused(422, "model_too_large", "needs more memory", codec(ending))
+        // Another ending is a fault of the platform, and says nothing about the model.
+        assertEquals("The model codec exited 3.", assertThrows(IOException::class.java) { convert(codec("process.exit(3);")) }.message)
+    }
+
+    @Test
+    fun `the memory limit is given to node, and none is when the installation sets none`() {
+        val script = "import { writeFileSync } from 'node:fs'; writeFileSync(${Json.encode(root.resolve("arguments").toString())}, " +
+            "JSON.stringify(process.execArgv)); process.exit(3);"
+        fun arguments(memory: Int?): String {
+            assertThrows(IOException::class.java) { convert(codec(script, memory = memory)) }
+            return Files.readString(root.resolve("arguments"))
+        }
+        assertEquals("[\"--max-old-space-size=300\"]", arguments(300))
+        assertEquals("[]", arguments(null))
+    }
+
+    @Test
+    fun `at most two runs work at the same time, and a third is refused when it has waited`() {
+        val started = Files.createDirectory(root.resolve("started"))
+        val script = "import { existsSync, writeFileSync } from 'node:fs'; writeFileSync(${Json.encode("$started/")} + process.pid, '');" +
+            "setInterval(() => { if (existsSync(${Json.encode(root.resolve("go").toString())})) process.exit(3); }, 20);"
+        val busy = codec(script, wait = Duration.ofMillis(200))
+        fun running() = Files.list(started).use { it.count() }
+        Executors.newVirtualThreadPerTaskExecutor().use { threads ->
+            val runs = List(2) { threads.submit<Throwable?> { runCatching { convert(busy) }.exceptionOrNull() } }
+            val deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos()
+            while (running() < 2 && System.nanoTime() < deadline) Thread.sleep(20)
+            try {
+                assertEquals(2, running())
+                assertRefused(503, "unavailable", "checking other models", busy)
+                assertEquals(2, running())
+            } finally {
+                Files.createFile(root.resolve("go"))
+            }
+            assertEquals(List(2) { "The model codec exited 3." }, runs.map { it.get()?.message })
+        }
+        // Their places are free again.
+        assertEquals("The model codec exited 3.", assertThrows(IOException::class.java) { convert(busy) }.message)
+    }
+
+    private fun codec(script: String, memory: Int? = null, time: Duration = Duration.ofSeconds(30), wait: Duration = Duration.ofSeconds(10)) =
+        CanonicalModelCodec(Files.writeString(root.resolve("codec.mjs"), script), memoryMegabytes = memory, time = time, wait = wait)
+
+    private fun convert(codec: CanonicalModelCodec) = codec.convert(MODEL, "trig", "trig", BUNDLED_ASSETS_ID, null, validate = true)
+
+    private fun assertRefused(status: Int, code: String, reason: String, codec: CanonicalModelCodec) {
+        val failure = assertThrows(EditingFailure::class.java) { convert(codec) }
+        assertEquals(status to code, failure.status to failure.code)
+        assertTrue(failure.message.orEmpty().contains(reason), failure.message)
     }
 
     /** Converts a model with a stand-in codec, which answers with [names] as JSON where it is not null. */

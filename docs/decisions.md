@@ -40,6 +40,8 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-25](#pd-25) | The studio may replace the descriptions it writes in its own words when it edits a revision | Accepted, 2026-12-23 | — |
 | [PD-26](#pd-26) | A release is an image and a starter, under a version that says when an integrator has to act | Accepted, 2026-12-26 | — |
 | [PD-27](#pd-27) | Models are listed by the names they give themselves, which each version records | Accepted, 2026-12-28 | — |
+| [PD-28](#pd-28) | The database keeps settings, access and what people say about a model; the model keeps the architecture | Accepted, 2026-12-29 | — |
+| [PD-29](#pd-29) | An administrator adds a model with one checked request that can be repeated | Accepted, 2026-12-29 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -1143,3 +1145,95 @@ had to know the model's identifier for that:
   of those would have no name in the list, and would have one once it is open.
 - *Change the model within the open page*: the source, the draft, the branch and the reviews on the screen belong to one
   model. Each would need a way to start again, and the address would have to change all the same.
+
+## PD-28 The database keeps settings, access and what people say about a model; the model keeps the architecture {#pd-28}
+
+**Status:** Accepted, 2026-12-29.
+
+**Context.** An installation keeps data in PostgreSQL and in its model store. What belongs where was decided for each
+feature on its own, and it was written down nowhere. Personal settings, comments, to-dos and notifications are planned,
+and each of them could be made as a table or as statements in the model. The place decides who can write it, whether it
+needs a review, and who else sees it: what is in the model is in every version, in every export, and in the Git
+repository that other tools open.
+
+**Decision.**
+
+| Where | What it keeps |
+| --- | --- |
+| PostgreSQL | Accounts, members, roles, access to models, invitations, and service principals with the hashes of their keys. The settings of a workspace, the audit log, the published metamodel sets, the register of models and the shared report definitions. When they are built: personal settings, dashboards, saved searches, comments, to-dos and notifications |
+| The model, as RDF | What describes the architecture: elements, relationships, views with their geometry, documentation, tags, statuses, lifecycle, subscriptions and provenance |
+| The model store, beside the RDF | What belongs to a version: branches, versions, change sets, reviews with their messages, and the changes and names that a version records |
+| The operator's settings | The identity provider, the database, the stores, the Git bindings, the limits, and every secret |
+| The service's memory | The sign-in sessions, which end when the service restarts |
+| The browser | A draft until it is submitted, and what somebody does with a local file |
+
+- **The question for something new** is whether the architecture is described less completely without it, and whether
+  another tool should see it. If so, it is part of the model and changes through a change set ([PD-08](#pd-08)).
+  Otherwise it goes into the database.
+- **Subscriptions stay in the model.** They say who is responsible for an element, in the terms of its metamodel.
+- **Annotations on a diagram stay in the model.** They are drawn, and are part of the diagram. A comment on a fact sheet
+  is a conversation about the element, and goes into the database.
+- **A record in the database names its model by the identifier and an element by the IRI.** It holds no copy of the
+  element. The platform checks the access to the model each time such a record is read ([PD-11](#pd-11)).
+
+**Consequences.**
+
+- A viewer, who cannot change a model, will be able to comment on it. A comment makes no version and needs no review.
+- Other tools that open the model, and its Git repository, do not have the comments, to-dos and searches.
+- A comment can name an element that the open version does not have. The Workspace has to show that.
+- A backup needs the database and the model store together, as the guide says.
+- A person's data can be deleted from the database. A version of a model is never changed.
+
+**Alternatives.**
+
+- *Comments and to-dos as RDF in the model*: each would need a draft and a review or an exception from both, viewers
+  could not write any, and every export would carry them.
+- *Settings and access in the model*: the platform would have to read a model to decide who may read it.
+- *Everything in the database, the reviews too*: a review has to agree with the versions that it compares and makes. In
+  one store that needs no transaction over two systems, as PD-29 shows for a new model.
+
+## PD-29 An administrator adds a model with one checked request that can be repeated {#pd-29}
+
+**Status:** Accepted, 2026-12-29.
+
+**Context.** Only an operator could bring in a model: with a program on the server, then with SQL that binds the model
+to a workspace, turns editing on and writes a grant for each member. The program refused a model that breaks a rule, and
+did not say which rule. The model codec had no limit for its memory, and up to five runs could work at the same time, so
+a few large models could take the memory of the whole computer.
+
+**Decision.**
+
+- **An administrator of a workspace adds a model with one request**, which holds the model as TriG and says who can open
+  it. A service principal cannot ([PD-23](#pd-23)).
+- **The model is checked as a change is.** A model that breaks a rule of its metamodel is refused with the findings, and
+  warnings do not stop it. The platform trusts nothing that the client says about the model.
+- **The request gives the access.** Either every member and every pending invitation gets what the role allows, or only
+  the administrator who adds the model gets access. The model requires grants from the start, and can be edited.
+- **The database decides who gets an identifier.** One transaction writes the model's row and its grants. It stores the
+  model last, just before it ends, so nobody can open a model that is not stored.
+- **The same request can be sent again.** The database and the model store cannot change together. If the platform stops
+  between the two, the store has a model that no row names. The same request completes it. If the model is complete
+  already, the request changes nothing and answers 200. A different model never replaces one.
+- **The codec has a memory limit for each run, and at most two runs work at the same time.** All uses of the codec share
+  these two places. A model that is too large for the time or the memory of a run is refused in words that say so, when
+  it is added and when it is changed.
+
+**Consequences.**
+
+- A member who joins later has no access to a model until an administrator gives it.
+- An interrupted addition that nobody repeats leaves a model in the store that nobody can open, and its identifier stays
+  taken. An operator can remove it.
+- A large model occupies one of the two places for up to 45 seconds. A change or an export that finds both places taken
+  waits for 10 seconds, and is then refused with 503.
+- The operator's import stays, for Turtle files and for an installation that is prepared before anyone signs in.
+
+**Alternatives.**
+
+- *The file as it is, in any RDF format*: a converted or older file needs repairs before it can be stored. The Workspace
+  makes them when it opens the file, and the codec would have to make the same ones.
+- *Store a model that breaks rules*: every publication is refused while a rule is broken, so the first change would have
+  to correct all of them at once.
+- *Access by role, without grants*: it would include members who join later, but it changes the query that decides every
+  access to a model.
+- *Store the model first, and the row after it*: an addition that the database then refuses, for example because another
+  workspace has the identifier, would leave its model in the store.

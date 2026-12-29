@@ -5,6 +5,23 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
+### Added
+
+- **Add a model with one request.** An administrator of a workspace can now add a model over the Editing API, without
+  the import program and without SQL. The platform checks the model, and lists what breaks a rule if it refuses it. The
+  request says who can open the model: every member, or only the administrator. See [Add a model to a
+  workspace](docs/hosted-foundation.md#add-a-model-to-a-workspace).
+- **Two settings for models.** `linked-archi.models.codec-memory` limits the memory of one run of the model codec, and
+  `linked-archi.models.new-models` names the store for new models in an installation that has both.
+
+### Changed
+
+- **The model codec has limits for its memory.** One run can use 1,024 MB, unless you set another limit, and at most two
+  runs work at the same time. Until now the platform set no limit, so a few large models could take the memory of the
+  whole computer. See [Limits of a model](docs/hosted-foundation.md#limits-of-a-model).
+- **A model that is too large says so.** When the check of a change runs out of time or memory, the answer is 422
+  `model_too_large` with the reason. Until now it was 503, without one.
+
 ## 0.1.2 — 2026-12-29
 
 You can open another model from the top bar, and save several times in la-gram before you submit. There is nothing to

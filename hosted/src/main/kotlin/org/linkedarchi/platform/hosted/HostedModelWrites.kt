@@ -79,16 +79,20 @@ internal fun HostedPrincipal.editingActorId(): String {
 @Service
 internal class HostedEditingAudit(private val jdbc: JdbcClient) {
     fun append(operation: UUID, tenant: String, binding: HostedModelBinding, principal: HostedPrincipal,
-               action: ModelWriteAction, outcome: String, target: ModelWriteTarget) {
+               action: ModelWriteAction, outcome: String, target: ModelWriteTarget) =
+        append(operation, tenant, binding.workspaceId, binding.id, principal, action.label, outcome, target)
+
+    fun append(operation: UUID, tenant: String, workspace: String, model: String, principal: HostedPrincipal,
+               action: String, outcome: String, target: ModelWriteTarget) {
         jdbc.sql("""
             INSERT INTO audit_events (operation_id, tenant_id, workspace_id, model_id, branch_id, review_id, version_id,
                                       actor_issuer, actor_subject, action, outcome, details)
             VALUES (:operation, :tenant, :workspace, :model, :branch, :review, :version, :issuer, :subject, :action, :outcome, CAST(:details AS jsonb))
         """.trimIndent())
-            .param("operation", operation).param("tenant", tenant).param("workspace", binding.workspaceId).param("model", binding.id)
+            .param("operation", operation).param("tenant", tenant).param("workspace", workspace).param("model", model)
             .param("branch", target.branchId).param("review", target.reviewId).param("version", target.versionId)
             .param("issuer", principal.issuer).param("subject", principal.subject)
-            .param("action", action.label).param("outcome", outcome).param("details", Json.encode(auditDetails(target.details))).update()
+            .param("action", action).param("outcome", outcome).param("details", Json.encode(auditDetails(target.details))).update()
     }
 }
 

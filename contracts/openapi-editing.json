@@ -92,29 +92,32 @@
             "description": "The models bound to the workspace that the account's grants let it read.",
             "content": {"application/json": {"schema": {
               "type": "object", "required": ["models"],
-              "properties": {"models": {"type": "array", "items": {
-                "type": "object", "required": ["id", "workspaceId", "modelIri"],
-                "properties": {
-                  "id": {"type": "string"},
-                  "workspaceId": {"type": "string"},
-                  "modelIri": {"type": "string", "format": "iri"},
-                  "names": {
-                    "type": "array",
-                    "description": "The names that the model gives itself in the head version of its branch main, at most one for each language. The list is empty when the model has no name. The field is left out when the account does not read the model graph, which holds the names, when that version was stored by a release that did not record names, and when the model's store cannot be read or takes too long to answer.",
-                    "items": {
-                      "type": "object", "required": ["value"],
-                      "properties": {
-                        "value": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The name. A name of more than 200 characters is cut, and then ends with an ellipsis."},
-                        "language": {"type": "string", "description": "The name's language tag, such as en. It is left out when the name has none."}
-                      }
-                    }
-                  }
-                }
-              }}}
+              "properties": {
+                "add": {"type": "boolean", "description": "Whether the account can add a model to this workspace: it is an administrator, and the installation has the model codec and a model store. A release up to 0.1.2 leaves it out."},
+                "models": {"type": "array", "items": {"$ref": "#/components/schemas/WorkspaceModel"}}
+              }
             }}}
           },
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      },
+      "post": {
+        "operationId": "addWorkspaceModel",
+        "summary": "Add a model to the workspace as an administrator",
+        "description": "Workspace administrators only, on an installation that has the model codec and a model store. A service principal's key is refused. The platform checks the model against its metamodel, stores it as the first version of the branch main, turns editing on and gives the access that the request names. A model that breaks a rule is refused, and nothing is stored. The check stops after 45 seconds. Sending the same request again is safe: it answers 200 when the model is there and nobody has changed it since, and it completes an addition that was interrupted.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewModel"}}}},
+        "responses": {
+          "200": {"description": "The workspace has the same model under this identifier already. Nothing is changed.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspaceModel"}}}},
+          "201": {"description": "The model is added, as the list of the workspace's models describes it.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspaceModel"}}}},
+          "400": {"description": "The request is not JSON of this form, or the identifier is not allowed (invalid_request)."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a workspace administrator and a valid CSRF token (forbidden)."},
+          "404": {"description": "Workspace is not visible (not_found)."},
+          "409": {"description": "Another model has this identifier (model_exists). It can be in a workspace that the account does not see, because an identifier is unique in the tenant."},
+          "422": {"description": "The model breaks a rule of its metamodel (validation_failed, with the findings), cannot be read (invalid_rdf, unsupported_dataset), is on a set that this workspace has not published (invalid_asset_bundle), or is too large for the check (model_too_large). The message gives the reason.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RefusedModel"}}}},
+          "503": {"description": "The installation adds no models, another model is being added, the codec is checking other models, or the model could not be stored (unavailable). The message says which. Sending the same request again completes an addition that was interrupted."}
         }
       }
     },
@@ -1772,6 +1775,55 @@
         "required": ["public", "documents"],
         "additionalProperties": false
       },
+      "WorkspaceModel": {
+        "type": "object",
+        "required": ["id", "workspaceId", "modelIri"],
+        "properties": {
+          "id": {"type": "string"},
+          "workspaceId": {"type": "string"},
+          "modelIri": {"type": "string", "format": "iri"},
+          "names": {
+            "type": "array",
+            "description": "The names that the model gives itself in the head version of its branch main, at most one for each language. The list is empty when the model has no name. The field is left out when the account does not read the model graph, which holds the names, when that version was stored by a release that did not record names, and when the model's store cannot be read or takes too long to answer.",
+            "items": {
+              "type": "object", "required": ["value"],
+              "properties": {
+                "value": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The name. A name of more than 200 characters is cut, and then ends with an ellipsis."},
+                "language": {"type": "string", "description": "The name's language tag, such as en. It is left out when the name has none."}
+              }
+            }
+          }
+        }
+      },
+      "NewModel": {
+        "type": "object",
+        "required": ["id", "rdf", "access"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$", "description": "The model's identifier, which is part of its address. It is unique in the tenant and stays as it is."},
+          "rdf": {"type": "string", "description": "The complete model as TriG, with its four named graphs and without blank nodes: at most 32 MiB as UTF-8."},
+          "assetBundle": {
+            "type": "object",
+            "required": ["id", "sha256"],
+            "additionalProperties": false,
+            "description": "The metamodel set of a model in the language of a set that this workspace has published, as the list of its sets gives it. Leave it out for a model in a bundled language.",
+            "properties": {
+              "id": {"$ref": "#/components/schemas/Sha256"},
+              "sha256": {"$ref": "#/components/schemas/Sha256"}
+            }
+          },
+          "access": {"type": "string", "enum": ["members", "self"], "description": "Who can open the model. With members, every member and every pending invitation gets access: all of them read the whole model, and editors, curators and administrators also change it. With self, the administrator who adds the model gets access, and nobody else. A service principal never gets access here."}
+        }
+      },
+      "RefusedModel": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": {"type": "string", "enum": ["validation_failed", "invalid_rdf", "unsupported_dataset", "invalid_asset_bundle", "model_too_large"]},
+          "message": {"type": "string"},
+          "findings": {"type": "array", "maxItems": 51, "description": "What the check found, with the code validation_failed. At least one finding is a violation.", "items": {"$ref": "#/components/schemas/ValidationFinding"}}
+        }
+      },
       "AssetBundleIndex": {
         "type": "object",
         "description": "The index of a sealed metamodel bundle. A bundle's pin is the SHA-256 of four parts joined by a line feed: linked-archi.model-assets/v2, the bundle identifier, the SHA-256 of the index bytes, and the entries, each as IRI, path and SHA-256 separated by tabs and ended by a line feed, sorted and concatenated. The pin does not cover the bundled assets the bundle is loaded beside: a version on a bundle names those as bundledAssetsSha256.",
@@ -2611,6 +2663,7 @@
               "invalid_rdf",
               "unsupported_dataset",
               "validation_failed",
+              "model_too_large",
               "unavailable"
             ]
           },

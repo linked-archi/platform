@@ -72,6 +72,7 @@ class HostedCanonicalModelsIntegrationTest {
                 start(postgres, issuer, "--linked-archi.models.git-root=$gitRoot",
                     "--linked-archi.models.rdf4j.server=${rdf4j.server}", "--linked-archi.models.rdf4j.repository=${rdf4j.repository}",
                     "--linked-archi.models.codec=$codecEntry", "--linked-archi.models.bundle-directory=$bundles",
+                    "--linked-archi.models.new-models=rdf4j",
                 ).use { app ->
                     val extensionRecords = records.filter { it.fixture == studioFixture }
                     seedRegistry(postgres, issuer.issuerUri, records, extensionRecords)
@@ -151,7 +152,7 @@ class HostedCanonicalModelsIntegrationTest {
                         }, listedNames(scoped))
                     }
                     browser(app).use { admin ->
-                        admin.login(issuer, "admin")
+                        val csrf = admin.login(issuer, "admin")
                         val manifests = records.associateWith { record -> qualifyExports(admin, codecDriver, record) }
                         verifyPhysicalRdf(rdf4j, manifests)
                         withoutFile(shapes) {
@@ -161,6 +162,7 @@ class HostedCanonicalModelsIntegrationTest {
                             verifyUnavailableTurtle(admin, extensionRecords)
                         }
                         for (record in extensionRecords) qualifyExports(admin, codecDriver, record)
+                        qualifyAddition(admin, csrf, codecDriver, expected.getValue(cases.first()), cases.first())
                     }
                 }
             }
@@ -257,6 +259,38 @@ class HostedCanonicalModelsIntegrationTest {
             assertArrayEquals(Files.readAllBytes(file), document.body())
             assertEquals(sha256, digest(document.body()))
         }
+    }
+
+    /**
+     * A model that an administrator adds over HTTP is the one that an operator's import makes of the same file (PD-29).
+     * The kernel's own reason comes with a model that is refused.
+     */
+    private fun qualifyAddition(admin: HostedTestBrowser, csrf: HostedCsrf, codec: CodecDriver, artifact: Artifact, fixture: Fixture) {
+        fun add(status: Int, id: String, rdf: String): JsonNode = admin.expect(status, "/api/v1/tenants/$TENANT/workspaces/models/models", "POST",
+            json.writeValueAsString(mapOf("id" to id, "rdf" to rdf, "access" to "members")), csrf)
+        val added = add(201, "added", fixture.input)
+        assertEquals(listOf("added", fixture.modelIri, fixture.modelName), listOf(added.text("id"), added.text("modelIri"),
+            added.required("names").values().single().text("value")))
+        assertEquals(added, add(200, "added", fixture.input))
+        val head = admin.expect(200, "/api/v1/tenants/$TENANT/models/added/branches").required("branches").values().single().text("headVersion")
+        qualifyExports(admin, codec, Published("added", "rdf4j", fixture, artifact, head))
+
+        fun changed(from: String, to: String) = fixture.input.replace(from, to).also { assertTrue(it != fixture.input) }
+        val name = "skos:prefLabel \"Card payment\"@en;"
+        val nameless = add(422, "refused", changed(name, ""))
+        assertEquals("validation_failed", nameless.text("code"))
+        assertEquals(listOf(SHOP + "card-payment"), nameless.required("findings").values()
+            .filter { it.text("severity") == "Violation" }.map { it.text("focusNode") })
+        for ((rdf, reason) in listOf(
+            "This is no RDF." to "not valid TriG",
+            changed(name, "$name skos:note [ skos:prefLabel \"A resource without an IRI\" ];") to "stable RDF terms",
+            changed("archimate4/metamodel#", "archimate9/metamodel#") to "archimate9/metamodel#ArchiMate4",
+        )) {
+            val refused = add(422, "refused", rdf)
+            assertEquals("invalid_rdf", refused.text("code"))
+            assertTrue(refused.text("message").contains(reason), refused.text("message"))
+        }
+        admin.expect(404, "/api/v1/tenants/$TENANT/models/refused/branches")
     }
 
     private fun verifyUnavailableTurtle(browser: HostedTestBrowser, records: List<Published>) {

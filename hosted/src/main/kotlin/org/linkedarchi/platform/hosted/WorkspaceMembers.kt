@@ -406,6 +406,32 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
             .param("readRoles", grant.readRoles.joinToString(",")).param("writeRoles", grant.writeRoles.joinToString(",")).update()
     }
 
+    /**
+     * Gives access to a model that is being added, in the caller's transaction. Without [only], every member and every
+     * open invitation gets it: each reads the whole model, and those whose role changes models also change it. With
+     * [only], that member alone gets it. A service principal gets no access, because an administrator gives a program
+     * each of its models (PD-23, PD-29).
+     */
+    internal fun grantNewModel(tenantId: String, workspaceId: String, modelId: String, only: HostedPrincipal?) {
+        fun JdbcClient.StatementSpec.model() = param("tenantId", tenantId).param("workspaceId", workspaceId)
+            .param("modelId", modelId).param("roles", hostedGraphRoles.joinToString(","))
+        val members = jdbc.sql("""
+            INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
+            SELECT m.tenant_id, :modelId, m.issuer, m.subject, string_to_array(:roles, ','), $NEW_MODEL_WRITE_ROLES
+              FROM workspace_memberships m
+             WHERE m.tenant_id = :tenantId AND m.workspace_id = :workspaceId AND m.issuer <> '$SERVICE_PRINCIPAL_ISSUER'
+        """.trimIndent() + if (only == null) "" else " AND m.issuer = :issuer AND m.subject = :subject").model()
+        if (only == null) members.update()
+        else members.param("issuer", only.issuer).param("subject", only.subject).update()
+        if (only == null) jdbc.sql("""
+            INSERT INTO workspace_invitation_grants (tenant_id, workspace_id, invitation_id, model_id, read_roles, write_roles)
+            SELECT m.tenant_id, m.workspace_id, m.id, :modelId, string_to_array(:roles, ','), $NEW_MODEL_WRITE_ROLES
+              FROM workspace_invitations m
+             WHERE m.tenant_id = :tenantId AND m.workspace_id = :workspaceId
+               AND m.accepted_at IS NULL AND m.revoked_at IS NULL AND m.expires_at > CURRENT_TIMESTAMP
+        """.trimIndent()).model().update()
+    }
+
     private fun record(tenantId: String, workspaceId: String, actor: HostedPrincipal, action: String,
                        member: HostedPrincipal, previousRole: String?, settings: MemberSettings?) {
         val details = linkedMapOf<String, Any?>("member" to member.editingActorId())
@@ -429,6 +455,10 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
         param("tenantId", tenantId).param("workspaceId", workspaceId).param("issuer", principal.issuer).param("subject", principal.subject)
 
     private companion object {
+        /** The graphs of a new model that the member or the invitation in the row `m` changes, by its role. */
+        const val NEW_MODEL_WRITE_ROLES =
+            "CASE WHEN m.role IN ('editor', 'curator', 'administrator') THEN string_to_array(:roles, ',') ELSE ARRAY[]::text[] END"
+
         fun missingMember(): Nothing = throw MemberFailure(404, "not_found", "The requested resource was not found.")
 
         fun roles(value: java.sql.Array): Set<String> =

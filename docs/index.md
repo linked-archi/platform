@@ -37,7 +37,7 @@ and what each part does:
 | --- | --- |
 | Signing in and out with your identity provider | [Run with your issuer and database](hosted-foundation.md#run-with-your-issuer-and-database), [Sign-out](hosted-foundation.md#sign-out) |
 | Workspaces with members, roles, access to models, and invitations | [Manage members and model access](hosted-foundation.md#manage-members-and-model-access) |
-| Models: importing them, and reading any version as RDF | [Import a canonical model](hosted-foundation.md#import-a-canonical-model), [Bind published models to workspaces](hosted-foundation.md#bind-published-models-to-workspaces) |
+| Models: adding and importing them, and reading any version as RDF | [Add a model to a workspace](hosted-foundation.md#add-a-model-to-a-workspace), [Import a canonical model](hosted-foundation.md#import-a-canonical-model), [Bind published models to workspaces](hosted-foundation.md#bind-published-models-to-workspaces) |
 | Changes with validation, a review and publication | [Enable hosted editing](hosted-foundation.md#enable-hosted-editing), [Read a branch's History](hosted-foundation.md#read-a-branchs-history) |
 | Branches and merges | [Branch interoperability](branch-interoperability.md), [Resolve a hosted merge conflict](hosted-foundation.md#resolve-a-hosted-merge-conflict) |
 | Metamodels of your own | [Publish a metamodel set for a workspace](hosted-foundation.md#publish-a-metamodel-set-for-a-workspace) |
