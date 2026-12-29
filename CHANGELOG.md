@@ -26,12 +26,22 @@ What changes for those who run the platform, work in it or build on it.
   You can also save again while your review waits, and submit that work once the reviewed version is published to Git.
   If another change is published while you work, the platform asks you to merge the published branch into the working
   branch in Git.
+- **An element that you keep in a merge keeps its custom properties.** One side deletes an element and the other side
+  changes it, for example its name. When you chose the changed element, it came back without its custom properties,
+  and nothing said so. It now comes back with them.
+- **When you delete an element in a diagram, the boxes inside its box stay there and are inside nothing.** Until now,
+  they still said that they were inside the deleted box.
 
 ### Good to know
 
 - **A model is listed by its identifier until its next change is published**, because earlier releases did not
   record the names. Only the model that you have open is listed by its name at once. A change that was proposed
   before the upgrade does not record the names either.
+- **The kernel is newer: 0.1.17.** Its metamodel files are the same as those of 0.1.16, and so are the tables of the
+  database. You can go back to 0.1.1 without a backup, even after someone has published a version of a model with this
+  release.
+- **A merge with conflicts that is open during the upgrade may have to start again**, because the newer kernel can find
+  other conflicts between the same versions.
 
 ## 0.1.1 — 2026-12-29
 

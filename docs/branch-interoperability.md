@@ -139,7 +139,7 @@ provider-specific branch protection are part of the hosted E2/B qualification.
 Build the workspace checkout with its locked dependencies and browser installed. Point the browser
 qualification at that checkout, the unpacked la-gram web release and the installed `@linked.archi/la-gram-git`
 entry point, on the kernel the workspace takes, as the two-tool gates need ([PD-17](decisions.md#pd-17)).
-Until la-gram releases them on kernel `0.1.16`, both are built from la-gram's `main` with that kernel
+Until la-gram releases them on kernel `0.1.17`, both are built from la-gram's `main` with that kernel
 ([PD-22](decisions.md#pd-22)).
 
 ```sh

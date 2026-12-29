@@ -45,8 +45,8 @@ change its visibility to public. A public package cannot be made private again. 
    `README.md` and in `docs/releases.md`. In `CHANGELOG.md`, it turns `## Unreleased` into `## 0.1.0 — 2026-12-31`,
    with the version and the day, and leaves an empty `## Unreleased` above it. The entry says:
    - what changed, under *Added*, *Changed*, *Removed* and *Fixed*, and what to do under *To do when upgrading*;
-   - whether the release changes the tables of the database, and whether it has a newer kernel. Either one means that
-     going back needs a backup;
+   - whether the release changes the tables of the database, and whether it has a kernel with other metamodel files.
+     Either one means that going back needs a backup;
    - which versions of la-gram and Metamodel Studio the release was tested with.
 4. **Merge it**, and wait until CI has passed on `main`. From then on, the commands in `README.md` ask for the new
    version, so take the next steps on the same day.
