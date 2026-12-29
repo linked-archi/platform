@@ -31,6 +31,9 @@ internal data class ModelKey(val tenantId: String, val modelId: String) {
     init { require(editingId.matches(tenantId) && editingId.matches(modelId)) }
 }
 
+/** A language tag as RDF has it, for example `en` or `de-AT`. */
+internal val languageTag = Regex("[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*")
+
 /** The assets every installation of the kernel has: a model on them alone pins no set of its own. */
 internal const val BUNDLED_ASSETS_ID = "la-gram-bundled"
 
@@ -80,6 +83,28 @@ internal data class ConceptChange(
     }
 }
 
+/**
+ * A name of a model, as the model itself gives it, with its [language] tag when it has one. The codec reads the names
+ * when it validates a model, and each version records them, so that a list of models can show them without reading any
+ * RDF (PD-27).
+ */
+internal data class ModelName(val value: String, val language: String? = null) {
+    init {
+        require(value.isNotEmpty() && value.codePointCount(0, value.length) <= MAX_CHARACTERS &&
+            (language == null || languageTag.matches(language))) { "Invalid model name" }
+    }
+
+    fun json(): Map<String, String> = buildMap {
+        put("value", value)
+        language?.let { put("language", it) }
+    }
+
+    private companion object {
+        /** The codec cuts a longer name. */
+        const val MAX_CHARACTERS = 200
+    }
+}
+
 internal val conceptKinds = setOf("model", "element", "relationship", "view", "folder", "other")
 internal val changeStatuses = listOf("added", "changed", "removed")
 
@@ -94,6 +119,8 @@ internal data class Version(
     val reviewId: String? = null,
     /** What it changed against its first parent, or `null` where that was not recorded (PD-24). */
     val changes: List<ConceptChange>? = null,
+    /** The names the model has in this version, or `null` where they were not recorded (PD-27). */
+    val names: List<ModelName>? = null,
 ) {
     fun pinnedAssets(definition: ModelDefinition): AssetBundle = assetBundle ?: definition.assetBundle
 
@@ -192,6 +219,8 @@ internal data class Review(
     val bundledAssetsSha256: String? = null,
     /** What the candidate changes in the target, concept by concept, or `null` where the codec did not record it (PD-24). */
     val changes: List<ConceptChange>? = null,
+    /** The names the model has in the candidate, or `null` where the codec did not record them (PD-27). */
+    val names: List<ModelName>? = null,
 ) {
     fun summary() = ReviewSummary(id, branchId, targetVersion, state, authorId, origin, createdAt, message)
 
@@ -235,6 +264,13 @@ internal interface EditingStore : AutoCloseable {
      * model has no version [start].
      */
     fun firstParents(key: ModelKey, start: String, limit: Int, visit: (VersionRecord) -> Boolean)
+
+    /**
+     * Returns the names that the model [modelIri] has at the head of the branch named [branch], from the head version's
+     * record and without its RDF (PD-27). Returns `null` when that version records none, when the model has no such
+     * branch, and when the store has no model or another one under [key].
+     */
+    fun modelNames(key: ModelKey, modelIri: String, branch: String): List<ModelName>?
     override fun close() {}
 }
 
@@ -259,18 +295,21 @@ internal object EditingRecords {
         version.bundledAssetsSha256?.let { put("bundledAssetsSha256", it) }
         version.reviewId?.let { put("reviewId", it) }
         version.changes?.let { changes -> put("changes", changes.map(ConceptChange::json)) }
+        version.names?.let { names -> put("names", names.map(ModelName::json)) }
     })
     fun decodeVersion(text: String, trig: String): Version = parse(text).let {
         Version(it.text("id"), strings(it.path("parents")), trig, it.optionalText("gitCommit"), it.optionalText("reviewerId"),
             if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, sourceRefresh(it),
             it.optionalText("publicationOperationId")?.let(UUID::fromString), bundled(it), it.optionalText("reviewId"),
-            changes(it.path("changes")))
+            changes(it.path("changes")), names(it.path("names")))
     }
     /** Reads the fields of a version's record that History lists, with the time the store gives it. */
     fun decodeVersionRecord(text: String, publishedAt: Instant?): VersionRecord = parse(text).let {
         VersionRecord(it.text("id"), strings(it.path("parents")), publishedAt, it.optionalText("reviewerId"),
             it.optionalText("reviewId"), changes(it.path("changes")))
     }
+    /** Reads the model's names from a version's record. A version stored before names were recorded has none: `null`. */
+    fun decodeVersionNames(text: String): List<ModelName>? = names(parse(text).path("names"))
     /** Reads the list of changes that the model codec wrote. */
     fun decodeChanges(text: String): List<ConceptChange> = reader.readTree(text).let {
         require(it.isArray)
@@ -281,6 +320,10 @@ internal object EditingRecords {
         ConceptChange(change.text("subject"), change.text("kind"), change.text("status"), strings(change.path("graphs")),
             optionalStrings(change.path("properties")), optionalStrings(change.path("types")), change.optionalText("source"),
             change.optionalText("target"))
+    }
+    /** Reads recorded names of a model. A record made before names were recorded has none: `null`. */
+    fun names(node: JsonNode): List<ModelName>? = if (!node.isArray) null else node.values().map { name ->
+        ModelName(name.text("value"), name.optionalText("language"))
     }
     private fun optionalStrings(node: JsonNode): List<String> = if (node.isMissingNode || node.isNull) emptyList() else strings(node)
     fun encodeBranch(branch: Branch): String = Json.encode(mapOf(
@@ -300,7 +343,7 @@ internal object EditingRecords {
         "gitCommit" to review.gitCommit, "conflicts" to review.conflicts, "findings" to review.findings,
         "resolution" to review.resolution?.json(), "resolvedFrom" to review.resolvedFrom, "sourceRefresh" to review.sourceRefresh?.json(),
         "assetBundle" to review.assetBundle?.json(), "bundledAssetsSha256" to review.bundledAssetsSha256,
-        "changes" to review.changes?.map(ConceptChange::json),
+        "changes" to review.changes?.map(ConceptChange::json), "names" to review.names?.map(ModelName::json),
     ))
     fun decodeReview(text: String): Review = parse(text).let {
         Review(it.text("id"), it.text("branchId"), it.text("baseVersion"), it.text("targetVersion"),
@@ -309,7 +352,8 @@ internal object EditingRecords {
             it.path("conflicts").values().map(::stringMap), it.path("findings").values().map(::stringMap),
             if (it.hasNonNull("resolution")) reviewResolution(it.path("resolution")) else null, it.optionalText("resolvedFrom"),
             sourceRefresh(it), it.optionalText("createdAt")?.let(Instant::parse), it.optionalText("message"),
-            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, bundled(it), changes(it.path("changes")))
+            if (it.hasNonNull("assetBundle")) asset(it.path("assetBundle")) else null, bundled(it), changes(it.path("changes")),
+            names(it.path("names")))
     }
     private fun bundled(node: JsonNode): String? =
         node.optionalText("bundledAssetsSha256")?.also { require(sha256Pattern.matches(it)) }

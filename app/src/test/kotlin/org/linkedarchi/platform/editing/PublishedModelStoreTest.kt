@@ -97,6 +97,53 @@ class PublishedModelStoreTest {
     }
 
     @Test
+    fun `the names of a model are those that the head of main records`(@TempDir root: Path) {
+        val key = ModelKey("tenant", "model")
+        val namespace = "https://example.test/architecture/"
+        val definition = ModelDefinition("${namespace}model", AssetBundle(BUNDLED_ASSETS_ID, "0".repeat(64)),
+            graphRoles.associateWith { "${namespace}graph/$it" })
+        val trig = "<${definition.graphs.getValue("model")}> { <${definition.modelIri}> <urn:kind> <urn:Model> . }\n"
+        val shop = listOf(ModelName("Shop", "en"), ModelName("Boutique", "fr"))
+        val renamed = listOf(ModelName("Shop and café", "en"))
+        val reviewer = Editor("reviewer", key.tenantId, setOf("publish"), graphRoles.toSet(), graphRoles.toSet())
+        GitEditingStore(root).use { store ->
+            val main = provisionModelSeed(store, key, definition, trig, names = shop)
+            val service = EditingService(store, EditingRdf(null))
+            fun publish(id: String, branch: String, names: List<ModelName>?) {
+                val target = store.branches(key).single { it.id == branch }.headVersion
+                val review = Review(id, branch, target, target, null, "ready", "author", "workspace", trig, names = names)
+                store.saveReview(key, review)
+                assertEquals(names, store.review(key, id)?.names, id)
+                service.publishVersion(key, reviewer, id, target, sha256(trig))
+                assertEquals(names, store.version(key, "version-$id")?.names, id)
+            }
+            PublishedModelStore.git(root).use { published ->
+                fun names() = published.names(key.tenantId, key.modelId, definition.modelIri)
+                assertEquals(listOf(mapOf("value" to "Shop", "language" to "en"), mapOf("value" to "Boutique", "language" to "fr")), names())
+                // A branch keeps its own name of the model until it is merged.
+                assertTrue(store.createBranch(key, Branch("side-branch", "side", main.headVersion)))
+                publish("review-side", "side-branch", listOf(ModelName("Shop on the side", "en")))
+                assertEquals(shop.map(ModelName::json), names())
+                publish("review-1", main.id, renamed)
+                assertEquals(renamed.map(ModelName::json), names())
+                // The model lost its name: an empty list. The version after it comes from a review stored before names were
+                // recorded: none.
+                publish("review-2", main.id, emptyList())
+                assertEquals(emptyList<Map<String, String>>(), names())
+                publish("review-3", main.id, null)
+                assertNull(names())
+                // No such model, a model of another tenant, and a store that holds another model under this identifier.
+                publish("review-4", main.id, shop)
+                assertNull(published.names(key.tenantId, "unknown", definition.modelIri))
+                assertNull(published.names("other", key.modelId, definition.modelIri))
+                assertNull(published.names(key.tenantId, key.modelId, "${namespace}another"))
+                assertNull(store.modelNames(key, definition.modelIri, "unknown"))
+                assertEquals(listOf(ModelName("Shop on the side", "en")), store.modelNames(key, definition.modelIri, "side"))
+            }
+        }
+    }
+
+    @Test
     fun `publication receipts follow the branch history and identify only the winning attempt`(@TempDir root: Path) {
         val key = ModelKey("tenant", "model")
         val namespace = "https://example.test/architecture/"

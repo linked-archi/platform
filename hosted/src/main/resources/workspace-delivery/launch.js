@@ -32,6 +32,12 @@ async function afterEndingSession() {
   return next;
 }
 
+// Returns the address of this page with another model of the installation, for the list of models that the Workspace
+// opens from the model's name in its top bar.
+function modelAddress({ id }) {
+  return `/workspace/?${new URLSearchParams({ tenant, model: id })}`;
+}
+
 // The installation's extension module, when its folder has one: it may change the configuration before the
 // Workspace opens and act on the element once it is in the page. A failure there leaves the Workspace as it is.
 let extensionFailure;
@@ -60,6 +66,7 @@ try {
     routing: { mode: 'hash' },
     // The Workspace's top bar ends with Sign out, which calls this function.
     signOut,
+    modelAddress,
     source: {
       kind: 'platform',
       authentication: 'session',

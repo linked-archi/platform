@@ -3,7 +3,8 @@
 // Workspace in a page of your own" describes the steps.
 
 const tenantId = 'example';
-const modelId = 'shop';
+// The page opens the model that its address names, as in /portal/?model=shop, and the sample model without one.
+const modelId = new URLSearchParams(location.search).get('model') ?? 'shop';
 
 const status = document.getElementById('status');
 const architecture = document.getElementById('architecture');
@@ -54,6 +55,9 @@ async function open() {
     routing: { mode: 'hash' },
     // The Workspace's top bar ends with Sign out. The Workspace asks first when there is unsaved work.
     signOut,
+    // The model's name in the top bar opens a list of the models that the account can read. Each one is a link to
+    // this page with that model.
+    modelAddress: ({ id }) => `/portal/?${new URLSearchParams({ model: id })}`,
     source: {
       kind: 'platform',
       authentication: 'session',

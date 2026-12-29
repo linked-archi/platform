@@ -246,13 +246,15 @@ def check_the_platform(browser):
     ok("alex signs in and lands on /workspace/, which loads the shell's files as they are in shell/")
 
     models = browser.json(f"{API}/workspaces/architecture/models")["models"]
-    expect(any(model["id"] == "shop" for model in models), f"the workspace's models are {models}")
+    # The image's own tool imported the sample, and recorded the name that the model gives itself (PD-27).
+    names = {model["id"]: model.get("names") for model in models}
+    expect(names == {"shop": [{"value": "Acme online shop", "language": "en"}]}, f"the workspace's models are {models}")
     branches = browser.json(f"{API}/models/shop/branches")["branches"]
     main = next((branch for branch in branches if branch["name"] == "main"), None)
     expect(main, f"the model's branches are {[branch['name'] for branch in branches]}")
     status, _, _, turtle = browser.get(f"{API}/models/shop/versions/{main['headVersion']}/turtle")
     expect(status == 200 and b"Gift wrapping" in turtle, f"the head of main answered {status} without the sample")
-    ok("alex reads the sample model: the workspace's models, the branch main, its head as Turtle")
+    ok("alex reads the sample model: its name in the list of models, the branch main, its head as Turtle")
 
     page = browser.sign_out(session, "/signed-out")
     expect("<h1>You are signed out</h1>" in page and f'href="{SIGN_IN}"' in page, "the signed-out page is not the platform's")

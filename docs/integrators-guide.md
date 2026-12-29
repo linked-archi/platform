@@ -132,6 +132,10 @@ Open <http://localhost:8080/portal/> and sign in. What makes it work:
 - **The Workspace build.** `GET /workspace/delivery.json` says where this installation's Workspace build and
   metamodel files are. The page imports the build and makes the element with the model to open
   (`own-ui/portal/portal.js`).
+- **More than one model.** The page opens the model that its address names, as in `/portal/?model=shop`, and the
+  sample model without one. It gives the Workspace a function as `modelAddress`, which returns such an address. The
+  model's name in the Workspace's bar then opens a list of the models that the account can read. A browser that has
+  to sign in first comes back to `/portal/`, and so to the sample model.
 - **The policy.** The page is served with `script-src 'self' 'wasm-unsafe-eval'` and `connect-src 'self'`,
   which the Workspace needs.
 

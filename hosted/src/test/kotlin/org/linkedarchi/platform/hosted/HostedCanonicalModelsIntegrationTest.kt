@@ -101,6 +101,8 @@ class HostedCanonicalModelsIntegrationTest {
                             viewer.expectResponse(200, record.turtlePath, headers = TURTLE)
                             viewer.expect(403, "${record.versionPath}/storage-manifest")
                         }
+                        // Each model is listed under the name that it gives itself, whatever its store and metamodel are.
+                        assertEquals(records.associate { it.id to listOf("en" to it.fixture.modelName) }, listedNames(viewer))
                         // A version on the bundled assets alone has no bundle of its own; the others answer theirs.
                         for (record in records - extensionRecords.toSet()) {
                             viewer.expect(404, record.bundlePath)
@@ -143,6 +145,10 @@ class HostedCanonicalModelsIntegrationTest {
                             assertFalse(scoped.expect(200, record.versionPath).required("complete").asBoolean())
                             qualifyBundle(scoped, record, sealed)
                         }
+                        // It gets those models without their names, which are in the model graph.
+                        assertEquals(records.associate { record ->
+                            record.id to if (record in extensionRecords) null else listOf("en" to record.fixture.modelName)
+                        }, listedNames(scoped))
                     }
                     browser(app).use { admin ->
                         admin.login(issuer, "admin")
@@ -167,12 +173,12 @@ class HostedCanonicalModelsIntegrationTest {
         assertEquals("3665053e23d8e054bf3383be267e6937900aa93159890f7b15839355c100a81c", digest(Files.readAllBytes(shop)))
         assertEquals("4663a15515886f7f4bd6e803cc73b1bc0c750e5dc116c6b046c0e6e507898c6c", digest(Files.readAllBytes(rawLegacy)))
         return listOf(
-            Fixture("archimate4", Files.readString(shop), "trig", BUILT_IN, SHOP + "model", shopWitnesses + mapOf(
+            Fixture("archimate4", Files.readString(shop), "trig", BUILT_IN, SHOP + "model", SHOP_NAME, shopWitnesses + mapOf(
                 "model" to "<${SHOP}model> arch:modelConformsToMetamodel <https://meta.linked.archi/archimate4/metamodel#ArchiMate4>",
                 "semantic" to "<${SHOP}card-payment-serves-web-shop> rdf:reifies " +
                     "<<( <${SHOP}card-payment> <https://meta.linked.archi/archimate4/onto#serves> <${SHOP}web-shop> )>>",
             )),
-            Fixture("archimate32", Files.readString(rawLegacy), "turtle", BUILT_IN, ORDERS + "model", mapOf(
+            Fixture("archimate32", Files.readString(rawLegacy), "turtle", BUILT_IN, ORDERS + "model", "Acme orders (ArchiMate 3.2)", mapOf(
                 "model" to "<${ORDERS}model> arch:modelConformsToMetamodel <https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2>",
                 "semantic" to "<${ORDERS}order-component> a <https://meta.linked.archi/archimate3/onto#ApplicationComponent>; " +
                     "skos:prefLabel \"Composant commande\"@fr; <${ORDERS}externalCode> \"ORD-32\"",
@@ -180,7 +186,7 @@ class HostedCanonicalModelsIntegrationTest {
                 "provenance" to "<${ORDERS}provenance/import> a prov:Activity",
             )),
             Fixture("studio", Files.readString(generated.resolve("studio-shop.trig")), "trig", studio.text("bundleId"),
-                SHOP + "model", shopWitnesses + mapOf(
+                SHOP + "model", SHOP_NAME, shopWitnesses + mapOf(
                     "model" to "<${SHOP}model> arch:modelConformsToMetamodel <${studio.text("manifestIri")}>",
                     "semantic" to "<${SHOP}payments> a <${studio.text("typeIri")}>; <${studio.text("fieldIri")}> \"Standard\"",
                 )),
@@ -230,6 +236,15 @@ class HostedCanonicalModelsIntegrationTest {
             Files.write(file, original)
         }
     }
+
+    /**
+     * Returns the names of each model in the workspace's list, by the model's identifier, as pairs of a language and a
+     * name (PD-27). They are `null` for a model that is listed without names.
+     */
+    private fun listedNames(browser: HostedTestBrowser): Map<String, List<Pair<String, String>>?> =
+        browser.expect(200, "/api/v1/tenants/$TENANT/workspaces/models/models").required("models").values().associate { model ->
+            model.text("id") to model.get("names")?.values()?.map { it.text("language") to it.text("value") }
+        }
 
     /** The platform answers the index byte for byte and each listed document with the SHA-256 the index gives it. */
     private fun qualifyBundle(browser: HostedTestBrowser, record: Published, sealed: SealedBundle) {
@@ -365,7 +380,7 @@ class HostedCanonicalModelsIntegrationTest {
     }
 
     private data class Fixture(val name: String, val input: String, val format: String, val bundleId: String,
-                               val modelIri: String, val witnesses: Map<String, String>)
+                               val modelIri: String, val modelName: String, val witnesses: Map<String, String>)
     private data class Artifact(val bytes: ByteArray, val graphs: Map<String, String>, val bundleSha: String)
     private data class Published(val id: String, val backend: String, val fixture: Fixture, val artifact: Artifact, val version: String) {
         val versionPath = "/api/v1/tenants/$TENANT/models/$id/versions/$version"
@@ -393,6 +408,7 @@ class HostedCanonicalModelsIntegrationTest {
         const val TENANT = "canonical"
         const val BUILT_IN = "la-gram-bundled"
         const val SHOP = "https://example.org/acme/shop/"
+        const val SHOP_NAME = "Acme online shop"
         const val ORDERS = "https://example.org/acme/orders/"
         val prefixes = """
             PREFIX arch: <https://meta.linked.archi/core#>

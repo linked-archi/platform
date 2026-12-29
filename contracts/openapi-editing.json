@@ -94,7 +94,22 @@
               "type": "object", "required": ["models"],
               "properties": {"models": {"type": "array", "items": {
                 "type": "object", "required": ["id", "workspaceId", "modelIri"],
-                "properties": {"id": {"type": "string"}, "workspaceId": {"type": "string"}, "modelIri": {"type": "string", "format": "iri"}}
+                "properties": {
+                  "id": {"type": "string"},
+                  "workspaceId": {"type": "string"},
+                  "modelIri": {"type": "string", "format": "iri"},
+                  "names": {
+                    "type": "array",
+                    "description": "The names that the model gives itself in the head version of its branch main, at most one for each language. The list is empty when the model has no name. The field is left out when the account does not read the model graph, which holds the names, when that version was stored by a release that did not record names, and when the model's store cannot be read or takes too long to answer.",
+                    "items": {
+                      "type": "object", "required": ["value"],
+                      "properties": {
+                        "value": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The name. A name of more than 200 characters is cut, and then ends with an ellipsis."},
+                        "language": {"type": "string", "description": "The name's language tag, such as en. It is left out when the name has none."}
+                      }
+                    }
+                  }
+                }
               }}}
             }}}
           },

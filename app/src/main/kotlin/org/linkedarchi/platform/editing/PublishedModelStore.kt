@@ -29,6 +29,15 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         return store.branches(key).map { it.json(key) }
     }
 
+    /**
+     * Returns the names that the model has at the head of its branch `main`, each with its `value` and, when it has one,
+     * its `language`, without reading any RDF (PD-27). Returns `null` when that version does not record them, and when
+     * the model that the store has under this identifier is not [modelIri]. The names are statements of the model graph,
+     * so the caller gives them only to those who read that graph.
+     */
+    fun names(tenantId: String, modelId: String, modelIri: String): List<Map<String, String>>? =
+        store.modelNames(ModelKey(tenantId, modelId), modelIri, "main")?.map(ModelName::json)
+
     fun version(tenantId: String, modelId: String, versionId: String,
                 readRoles: Set<String> = graphRoles.toSet()): PublishedModelVersion? {
         require(readRoles.all { it in graphRoles }) { "Invalid model graph role." }
@@ -130,7 +139,8 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         val key = ModelKey(tenantId, modelId)
         val normalized = codec.convert(input, format, "trig", bundleId, expectedBundleSha256, validate = true)
         verifyModel(normalized.rdf, normalized.definition)
-        return provisionModelSeed(store, key, normalized.definition, normalized.rdf, bundledAssets = normalized.bundledAssets).json(key)
+        return provisionModelSeed(store, key, normalized.definition, normalized.rdf, bundledAssets = normalized.bundledAssets,
+            names = normalized.names).json(key)
     }
 
     /**

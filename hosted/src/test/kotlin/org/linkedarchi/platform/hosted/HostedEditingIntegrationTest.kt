@@ -84,6 +84,8 @@ class HostedEditingIntegrationTest {
                         viewer.login(issuer, "viewer")
                         for ((model, version) in published) {
                             checkHead(viewer, model.mainPath, version.id)
+                            // The changes to the shop named other things only, and its versions still record its name.
+                            assertEquals(if (model.workspace == "reviewed") SHOP_NAME else NEW_NAME, listedName(viewer, model))
                             assertArrayEquals(version.rdf, viewer.rdf(200, model.rdf(version.id)))
                             assertArrayEquals(model.seedRdf, viewer.rdf(200, model.rdf(model.seed)))
                         }
@@ -374,10 +376,14 @@ class HostedEditingIntegrationTest {
                     mapOf("expectedHeadVersion" to model.seed, "candidateSha256" to ZERO, "mode" to "direct"))
             } finally { changePolicy(admin, model, "optional", "self-publish") }
             checkHead(viewer.browser, model.mainPath, model.seed)
-            val candidate = curator.post(201, model.changes(model.main),
-                change(model.seed, old, statement("semantic", "payments", field, "\"Extended\"")))
+            // This change gives the model itself another name. The list of models shows it once the change is published.
+            val candidate = curator.post(201, model.changes(model.main), change(model.seed,
+                old + statement("model", "model", LABEL, "\"$SHOP_NAME\"@en"),
+                statement("semantic", "payments", field, "\"Extended\"") + statement("model", "model", LABEL, "\"$NEW_NAME\"@en")))
             assertEquals(actorId(issuer.issuerUri, "curator"), candidate.text("authorId"))
+            assertEquals(SHOP_NAME, listedName(viewer.browser, model))
             val published = publish(curator, model, candidate)
+            assertEquals(NEW_NAME, listedName(viewer.browser, model))
             val version = viewer.browser.expect(200, model.version(published.id))
             assertEquals(model.pin, version.required("assetBundle"))
             val turtle = viewer.browser.expectResponse(200, "${model.version(published.id)}/turtle", headers = TURTLE).body().decodeToString()
@@ -583,6 +589,8 @@ class HostedEditingIntegrationTest {
     private companion object {
         const val TENANT = "qualify"
         const val SHOP = "https://example.org/acme/shop/"
+        const val SHOP_NAME = "Acme online shop"
+        const val NEW_NAME = "Acme web shop"
         const val LABEL = "http://www.w3.org/2004/02/skos/core#prefLabel"
         const val CORE = "https://meta.linked.archi/core#"
         const val ARCHIMATE = "https://meta.linked.archi/archimate4/onto#"
@@ -599,6 +607,11 @@ class HostedEditingIntegrationTest {
 
         fun checkHead(browser: HostedTestBrowser, branchPath: String, version: String) =
             assertEquals(version, browser.expect(200, branchPath).text("headVersion"))
+
+        /** Returns the only name that the list of the workspace's models has for [model] (PD-27). */
+        fun listedName(browser: HostedTestBrowser, model: RegisteredModel): String =
+            browser.expect(200, "/api/v1/tenants/$TENANT/workspaces/${model.workspace}/models").required("models").values()
+                .single { it.text("id") == model.id }.required("names").values().single().text("value")
 
         fun publishBody(review: JsonNode) =
             mapOf("expectedHeadVersion" to review.text("targetVersion"), "candidateSha256" to review.text("candidateSha256"))

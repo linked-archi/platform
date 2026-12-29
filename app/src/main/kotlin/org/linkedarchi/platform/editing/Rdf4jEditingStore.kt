@@ -234,6 +234,14 @@ internal class Rdf4jEditingStore private constructor(
         }
     }
 
+    override fun modelNames(key: ModelKey, modelIri: String, branch: String): List<ModelName>? = repository.connection.use { connection ->
+        val context = modelContext(key)
+        if (connection.modelDefinition(key)?.modelIri != modelIri) return null
+        val id = connection.record(context, entry(context, "branch-name", branch), BRANCH_NAME) ?: return null
+        val head = connection.branch(context, id)?.headVersion ?: return null
+        connection.record(context, entry(context, "version", head), VERSION)?.let(EditingRecords::decodeVersionNames)
+    }
+
     private fun RepositoryConnection.putVersion(context: IRI, definition: ModelDefinition, version: Version) {
         val subject = entry(context, "version", version.id)
         check(!hasVersion(context, version.id)) { "Version identifier already exists" }

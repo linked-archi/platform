@@ -39,6 +39,7 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-24](#pd-24) | History is recorded when a change is validated, and read along a branch's first parents | Accepted, 2026-12-22 | — |
 | [PD-25](#pd-25) | The studio may replace the descriptions it writes in its own words when it edits a revision | Accepted, 2026-12-23 | — |
 | [PD-26](#pd-26) | A release is an image and a starter, under a version that says when an integrator has to act | Accepted, 2026-12-26 | — |
+| [PD-27](#pd-27) | Models are listed by the names they give themselves, which each version records | Accepted, 2026-12-28 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -1089,3 +1090,56 @@ people to build on the platform: screens in the Workspace, a page of their own, 
 - *Wait until the Workspace is released on npm*: the first release would wait for la-gram's own schedule, which PD-22
   avoids for a new kernel.
 - *Fix earlier releases as well*: every fix would need a branch and the qualification runs again for each of them.
+
+## PD-27 Models are listed by the names they give themselves, which each version records {#pd-27}
+
+**Status:** Accepted, 2026-12-28.
+
+**Context.** Someone who worked in the Workspace could open another model only by changing the address of the page. They
+had to know the model's identifier for that:
+
+- The list of a workspace's models gave the identifier and the IRI of each model, and no name. The IRI does not tell
+  models apart either, because the same file can be imported under two identifiers.
+- A model's name is a statement in its model graph. Which of its texts is the name, for a reader of one language, is
+  a rule of the kernel. To read the name from the stored RDF takes a run of the model codec, which is most of a second
+  for each model.
+- `/workspace/` opened the model that the settings name. An account that could not read that model got 404, even when
+  it could read others.
+
+**Decision.**
+
+- **The codec gives the names while it validates a model**: at an import, and for each change that is proposed. For
+  each language that the model's texts have, it asks the kernel which text is the name. So a list shows the same name
+  as a tool that has the model open. A name of more than 200 characters is cut, and the names of one model take 8 KiB
+  at most.
+- **A version records the names**, as it records its changes ([PD-24](#pd-24)). The review keeps them, and the version
+  that is published from the review keeps a copy. An import writes them into the model's first version. A blocked
+  candidate keeps none.
+- **The list of a workspace's models has the names in the head version of `main`**, for an account that reads the model
+  graph. The stores read the version's record for it, and not its RDF.
+- **The list does not depend on the names.** A model whose store cannot be read is listed without names. The list
+  reads names for three seconds at most, and lists the models that are left without them.
+- **`/workspace/` opens a model that the account can read**: the one in the settings, or else the first one by the
+  identifiers of the workspace and the model. An address that names a model opens that model or answers 404, as before.
+- **The Workspace opens the list from the model's name in its top bar.** Each entry is a link to the model's address,
+  which the function `modelAddress` of the page gives. So another model opens as a new page, and the platform checks
+  the access again.
+
+**Consequences.**
+
+- A version that was stored before this decision has no names, and neither has a version whose review was made before
+  it. Until the next change to the model is published, the Workspace lists the model by its identifier, unless it is
+  the open one.
+- An earlier release reads the versions that have names, because it leaves out what it does not know in a record.
+- Two models can have the same name, so the Workspace shows each model's identifier too.
+- For each model, the Git store starts Git twice. On Linux that took 7 ms for a model, so a hundred models take less
+  than a second.
+
+**Alternatives.**
+
+- *A name in the platform's database*: it would be a second name, which can differ from the model's own.
+- *Read the names from the RDF when someone asks for the list*: a list of 20 models would take 15 seconds.
+- *Record the preferred labels alone*: the kernel also takes a label or a title as the name. A model that has only one
+  of those would have no name in the list, and would have one once it is open.
+- *Change the model within the open page*: the source, the draft, the branch and the reviews on the screen belong to one
+  model. Each would need a way to start again, and the address would have to change all the same.
