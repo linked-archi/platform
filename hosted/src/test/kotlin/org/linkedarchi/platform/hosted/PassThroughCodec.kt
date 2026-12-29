@@ -9,7 +9,8 @@ import java.nio.file.Path
  * the kernel makes of a model is not what the suites that use it check, so they need neither the kernel nor la-gram.
  *
  * It records no changes for History, unless a test gives it the list of the next change with [recordNext], and no names
- * of a model, unless a test gives it the names with [nameModels].
+ * of a model, unless a test gives it the names with [nameModels]. A model that says `urn:breaks-a-rule` is one that breaks
+ * a rule of its metamodel, and one that says `urn:too-large` takes more memory than the codec may use.
  */
 internal class PassThroughCodec(private val folder: Path) {
     val entry: Path = folder.resolve("model-codec.cjs").also { Files.writeString(it, SCRIPT) }
@@ -65,11 +66,14 @@ internal class PassThroughCodec(private val folder: Path) {
                   metamodels: [{ iri: index.documents[0].iri, name: 'Boundary', version: '1.0' }] };
               }
               const input = fs.readFileSync(request.input, 'utf8');
+              if (input.includes('urn:too-large')) process.exit(134);
               const namespace = /<([^<>\s]*\/)graph\/model>/.exec(input)[1];
               fs.writeFileSync(request.output, input);
               const converted = { assetBundle, bundledAssetsSha256: BUNDLED, modelIri: namespace + 'model',
                 graphs: Object.fromEntries(ROLES.map(role => [role, namespace + 'graph/' + role])) };
-              if (request.reportValidation) converted.validation = { blocked: false, findings: [] };
+              if (request.reportValidation) converted.validation = input.includes('urn:breaks-a-rule')
+                ? { blocked: true, findings: [{ severity: 'Violation', message: 'Less than 1 values', focusNode: namespace + 'cart' }] }
+                : { blocked: false, findings: [] };
               if (request.validate && fs.existsSync(NAMES)) converted.names = JSON.parse(fs.readFileSync(NAMES, 'utf8'));
               // The list a test gave for this change, written where the request asks, as the codec writes its own.
               if (request.changes && fs.existsSync(NEXT_CHANGES)) {

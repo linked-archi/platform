@@ -20,6 +20,9 @@ data class PublishedModelReceipt(val branchId: String, val versionId: String, va
     val assetDetails: Map<String, String> get() = publicationAssetDetails(adopted, bundledAssets, previousBundledAssets)
 }
 
+/** What the store has under the identifier of an added model: the model it stored now, the same one from before, or another. */
+enum class AddedModel { STORED, SAME, ANOTHER }
+
 /** Access to published model artifacts for server callers that already checked workspace and graph authorization. */
 class PublishedModelStore private constructor(private val store: EditingStore) : AutoCloseable {
     fun modelIri(tenantId: String, modelId: String): String? = store.model(ModelKey(tenantId, modelId))?.modelIri
@@ -141,6 +144,31 @@ class PublishedModelStore private constructor(private val store: EditingStore) :
         verifyModel(normalized.rdf, normalized.definition)
         return provisionModelSeed(store, key, normalized.definition, normalized.rdf, bundledAssets = normalized.bundledAssets,
             names = normalized.names).json(key)
+    }
+
+    /**
+     * Stores a [checked] model as the first version of the new model [modelId]. When the store has a model under this
+     * identifier already, nothing is changed, and the answer says whether it is the same one: a model whose branch
+     * `main` is still at its first version, with the same content on the same metamodel assets.
+     */
+    fun add(tenantId: String, modelId: String, checked: CheckedModel): AddedModel {
+        require(!checked.blocked) { "A model that breaks a rule of its metamodel is not stored." }
+        val key = ModelKey(tenantId, modelId)
+        return try {
+            provisionModelSeed(store, key, checked.definition, checked.rdf, bundledAssets = checked.bundledAssets, names = checked.modelNames)
+            AddedModel.STORED
+        } catch (failure: EditingFailure) {
+            if (failure.code != "branch_exists") throw failure
+            if (holds(tenantId, modelId, checked)) AddedModel.SAME else AddedModel.ANOTHER
+        }
+    }
+
+    /** Whether the store has the [checked] model under [modelId], and nothing was published to it since it was added. */
+    fun holds(tenantId: String, modelId: String, checked: CheckedModel): Boolean {
+        val key = ModelKey(tenantId, modelId)
+        if (store.model(key) != checked.definition) return false
+        val head = store.branches(key).firstOrNull { it.name == "main" }?.headVersion ?: return false
+        return store.version(key, head)?.let { it.parents.isEmpty() && it.trig == checked.rdf } == true
     }
 
     /**

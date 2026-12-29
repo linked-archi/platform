@@ -629,6 +629,11 @@ class HostedTenantBoundaryIntegrationTest {
             Probe("GET", 200, emptySet()) { it.workspacePath },
             Probe("PATCH", null, emptySet(), body = { encode(mapOf("name" to "Renamed by a guess")) }) { it.workspacePath },
             Probe("GET", 200, emptySet()) { "${it.workspacePath}/models" },
+            Probe("POST", null, emptySet(), body = { newModel() }) { "${it.workspacePath}/models" },
+            // A new model on a metamodel set names the set: only one its own workspace published (PD-16, PD-29).
+            Probe("POST", null, setOf(Leaf.SET), body = {
+                newModel(mapOf("assetBundle" to mapOf("id" to it.bundle, "sha256" to it.pin)))
+            }) { "${it.workspacePath}/models" },
             Probe("GET", 200, emptySet()) { "${it.modelPath}/editing-access" },
             Probe("GET", 200, emptySet()) { "${it.modelPath}/branches" },
             Probe("GET", 200, setOf(Leaf.BRANCH)) { "${it.modelPath}/branches/${it.branch}" },
@@ -741,6 +746,10 @@ class HostedTenantBoundaryIntegrationTest {
             val graphs = listOf("model", "semantic", "views", "provenance")
             return mapOf("modelId" to model, "readRoles" to graphs, "writeRoles" to if (write) graphs else emptyList())
         }
+
+        /** A request that adds a model under an identifier that nothing has. */
+        fun newModel(extra: Map<String, Any> = emptyMap()) = encode(mapOf("id" to "guessed-model", "access" to "members", "rdf" to
+            "<https://example.org/guessed/graph/model> { <https://example.org/guessed/model> a <https://meta.linked.archi/core#Model> . }\n") + extra)
 
         fun report(name: String) = encode(mapOf("name" to name, "assets" to "0".repeat(64), "definition" to mapOf("kind" to "element-list")))
 

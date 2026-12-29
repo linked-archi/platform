@@ -250,7 +250,9 @@ Import readiness and snapshot readiness are separate. A snapshot failure leaves 
 
 ## What is persisted
 
-The hosted service keeps its data in PostgreSQL and in its model store. [Back up and restore](hosted-foundation.md#back-up-and-restore) lists what is in each.
+The hosted service keeps its data in PostgreSQL and in its model store. [Back up and
+restore](hosted-foundation.md#back-up-and-restore) lists what is in each, and [PD-28](decisions.md#pd-28) says what
+belongs where.
 
 The upload prototype keeps its data here:
 

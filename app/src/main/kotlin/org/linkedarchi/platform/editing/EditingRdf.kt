@@ -5,6 +5,7 @@ import java.io.StringReader
 import java.io.StringWriter
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.eclipse.rdf4j.model.BNode
@@ -204,8 +205,14 @@ internal data class ToolResult(val code: Int, val bytes: ByteArray) {
     val text: String get() = bytes.toString(Charsets.UTF_8)
 }
 
+/** A program that [tool] started did not end in time, and was stopped. */
+internal class ToolTimeout : IOException("Editing process timed out")
+
+/** Time that a program started by [tool] has. */
+internal val TOOL_TIME: Duration = Duration.ofSeconds(45)
+
 internal fun tool(directory: Path, command: List<String>, maxBytes: Int = 1024 * 1024,
-                  inheritEnvironment: Boolean = true): ToolResult {
+                  inheritEnvironment: Boolean = true, time: Duration = TOOL_TIME): ToolResult {
     val process = ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).apply {
         environment().apply {
             if (!inheritEnvironment) keys.retainAll(setOf("PATH"))
@@ -226,7 +233,7 @@ internal fun tool(directory: Path, command: List<String>, maxBytes: Int = 1024 *
             }
         }
         try {
-            if (!process.waitFor(45, TimeUnit.SECONDS)) throw IOException("Editing process timed out")
+            if (!process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS)) throw ToolTimeout()
             return ToolResult(process.exitValue(), output.get(2, TimeUnit.SECONDS))
         } finally {
             if (process.isAlive) {

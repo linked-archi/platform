@@ -73,7 +73,7 @@ behind an HTTPS reverse proxy. The models can also be kept in an [RDF4J](https:/
 | To | Read |
 | --- | --- |
 | run the image with your database, your identity provider and your address | [Run the service's image](docs/hosted-foundation.md#run-the-services-image) |
-| bring in a model, and let members change it | [Import a canonical model](docs/hosted-foundation.md#import-a-canonical-model), [Enable hosted editing](docs/hosted-foundation.md#enable-hosted-editing) |
+| bring in a model, and let members change it | [Add a model to a workspace](docs/hosted-foundation.md#add-a-model-to-a-workspace), [Import a canonical model](docs/hosted-foundation.md#import-a-canonical-model), [Enable hosted editing](docs/hosted-foundation.md#enable-hosted-editing) |
 | manage members, and keys for programs | [Manage members and model access](docs/hosted-foundation.md#manage-members-and-model-access), [Give a program a key](docs/hosted-foundation.md#give-a-program-a-key) |
 | connect a Git host | [Connect a hosted Git repository](docs/hosted-foundation.md#connect-a-hosted-git-repository) |
 | back up the data, and restore it | [Back up and restore](docs/hosted-foundation.md#back-up-and-restore) |

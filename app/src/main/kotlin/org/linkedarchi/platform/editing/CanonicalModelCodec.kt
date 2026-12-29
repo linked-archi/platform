@@ -9,6 +9,9 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import java.time.Duration
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import org.linkedarchi.platform.Json
 import org.linkedarchi.platform.RdfStore
 import tools.jackson.databind.JsonNode
@@ -46,21 +49,79 @@ data class InspectedAssetBundle(val id: String, val sha256: String, val metamode
 data class BundledAssetSets(val installed: String, val earlier: List<String>)
 
 /**
+ * A model that the codec read and checked against its metamodel, before anything is stored. A [blocked] model breaks a
+ * rule of its metamodel, and [findings] says where. The list also has warnings, which block nothing.
+ */
+class CheckedModel internal constructor(internal val definition: ModelDefinition, internal val rdf: String,
+                                        internal val bundledAssets: String?, internal val modelNames: List<ModelName>?,
+                                        val blocked: Boolean, val findings: List<Map<String, String>>) {
+    val modelIri: String get() = definition.modelIri
+
+    /** The names the model gives itself, each with its `value` and, when it has one, its `language` (PD-27). */
+    val names: List<Map<String, String>>? get() = modelNames?.map(ModelName::json)
+}
+
+/** A run of the codec that ended without an answer because of the installation's limits, and not because of a fault. */
+private class CodecLimit(val status: Int, val code: String, message: String) : IOException(message)
+
+/**
  * Invokes a locally installed, version-pinned kernel codec with operator-managed assets. [prepare] is called
  * with the identifier of a sealed bundle before the codec reads it, so that its files can be put in place.
+ *
+ * Each run is a Node process of its own. [memoryMegabytes] limits the memory that Node uses for its objects in one run,
+ * and `null` leaves the limit to Node, which takes it from the computer's memory. At most two runs of one codec work at
+ * the same time, so that large models cannot take the memory of the whole computer. A run that finds both places taken
+ * waits for [wait]. A run is stopped after [time].
  */
-class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private val prepare: (String) -> Unit = {}) {
+class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private val memoryMegabytes: Int? = null,
+                          private val time: Duration = TOOL_TIME, private val wait: Duration = Duration.ofSeconds(10),
+                          private val prepare: (String) -> Unit = {}) {
+    init { require(memoryMegabytes == null || memoryMegabytes > 0) { "Invalid memory limit of the model codec." } }
+
+    private val places = Semaphore(PLACES, true)
     private val entry = entry.toRealPath().also { require(Files.isRegularFile(it)) { "Invalid model codec entry point." } }
     private val bundleDirectory = bundleDirectory?.toRealPath()?.also {
         require(Files.isDirectory(it)) { "Invalid model codec bundle directory." }
     }
 
+    /**
+     * Checks a model that is about to be added against its metamodel. Unlike an operator's import, it also returns the
+     * findings of a model that breaks a rule, for the person who has to correct the file.
+     */
+    fun check(trig: String, bundleId: String?, expectedBundleSha256: String?): CheckedModel {
+        val checked = convert(trig, "trig", "trig", bundleId ?: DEFAULT_BUNDLE, expectedBundleSha256, validate = true, reportValidation = true)
+        verifyModel(checked.rdf, checked.definition)
+        val validation = checkNotNull(checked.validation)
+        return CheckedModel(checked.definition, checked.rdf, checked.bundledAssets, checked.names, validation.blocked, validation.findings)
+    }
+
+    /**
+     * Runs the codec on the request file in [work]. Throws [CodecLimit] when no place became free in time, when the run
+     * took too long, and when it ran out of memory.
+     */
+    private fun run(work: Path): ToolResult {
+        if (!places.tryAcquire(wait.toMillis(), TimeUnit.MILLISECONDS))
+            throw CodecLimit(503, "unavailable", "The platform is checking other models. Try again in a minute.")
+        try {
+            val limit = memoryMegabytes?.let { listOf("--max-old-space-size=$it") }.orEmpty()
+            val result = tool(work, listOf("node") + limit + listOf(entry.toString(), REQUEST_FILE),
+                maxBytes = MAX_ANSWER_BYTES, inheritEnvironment = false, time = time)
+            if (result.code in OUT_OF_MEMORY) throw CodecLimit(422, "model_too_large",
+                "The model is too large for this installation: checking it needs more memory than the platform may use.")
+            return result
+        } catch (_: ToolTimeout) {
+            throw CodecLimit(422, "model_too_large",
+                "The model is too large for this installation: the check did not finish in ${time.toSeconds()} seconds.")
+        } finally {
+            places.release()
+        }
+    }
+
     /** Which bundled set this installation reads models with, and which earlier pins it reads as that set. */
     fun describe(): BundledAssetSets = scratch { work ->
-        val requestFile = work.resolve("request.json")
+        val requestFile = work.resolve(REQUEST_FILE)
         Files.writeString(requestFile, Json.encode(mapOf("describe" to true)))
-        val result = tool(work, listOf("node", entry.toString(), requestFile.fileName.toString()),
-            maxBytes = 64 * 1024, inheritEnvironment = false)
+        val result = run(work)
         if (result.code != 0) throw IOException("The model codec exited ${result.code}.")
         try {
             val response = EditingRecords.parse(decodeUtf8(result.bytes))
@@ -82,10 +143,9 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
         require(editingId.matches(bundleId) && bundleId != DEFAULT_BUNDLE) { "Invalid asset bundle identifier." }
         val root = directory.toRealPath().also { require(Files.isDirectory(it)) { "Invalid asset bundle directory." } }
         return scratch { work ->
-            val requestFile = work.resolve("request.json")
+            val requestFile = work.resolve(REQUEST_FILE)
             Files.writeString(requestFile, Json.encode(mapOf("inspect" to true, "bundleId" to bundleId, "bundleDirectory" to root.toString())))
-            val result = tool(work, listOf("node", entry.toString(), requestFile.fileName.toString()),
-                maxBytes = 64 * 1024, inheritEnvironment = false)
+            val result = run(work)
             if (result.code !in setOf(0, 2)) throw IOException("The model codec exited ${result.code}.")
             val response = try { EditingRecords.parse(decodeUtf8(result.bytes)) }
             catch (failure: Exception) { throw IOException("The model codec returned invalid metadata.", failure) }
@@ -124,7 +184,7 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
         return scratch { directory ->
             val inputFile = directory.resolve("input.${extension(inputFormat)}")
             val outputFile = directory.resolve("output.${extension(outputFormat)}")
-            val requestFile = directory.resolve("request.json")
+            val requestFile = directory.resolve(REQUEST_FILE)
             Files.write(inputFile, encodeRdf(input))
             baseline?.let { Files.write(directory.resolve("baseline.trig"), encodeRdf(it)) }
             if (merge != null) {
@@ -151,8 +211,9 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
                 })
             }))
 
-            val result = tool(directory, listOf("node", entry.toString(), requestFile.fileName.toString()),
-                maxBytes = 64 * 1024, inheritEnvironment = false)
+            // The person who sent the model can act on a limit, so its message is part of the answer.
+            val result = try { run(directory) }
+                catch (limit: CodecLimit) { throw EditingFailure(limit.status, limit.code, checkNotNull(limit.message)) }
             if (result.code !in setOf(0, 2)) throw IOException("The model codec exited ${result.code}.")
             val response = try { EditingRecords.parse(decodeUtf8(result.bytes)) }
             catch (failure: Exception) { throw IOException("The model codec returned invalid metadata.", failure) }
@@ -228,7 +289,20 @@ class CanonicalModelCodec(entry: Path, bundleDirectory: Path? = null, private va
 
     private companion object {
         const val DEFAULT_BUNDLE = BUNDLED_ASSETS_ID
+        const val REQUEST_FILE = "request.json"
         const val CHANGES_FILE = "changes.json"
+
+        /** Number of runs that work at the same time. */
+        const val PLACES = 2
+
+        /** Maximum size of the codec's answer, in bytes. The model itself is in a file. */
+        const val MAX_ANSWER_BYTES = 64 * 1024
+
+        /**
+         * Exit codes of a run without enough memory: 134 when Node reaches its own limit and aborts, and 137 when the
+         * system kills the process.
+         */
+        val OUT_OF_MEMORY = setOf(134, 137)
 
         /** Maximum size of the list of changes the codec writes, in bytes: the codec writes no longer list. */
         const val MAX_CHANGES_BYTES = 4 * 1024 * 1024

@@ -3,6 +3,7 @@ package org.linkedarchi.platform.hosted
 import java.io.IOException
 import java.time.Duration
 import java.util.concurrent.Semaphore
+import org.linkedarchi.platform.editing.EditingFailure
 import org.linkedarchi.platform.editing.PublishedModelStore
 import org.linkedarchi.platform.editing.PublishedModelVersion
 import org.slf4j.LoggerFactory
@@ -24,18 +25,19 @@ internal class HostedModelApi(
     private val backends: HostedModelBackends,
     private val git: HostedGitBindings,
     private val assetBundles: PublishedAssetBundles,
+    private val additions: ModelAdditions,
 ) {
     private val turtleExportSlots = Semaphore(2)
 
     /**
      * Lists the workspace's models that the account can read. Each has the names that the model gives itself at the head
-     * of `main`, so that a person can tell the models apart (PD-27).
+     * of `main`, so that a person can tell the models apart (PD-27). `add` says whether the account can add a model (PD-29).
      */
     @GetMapping("/workspaces/{workspaceId}/models")
     fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, principal: HostedPrincipal): Map<String, Any> {
-        workspaces.find(tenantId, workspaceId, principal) ?: missing()
+        val membership = workspaces.find(tenantId, workspaceId, principal) ?: missing()
         val started = System.nanoTime()
-        return mapOf("models" to registry.list(tenantId, workspaceId, principal).map { binding ->
+        return mapOf("add" to additions.offers(membership.role, principal), "models" to registry.list(tenantId, workspaceId, principal).map { binding ->
             buildMap {
                 put("id", binding.id)
                 put("workspaceId", binding.workspaceId)
@@ -198,10 +200,18 @@ internal class HostedModelApi(
             read(store, binding)
         } catch (failure: ResponseStatusException) {
             throw failure
+        } catch (failure: EditingFailure) {
+            // A model that is too large to export, or a codec that is busy: the message says which.
+            if (failure.code !in setOf("model_too_large", "unavailable")) throw unavailable(failure)
+            throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, failure.message)
         } catch (failure: Exception) {
-            logger.warn("Published model read failed ({})", failure.javaClass.simpleName)
-            throw unavailable()
+            throw unavailable(failure)
         }
+    }
+
+    private fun unavailable(failure: Exception): ResponseStatusException {
+        logger.warn("Published model read failed ({})", failure.javaClass.simpleName)
+        return unavailable()
     }
 
     private companion object {

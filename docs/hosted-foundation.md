@@ -191,9 +191,9 @@ and on pushes to `main`.
 
 ## Back up and restore
 
-The data of an installation is in two places, and each names what the other holds. The database has the workspaces
-with their members and access, and an audit trail that names versions and reviews. The model store has those versions
-and reviews. So a backup is a copy of both, made while the service is stopped.
+The data of an installation is in two places ([PD-28](decisions.md#pd-28)), and each names what the other holds. The
+database has the workspaces with their members and access, and an audit trail that names versions and reviews. The model
+store has those versions and reviews. So a backup is a copy of both, made while the service is stopped.
 
 | What | Where it is | What it holds |
 | --- | --- | --- |
@@ -268,7 +268,8 @@ model's branches are those of the backup.
 | `GET /api/v1/tenants/{tenantId}/workspaces` | Workspace list restricted to current memberships |
 | `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Workspace metadata and the caller's role, or 404 |
 | `PATCH /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Rename with `{"name":"Architecture"}` as a workspace administrator |
-| `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models` | The workspace's models that the caller can read, each with its identifier, its IRI and [its names](#bind-published-models-to-workspaces) |
+| `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models` | The workspace's models that the caller can read, each with its identifier, its IRI and [its names](#bind-published-models-to-workspaces). `add` says whether the caller can add one |
+| `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models` | As a workspace administrator: [add a model](#add-a-model-to-a-workspace), with the access to it |
 | `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | As a workspace administrator: the members, their roles, model grants, verified addresses and last sign-in, and pending invitations, with the list's revision |
 | `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | Add an account of the administrator's issuer, with its role and grants |
 | `PUT /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/{memberId}` | Replace a member's role and grants |
@@ -340,10 +341,10 @@ workspace membership check.
 | `/rdf` | `application/trig` | Exact stored UTF-8 bytes with the original logical graph IRIs |
 | `/turtle` | `text/turtle` | Canonical la-gram Turtle, serialized using the version's stored asset pin, or the installed bundled assets for a version pinned to [those of an earlier kernel](#take-a-newer-kernel) |
 
-The codec setting enables Turtle export. The bundle directory is needed for sealed extensions. `/turtle`
-returns 503 when the codec or stored bundle pin is unavailable or two exports are already running on the
-service instance. TriG remains available from its store. Reimport Turtle with the original sealed extension
-bundle if the model uses one.
+The codec setting enables Turtle export. The bundle directory is needed for sealed extensions. `/turtle` returns 503
+when the codec or stored bundle pin is unavailable, when two exports are already running on the service instance, and
+when the model is beyond [the codec's limits](#limits-of-a-model). TriG remains available from its store. Reimport
+Turtle with the original sealed extension bundle if the model uses one.
 
 A version that pins a sealed extension bundle also answers that bundle, so that a client can load the
 metamodel the version was validated with. The accounts that read the version read it, including an account
@@ -380,7 +381,69 @@ make qualify-hosted-models \
   LA_GRAM_GIT_CLI=/path/to/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
 ```
 
+## Add a model to a workspace
+
+An administrator of a workspace adds a model with one request, without an operator and without SQL
+([PD-29](decisions.md#pd-29)). The installation needs the codec and a model store in its
+[settings](#bind-published-models-to-workspaces). The list of the workspace's models then has `add: true` for its
+administrators.
+
+```http
+POST /api/v1/tenants/example/workspaces/architecture/models
+
+{"id": "shop", "rdf": "<the model as TriG>", "access": "members"}
+```
+
+- **`id`** is the model's identifier, which is part of its address. It has up to 128 letters, digits, hyphens and
+  underscores, is unique in the tenant, and stays as it is.
+- **`rdf`** is the complete model as TriG, with its four named graphs, as a version's `/rdf` gives it. Each resource
+  needs an IRI: a model with blank nodes is refused.
+- **`access`** says who can open the model. With `members`, every member and every pending invitation gets access. All
+  of them read the whole model, and editors, curators and administrators also change it. With `self`, only the
+  administrator who adds it gets access. A service principal gets none in either case. The access is changed later
+  under [Manage members and model access](#manage-members-and-model-access), and someone who joins later is given
+  theirs there.
+- **`assetBundle`** names a [metamodel set](#publish-a-metamodel-set-for-a-workspace) that this workspace has published,
+  by its `id` and `sha256`, for a model in the language of that set. Leave it out for a model in a bundled language.
+
+The platform checks the model before it stores anything. A model that breaks a rule of its language is refused with
+HTTP 422 and the `findings`, because every later change would be refused until all of them are corrected. Warnings do
+not stop it. An added model can be edited at once.
+
+You can send the same request again when an answer was lost. The platform answers 200 if the model is there and nobody
+has changed it since, and it completes an addition that was interrupted. If another model has the identifier, the answer
+is 409 `model_exists`. The audit log records each addition of a model that passed the check as `workspace.model.add`.
+
+An installation with one model store keeps new models there. With both, they go to Git, unless
+`linked-archi.models.new-models` is set to `rdf4j`.
+
+### Limits of a model
+
+| Limit | Value |
+| --- | --- |
+| Size of a model that is added | 32 MiB as TriG |
+| Statements in a model | 500,000 |
+| Time for one run of the codec | 45 seconds |
+| Memory for one run of the codec | 1,024 MB, or what `linked-archi.models.codec-memory` says, 256 or more |
+| Runs of the codec at the same time | 2. A third one waits for 10 seconds, and is then refused with 503 |
+| Models that are added at the same time | 1 |
+
+The codec runs each time a model is added, changed or merged, when it is exported as Turtle, and when a metamodel set is
+published or checked. The time is the limit that a growing model reaches first. In a Linux container on a laptop, the
+check of a model of 51,000 statements took 4 seconds, and one of 204,000 statements took 28 seconds, with two of them
+running at once. A model that needs more time or more memory is refused with 422 `model_too_large`, and the message says
+which of the two it was.
+
+The memory limit is for the objects that the codec holds, and it keeps a large model from taking the memory of the whole
+computer. A run on the model of 204,000 statements took 1 GB in all. Leave room for two such runs beside the service. A
+reverse proxy has to wait for the answer: give it 120 seconds for this request and for the requests of the
+[Editing API](../contracts/openapi-editing.json).
+
 ## Import a canonical model
+
+An operator imports a model on the server for an installation without the codec in its settings, for a model as Turtle,
+and to place a model in a store before anyone signs in. In the other cases, an administrator
+[adds the model](#add-a-model-to-a-workspace) with a request.
 
 Build the codec from the platform checkout with Node.js 22 or later. Keep its `node_modules` beside `dist`
 when placing it on the operator or hosted service machine. The package lock pins `@linked.archi/kernel@0.1.17`
@@ -933,8 +996,8 @@ Removing a member from its last workspace clears both, and an account that belon
 not recorded. Invitations are recorded as `workspace.invitation.create`, `workspace.invitation.revoke`
 and `workspace.invitation.accept` audit events, which name the invitation and not its address.
 
-Enabling editing on a model, requiring grants on it and binding it to a workspace remain operator
-settings.
+An operator enables editing on an [imported model](#import-a-canonical-model), requires grants on it and binds it to a
+workspace. A model that an administrator [adds](#add-a-model-to-a-workspace) needs none of that.
 
 ### Give a program a key
 
