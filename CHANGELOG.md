@@ -5,6 +5,12 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
+## 0.1.4 — 2026-12-30
+
+An administrator can turn editing on for a model, or remove a model, on the screen, and a model can get another name.
+There is nothing to change in your installation: take the release as an
+[upgrade](docs/releases.md#upgrade-an-installation).
+
 ### Added
 
 - **Turn editing on from the Workspace.** An administrator of a workspace can turn editing on under **Administration →
@@ -24,7 +30,15 @@ What changes for those who run the platform, work in it or build on it.
 ### Good to know
 
 - **The release adds columns to the database.** You can go back to 0.1.3 without a backup. 0.1.3 does not know that a
-  model was removed, so it shows the model again to those who had access.
+  model was removed, so it shows the model again to those who had access. When it starts, it writes one warning to its
+  log, because the database is newer than it expects.
+- **Work through a Git host still needs a newer la-gram than its release 0.6.0**, which has an earlier kernel than the
+  platform. Until la-gram 0.7.0 is released, use its [alpha](https://app.linked.archi/la-gram-alpha/), which is built
+  from its `main` branch.
+- **What the release was tested with:** PostgreSQL 18.7, RDF4J 6.1.0, Keycloak 26.8.3 as the starter's identity
+  provider, Metamodel Studio 0.3.4, and la-gram's `main` branch at
+  [`fa4586c`](https://github.com/linked-archi/la-gram/commit/fa4586c2cbf0cc478bdc78ecc06b9a7d834f3f53), which has the
+  platform's kernel, 0.1.17.
 
 ## 0.1.3 — 2026-12-30
 
