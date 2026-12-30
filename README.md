@@ -50,7 +50,7 @@ You need Docker with Compose v2, and the ports 8080 and 8081 free. These command
 run it:
 
 ```sh
-version=0.1.3
+version=0.1.4
 curl -fL "https://github.com/linked-archi/platform/releases/download/v$version/linked-archi-starter-$version.tar.gz" | tar -xz
 cd "linked-archi-starter-$version"
 docker compose up --wait
