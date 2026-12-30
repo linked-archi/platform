@@ -5,6 +5,12 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
+## 0.1.3 — 2026-12-30
+
+An administrator can add a model on the screen, from a file or as an empty model. Take the release as an
+[upgrade](docs/releases.md#upgrade-an-installation). If a reverse proxy stands in front of your platform, check its
+limits first: see *Good to know*.
+
 ### Added
 
 - **Add a model from the Workspace.** An administrator of a workspace can now add a model under **Administration →
@@ -29,6 +35,22 @@ What changes for those who run the platform, work in it or build on it.
   `model_too_large` with the reason. Until now it was 503, without one.
 - **Exported CSV files open in Excel with the right letters.** They now start with a byte order mark, which Excel needs
   to read accented letters. A program that reads these files has to skip the mark.
+
+### Good to know
+
+- **A reverse proxy can refuse a model before the platform sees it.** nginx, for example, lets 1 MiB through unless you
+  set `client_max_body_size`. Until you raise the limit, larger models cannot be added on the screen. The form then says
+  that the platform did not say whether it added the model, and sending it again does not help. Everything else works
+  as before.
+- **You can go back to 0.1.2 without a backup.** The tables of the database and the kernel, 0.1.17, are the same. The
+  models that you have added stay, and 0.1.2 reads and changes them like the others.
+- **Work through a Git host still needs a newer la-gram than its release 0.6.0**, which has an earlier kernel than the
+  platform. Until la-gram 0.7.0 is released, use its [alpha](https://app.linked.archi/la-gram-alpha/), which is built
+  from its `main` branch.
+- **What the release was tested with:** PostgreSQL 18.7, RDF4J 6.1.0, Keycloak 26.8.3 as the starter's identity
+  provider, Metamodel Studio 0.3.4, and la-gram's `main` branch at
+  [`f59049e`](https://github.com/linked-archi/la-gram/commit/f59049ef7a9da92627feca3e24b9c982e5c28481), which has the
+  platform's kernel, 0.1.17.
 
 ## 0.1.2 — 2026-12-29
 
