@@ -58,6 +58,7 @@ internal class HostedPublicationReconciliation(private val jdbc: JdbcClient, pri
     @Transactional
     fun reconcile(attempt: PendingPublication) {
         // Share the live publication lock and skip a model currently being written by another request or host.
+        // A removed model is reconciled too, because the publication happened before the removal (PD-30).
         val binding = jdbc.sql("""
             SELECT backend, model_iri FROM hosted_model_bindings
              WHERE tenant_id = :tenant AND model_id = :model AND workspace_id = :workspace

@@ -64,10 +64,16 @@ class HostedPublicationRecoveryIntegrationTest {
                 db(postgres).use {
                     resumeAudit(it)
                     mutate(it, "UPDATE workspaces SET review_policy = 'optional' WHERE tenant_id = ? AND id = ?", TENANT, WORKSPACE)
+                    // The outcome is recorded for a model that was removed after the publication, too (PD-30).
+                    for (model in models) mutate(it, """UPDATE hosted_model_bindings
+                        SET removed_at = CURRENT_TIMESTAMP, removed_by_issuer = ?, removed_by_subject = 'admin'
+                        WHERE tenant_id = ? AND model_id = ?""", issuer.issuerUri, TENANT, model.id)
                 }
                 start(postgres, issuer, *properties).use { app ->
                     for ((model, proof) in proofs) db(postgres).use { db ->
                         assertEquals(proof.afterRecovery, awaitRecovery(db, model, proof.review))
+                        mutate(db, """UPDATE hosted_model_bindings SET removed_at = NULL, removed_by_issuer = NULL, removed_by_subject = NULL
+                            WHERE tenant_id = ? AND model_id = ?""", TENANT, model.id)
                     }
                     val recovery = app.getBean(HostedPublicationRecovery::class.java)
                     recovery.runBatch()

@@ -634,6 +634,10 @@ class HostedTenantBoundaryIntegrationTest {
             Probe("POST", null, setOf(Leaf.SET), body = {
                 newModel(mapOf("assetBundle" to mapOf("id" to it.bundle, "sha256" to it.pin)))
             }) { "${it.workspacePath}/models" },
+            Probe("PATCH", null, setOf(Leaf.GRANT), body = { encode(mapOf("editingEnabled" to true)) }) {
+                "${it.workspacePath}/models/${it.grant}"
+            },
+            Probe("DELETE", null, setOf(Leaf.GRANT)) { "${it.workspacePath}/models/${it.grant}" },
             Probe("GET", 200, emptySet()) { "${it.modelPath}/editing-access" },
             Probe("GET", 200, emptySet()) { "${it.modelPath}/branches" },
             Probe("GET", 200, setOf(Leaf.BRANCH)) { "${it.modelPath}/branches/${it.branch}" },

@@ -284,7 +284,7 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
         val current = open(tenantId, workspaceId, principal, revision, null)
         val member = current.members.firstOrNull { it.id == memberId } ?: missingMember()
         requireAdministrator(current, member, null)
-        replaceGrants(tenantId, workspaceId, member.principal, emptyList())
+        replaceGrants(tenantId, workspaceId, member.principal, emptyList(), leaving = true)
         jdbc.sql("""
             DELETE FROM workspace_memberships
              WHERE tenant_id = :tenantId AND workspace_id = :workspaceId AND issuer = :issuer AND subject = :subject
@@ -336,14 +336,14 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
     private fun read(tenantId: String, workspaceId: String): MemberDirectory {
         val models = jdbc.sql("""
             SELECT model_id, editing_enabled, require_graph_grants FROM hosted_model_bindings
-             WHERE tenant_id = :tenantId AND workspace_id = :workspaceId ORDER BY model_id
+             WHERE tenant_id = :tenantId AND workspace_id = :workspaceId AND removed_at IS NULL ORDER BY model_id
         """.trimIndent()).param("tenantId", tenantId).param("workspaceId", workspaceId)
             .query { row, _ -> MemberModel(row.getString(1), row.getBoolean(2), row.getBoolean(3)) }.list()
         val grants = jdbc.sql("""
             SELECT g.issuer, g.subject, g.model_id, g.read_roles, g.write_roles
               FROM hosted_model_graph_grants g
               JOIN hosted_model_bindings b ON b.tenant_id = g.tenant_id AND b.model_id = g.model_id
-             WHERE b.tenant_id = :tenantId AND b.workspace_id = :workspaceId ORDER BY g.model_id
+             WHERE b.tenant_id = :tenantId AND b.workspace_id = :workspaceId AND b.removed_at IS NULL ORDER BY g.model_id
         """.trimIndent()).param("tenantId", tenantId).param("workspaceId", workspaceId)
             .query { row, _ ->
                 HostedPrincipal(row.getString(1), row.getString(2)) to
@@ -361,12 +361,12 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
                 WorkspaceMember(principal, row.getString(3), grants[principal].orEmpty(),
                     row.getString(4), row.getObject(5, OffsetDateTime::class.java)?.let(::instant))
             }.list()
-        // A grant on a model no longer bound to the workspace is not shown and is not given on acceptance.
+        // A grant on a model that is removed or no longer bound to the workspace is not shown and is not given on acceptance.
         val invitationGrants = jdbc.sql("""
             SELECT CAST(ig.invitation_id AS text), ig.model_id, ig.read_roles, ig.write_roles
               FROM workspace_invitation_grants ig
               JOIN hosted_model_bindings b ON b.tenant_id = ig.tenant_id AND b.model_id = ig.model_id
-               AND b.workspace_id = ig.workspace_id
+               AND b.workspace_id = ig.workspace_id AND b.removed_at IS NULL
              WHERE ig.tenant_id = :tenantId AND ig.workspace_id = :workspaceId ORDER BY ig.model_id
         """.trimIndent()).param("tenantId", tenantId).param("workspaceId", workspaceId)
             .query { row, _ -> row.getString(1) to MemberGrant(row.getString(2), roles(row.getArray(3)), roles(row.getArray(4))) }
@@ -392,12 +392,18 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
             throw MemberFailure(409, "last_administrator", "A workspace keeps at least one administrator.")
     }
 
-    private fun replaceGrants(tenantId: String, workspaceId: String, member: HostedPrincipal, grants: List<MemberGrant>) {
+    /**
+     * Replaces the member's access to the workspace's models. Access to a removed model is not shown to an administrator,
+     * so it stays as it is and is there again when an operator brings the model back (PD-30). For a member who is
+     * [leaving] the workspace, that access goes too.
+     */
+    private fun replaceGrants(tenantId: String, workspaceId: String, member: HostedPrincipal, grants: List<MemberGrant>,
+                              leaving: Boolean = false) {
         jdbc.sql("""
             DELETE FROM hosted_model_graph_grants g USING hosted_model_bindings b
              WHERE b.tenant_id = g.tenant_id AND b.model_id = g.model_id
                AND g.tenant_id = :tenantId AND b.workspace_id = :workspaceId AND g.issuer = :issuer AND g.subject = :subject
-        """.trimIndent()).scope(tenantId, workspaceId, member).update()
+        """.trimIndent() + if (leaving) "" else " AND b.removed_at IS NULL").scope(tenantId, workspaceId, member).update()
         for (grant in grants) jdbc.sql("""
             INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
             VALUES (:tenantId, :modelId, :issuer, :subject, string_to_array(:readRoles, ','), string_to_array(:writeRoles, ','))
@@ -407,28 +413,30 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
     }
 
     /**
-     * Gives access to a model that is being added, in the caller's transaction. Without [only], every member and every
-     * open invitation gets it: each reads the whole model, and those whose role changes models also change it. With
-     * [only], that member alone gets it. A service principal gets no access, because an administrator gives a program
-     * each of its models (PD-23, PD-29).
+     * Gives access to a model that is being added or that can be edited from now on, in the caller's transaction. Without
+     * [only], every member and every open invitation gets it: each reads the whole model, and those whose role changes
+     * models also change it. With [only], that member alone gets it. Whoever has a grant for the model already keeps
+     * that grant. A service principal gets no access, because an administrator gives a program each of its models
+     * (PD-23, PD-29, PD-30).
      */
-    internal fun grantNewModel(tenantId: String, workspaceId: String, modelId: String, only: HostedPrincipal?) {
+    internal fun grantModel(tenantId: String, workspaceId: String, modelId: String, only: HostedPrincipal?) {
         fun JdbcClient.StatementSpec.model() = param("tenantId", tenantId).param("workspaceId", workspaceId)
             .param("modelId", modelId).param("roles", hostedGraphRoles.joinToString(","))
         val members = jdbc.sql("""
             INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
-            SELECT m.tenant_id, :modelId, m.issuer, m.subject, string_to_array(:roles, ','), $NEW_MODEL_WRITE_ROLES
+            SELECT m.tenant_id, :modelId, m.issuer, m.subject, string_to_array(:roles, ','), $GRAPHS_CHANGED_BY_ROLE
               FROM workspace_memberships m
              WHERE m.tenant_id = :tenantId AND m.workspace_id = :workspaceId AND m.issuer <> '$SERVICE_PRINCIPAL_ISSUER'
-        """.trimIndent() + if (only == null) "" else " AND m.issuer = :issuer AND m.subject = :subject").model()
+        """.trimIndent() + (if (only == null) "" else " AND m.issuer = :issuer AND m.subject = :subject") + " ON CONFLICT DO NOTHING").model()
         if (only == null) members.update()
         else members.param("issuer", only.issuer).param("subject", only.subject).update()
         if (only == null) jdbc.sql("""
             INSERT INTO workspace_invitation_grants (tenant_id, workspace_id, invitation_id, model_id, read_roles, write_roles)
-            SELECT m.tenant_id, m.workspace_id, m.id, :modelId, string_to_array(:roles, ','), $NEW_MODEL_WRITE_ROLES
+            SELECT m.tenant_id, m.workspace_id, m.id, :modelId, string_to_array(:roles, ','), $GRAPHS_CHANGED_BY_ROLE
               FROM workspace_invitations m
              WHERE m.tenant_id = :tenantId AND m.workspace_id = :workspaceId
                AND m.accepted_at IS NULL AND m.revoked_at IS NULL AND m.expires_at > CURRENT_TIMESTAMP
+            ON CONFLICT DO NOTHING
         """.trimIndent()).model().update()
     }
 
@@ -455,8 +463,8 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
         param("tenantId", tenantId).param("workspaceId", workspaceId).param("issuer", principal.issuer).param("subject", principal.subject)
 
     private companion object {
-        /** The graphs of a new model that the member or the invitation in the row `m` changes, by its role. */
-        const val NEW_MODEL_WRITE_ROLES =
+        /** The graphs of a model that the member or the invitation in the row `m` changes, by its role. */
+        const val GRAPHS_CHANGED_BY_ROLE =
             "CASE WHEN m.role IN ('editor', 'curator', 'administrator') THEN string_to_array(:roles, ',') ELSE ARRAY[]::text[] END"
 
         fun missingMember(): Nothing = throw MemberFailure(404, "not_found", "The requested resource was not found.")

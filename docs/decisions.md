@@ -42,6 +42,7 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-27](#pd-27) | Models are listed by the names they give themselves, which each version records | Accepted, 2026-12-28 | — |
 | [PD-28](#pd-28) | The database keeps settings, access and what people say about a model; the model keeps the architecture | Accepted, 2026-12-29 | — |
 | [PD-29](#pd-29) | An administrator adds a model with one checked request that can be repeated | Accepted, 2026-12-29 | — |
+| [PD-30](#pd-30) | An administrator turns editing on for a model and removes one, and a removed model keeps its data | Accepted, 2026-12-30 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -1237,3 +1238,49 @@ a few large models could take the memory of the whole computer.
   access to a model.
 - *Store the model first, and the row after it*: an addition that the database then refuses, for example because another
   workspace has the identifier, would leave its model in the store.
+
+## PD-30 An administrator turns editing on for a model and removes one, and a removed model keeps its data {#pd-30}
+
+**Status:** Accepted, 2026-12-30.
+
+**Context.** An administrator could add a model ([PD-29](#pd-29)), and still needed an operator with SQL for two things.
+A model that an operator had imported could not be edited until the operator turned editing on and wrote a grant for each
+member. And nobody could remove a model that was added by mistake. The database keeps the access to a model and its
+shared report definitions with the model's row and deletes them together with it, while the versions are in the model
+store.
+
+**Decision.**
+
+- **An administrator of a workspace turns editing on with one request.** A model that can be edited is open only to those
+  who have a grant for it. So if the model was open to every member until then, each member and each pending invitation
+  gets a grant, as the role allows. Whoever has a grant already keeps it. If the model required grants before, no grant
+  changes.
+- **An administrator removes a model with one request, and its data stays.** The row of the model records when it was
+  removed and by whom. Every request treats a removed model as one that does not exist. Its versions, its grants and its
+  report definitions stay, so an operator can bring the model back as it was.
+- **The identifier of a removed model stays taken.** Otherwise a new model would meet the versions of the old one in the
+  store.
+- **Two models cannot be removed.** One is a model that the installation's settings connect to a Git repository, because
+  people may still push to that repository. The other is the only model of the workspace that the administrator can open,
+  because the Workspace opens Administration from a model.
+- **A service principal can do neither** ([PD-23](#pd-23)). The audit log records both.
+- **A model is renamed by a change to the model.** Its name is a statement in it ([PD-27](#pd-27)), so there is no request
+  for that.
+
+**Consequences.**
+
+- Migration V12 adds three columns to the table of the models. An earlier release does not know them: it shows a removed
+  model again to those who have access to it.
+- A change to a member's access leaves that member's grants for removed models as they are. When a member leaves the
+  workspace, those grants are deleted with the others.
+- Someone who joins while a model is removed has no access to it when it comes back, until an administrator gives it.
+- A removed model still takes up space in its store.
+- An operator still turns editing off, connects a model to Git and names the branch for an imported source.
+
+**Alternatives.**
+
+- *Delete the model*: a mistake could only be undone from a backup, which also brings back everything else as it was then.
+- *Let an administrator bring a model back*: it needs a list of the removed models on the screen. It can be added later,
+  because nothing is lost meanwhile.
+- *Turn editing on for every model at the start of a new release*: it would change who can open and change a model without
+  anybody asking for it.

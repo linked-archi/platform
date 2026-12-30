@@ -268,8 +268,10 @@ model's branches are those of the backup.
 | `GET /api/v1/tenants/{tenantId}/workspaces` | Workspace list restricted to current memberships |
 | `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Workspace metadata and the caller's role, or 404 |
 | `PATCH /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Rename with `{"name":"Architecture"}` as a workspace administrator |
-| `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models` | The workspace's models that the caller can read, each with its identifier, its IRI and [its names](#bind-published-models-to-workspaces). `add` says whether the caller can add one |
+| `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models` | The workspace's models that the caller can read, each with its identifier, its IRI and [its names](#bind-published-models-to-workspaces). `add` says whether the caller can add one, and `manage` whether the caller can turn editing on and remove one |
 | `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models` | As a workspace administrator: [add a model](#add-a-model-to-a-workspace), with the access to it |
+| `PATCH /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models/{modelId}` | As a workspace administrator: [turn editing on](#turn-editing-on-or-remove-a-model) with `{"editingEnabled":true}` |
+| `DELETE /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models/{modelId}` | As a workspace administrator: [remove a model](#turn-editing-on-or-remove-a-model), and keep its data |
 | `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | As a workspace administrator: the members, their roles, model grants, verified addresses and last sign-in, and pending invitations, with the list's revision |
 | `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | Add an account of the administrator's issuer, with its role and grants |
 | `PUT /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/{memberId}` | Replace a member's role and grants |
@@ -428,6 +430,56 @@ is 409 `model_exists`. The audit log records each addition of a model that passe
 
 An installation with one model store keeps new models there. With both, they go to Git, unless
 `linked-archi.models.new-models` is set to `rdf4j`.
+
+### Turn editing on, or remove a model
+
+An administrator of a workspace does both with a request, for each of the workspace's models, also for one that the
+administrator cannot open ([PD-30](decisions.md#pd-30)). The Workspace does not have these actions yet. The list of the
+workspace's models has `manage: true` for those who can. A service principal can do neither.
+
+```http
+PATCH /api/v1/tenants/example/workspaces/architecture/models/shop
+
+{"editingEnabled": true}
+```
+
+**Turning editing on** is needed for a model that an operator has imported. An added model can be edited from the start.
+The installation needs the codec. A model that can be edited is open only to those who have a grant for it, so the
+request also writes grants:
+
+- If the model was open to every member until now, each member and each pending invitation gets access. All of them read
+  the whole model, and editors, curators and administrators also change it.
+- A member or an invitation that has a grant for the model keeps it as it is, also one that denies the model.
+- If the model already required grants, nobody's access changes. Give the editors write access under
+  [Manage members and model access](#manage-members-and-model-access).
+- A service principal gets no access.
+
+```http
+DELETE /api/v1/tenants/example/workspaces/architecture/models/shop
+```
+
+**Removing a model** hides it from everybody at once, also from the administrators. The platform keeps its versions, the
+access to it and its shared report definitions, and its identifier stays taken. The request is refused with 409:
+
+- `model_connected_to_git`, if the settings connect the model to a [Git repository](#connect-a-hosted-git-repository). Take
+  the model out of `linked-archi.git.repositories` and restart the service first.
+- `last_model`, if the administrator cannot open another model of the workspace. The Workspace opens Administration from
+  a model, so nobody could add a model there again.
+
+An operator brings a removed model back in the database:
+
+```sql
+SELECT workspace_id, model_id, removed_at FROM hosted_model_bindings
+WHERE tenant_id = 'example' AND removed_at IS NOT NULL;
+
+UPDATE hosted_model_bindings
+SET removed_at = NULL, removed_by_issuer = NULL, removed_by_subject = NULL
+WHERE tenant_id = 'example' AND model_id = 'shop';
+```
+
+Everybody who had access and is still a member has it again. Someone who joined meanwhile gets access under
+[Manage members and model access](#manage-members-and-model-access). The audit log records the two requests as
+`workspace.model.update` and `workspace.model.remove`.
 
 ### Limits of a model
 
@@ -838,9 +890,11 @@ revision defines, and merges between branches on either revision.
 ## Enable hosted editing
 
 Configure the same model codec used for import and export. Hosted bindings are read-only by default.
-Enable writes for a platform-owned model after assigning explicit graph grants to the workspace members
-who should use it. For example, grant an existing editor read access to all four roles and write access
-to the three roles they maintain. The member's workspace role still determines permitted operations.
+A workspace administrator [turns editing on](#turn-editing-on-or-remove-a-model) with a request, which gives every
+member the access that the role allows. An operator can do it in the database instead, for example to give access to
+some of the members only. Assign explicit graph grants to the members who should use the model first. For
+example, grant an existing editor read access to all four roles and write access to the three roles they
+maintain. The member's workspace role still determines permitted operations.
 
 ```sql
 BEGIN;

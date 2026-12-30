@@ -148,7 +148,7 @@ class ServicePrincipals(private val jdbc: JdbcClient) {
             RETURNING CAST(id AS text)
         """.trimIndent()).param("tenantId", tenantId).param("id", target.id)
             .param("issuer", principal.issuer).param("subject", principal.subject).query(String::class.java).list().filterNotNull().sorted()
-        replaceGrants(tenantId, workspaceId, target.principal, emptyList())
+        replaceGrants(tenantId, workspaceId, target.principal, emptyList(), leaving = true)
         jdbc.sql("""
             DELETE FROM workspace_memberships
              WHERE tenant_id = :tenantId AND workspace_id = :workspaceId AND issuer = :issuer AND subject = :subject
@@ -261,14 +261,14 @@ class ServicePrincipals(private val jdbc: JdbcClient) {
     private fun read(tenantId: String, workspaceId: String): ServicePrincipalDirectory {
         val models = jdbc.sql("""
             SELECT model_id, editing_enabled, require_graph_grants FROM hosted_model_bindings
-             WHERE tenant_id = :tenantId AND workspace_id = :workspaceId ORDER BY model_id
+             WHERE tenant_id = :tenantId AND workspace_id = :workspaceId AND removed_at IS NULL ORDER BY model_id
         """.trimIndent()).param("tenantId", tenantId).param("workspaceId", workspaceId)
             .query { row, _ -> MemberModel(row.getString(1), row.getBoolean(2), row.getBoolean(3)) }.list()
         val grants = jdbc.sql("""
             SELECT g.subject, g.model_id, g.read_roles, g.write_roles
               FROM hosted_model_graph_grants g
               JOIN hosted_model_bindings b ON b.tenant_id = g.tenant_id AND b.model_id = g.model_id
-             WHERE b.tenant_id = :tenantId AND b.workspace_id = :workspaceId AND g.issuer = '$SERVICE_PRINCIPAL_ISSUER'
+             WHERE b.tenant_id = :tenantId AND b.workspace_id = :workspaceId AND b.removed_at IS NULL AND g.issuer = '$SERVICE_PRINCIPAL_ISSUER'
              ORDER BY g.model_id
         """.trimIndent()).param("tenantId", tenantId).param("workspaceId", workspaceId)
             .query { row, _ -> row.getString(1) to MemberGrant(row.getString(2), roles(row.getArray(3)), roles(row.getArray(4))) }
@@ -303,12 +303,14 @@ class ServicePrincipals(private val jdbc: JdbcClient) {
         return ServicePrincipalDirectory(models, principals)
     }
 
-    private fun replaceGrants(tenantId: String, workspaceId: String, member: HostedPrincipal, grants: List<MemberGrant>) {
+    /** Replaces the grants as those of a member, whose access to removed models stays until they leave (PD-30). */
+    private fun replaceGrants(tenantId: String, workspaceId: String, member: HostedPrincipal, grants: List<MemberGrant>,
+                              leaving: Boolean = false) {
         jdbc.sql("""
             DELETE FROM hosted_model_graph_grants g USING hosted_model_bindings b
              WHERE b.tenant_id = g.tenant_id AND b.model_id = g.model_id
                AND g.tenant_id = :tenantId AND b.workspace_id = :workspaceId AND g.issuer = :issuer AND g.subject = :subject
-        """.trimIndent()).scope(tenantId, workspaceId, member).update()
+        """.trimIndent() + if (leaving) "" else " AND b.removed_at IS NULL").scope(tenantId, workspaceId, member).update()
         for (grant in grants) jdbc.sql("""
             INSERT INTO hosted_model_graph_grants (tenant_id, model_id, issuer, subject, read_roles, write_roles)
             VALUES (:tenantId, :modelId, :issuer, :subject, string_to_array(:readRoles, ','), string_to_array(:writeRoles, ','))

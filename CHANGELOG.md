@@ -5,6 +5,20 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
+### Added
+
+- **Turn editing on with a request.** An administrator of a workspace can turn editing on for a model that an operator has
+  imported, without SQL. If the model was open to every member, each of them keeps access to it, and those whose role
+  allows it can change it. The Workspace does not have the button yet.
+- **Remove a model with a request.** The model is hidden from everybody. The platform keeps its data, and an operator can
+  bring it back. See [Turn editing on, or remove a model](docs/hosted-foundation.md#turn-editing-on-or-remove-a-model).
+  The Workspace does not have the button yet.
+
+### Good to know
+
+- **The release adds columns to the database.** You can go back to 0.1.3 without a backup. 0.1.3 does not know that a
+  model was removed, so it shows the model again to those who had access.
+
 ## 0.1.3 — 2026-12-30
 
 An administrator can add a model on the screen, from a file or as an empty model. Take the release as an
