@@ -31,13 +31,15 @@ internal class HostedModelApi(
 
     /**
      * Lists the workspace's models that the account can read. Each has the names that the model gives itself at the head
-     * of `main`, so that a person can tell the models apart (PD-27). `add` says whether the account can add a model (PD-29).
+     * of `main`, so that a person can tell the models apart (PD-27). `add` says whether the account can add a model
+     * (PD-29), and `manage` whether it can turn editing on for a model and remove one (PD-30).
      */
     @GetMapping("/workspaces/{workspaceId}/models")
     fun list(@PathVariable tenantId: String, @PathVariable workspaceId: String, principal: HostedPrincipal): Map<String, Any> {
         val membership = workspaces.find(tenantId, workspaceId, principal) ?: missing()
         val started = System.nanoTime()
-        return mapOf("add" to additions.offers(membership.role, principal), "models" to registry.list(tenantId, workspaceId, principal).map { binding ->
+        val manage = managesMembers(membership.role) && !principal.isService
+        return mapOf("add" to additions.offers(membership.role, principal), "manage" to manage, "models" to registry.list(tenantId, workspaceId, principal).map { binding ->
             buildMap {
                 put("id", binding.id)
                 put("workspaceId", binding.workspaceId)

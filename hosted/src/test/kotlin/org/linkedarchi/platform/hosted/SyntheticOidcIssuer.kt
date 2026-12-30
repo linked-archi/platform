@@ -282,7 +282,7 @@ internal class SyntheticOidcIssuer(private val sessions: Sessions = Sessions.NON
     private companion object {
         const val SESSION_COOKIE = "synthetic-issuer-session"
         val testSubjects = setOf("viewer", "analyst", "editor", "git-editor", "scoped-editor", "curator", "scoped-curator", "admin",
-            "outsider", "invitee", "unverified")
+            "deputy", "colleague", "outsider", "invitee", "unverified")
         val pkceChallenge = Regex("[A-Za-z0-9_-]{43}")
         val pkceVerifier = Regex("[A-Za-z0-9._~-]{43,128}")
 

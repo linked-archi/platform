@@ -81,13 +81,13 @@ class HostedModelAdditionIntegrationTest {
         for ((subject, role) in ROLES) {
             val listed = site.accounts.getValue(subject).expect(200, "$WORKSPACE/models")
             assertEquals(listOf(added), listed.required("models").values().toList(), subject)
-            assertEquals(role == "administrator", listed.required("add").asBoolean(), subject)
+            for (flag in listOf("add", "manage")) assertEquals(role == "administrator", listed.required(flag).asBoolean(), "$subject $flag")
             assertEquals(setOf(ALL_GRAPHS to if (role in setOf("viewer", "analyst")) "{}" else ALL_GRAPHS), site.grants("shop", subject), subject)
         }
         assertEquals(setOf("viewer" to "{}", "curator" to ALL_GRAPHS), site.invitationGrants("shop"))
         val asRobot = mapOf("Authorization" to "Bearer $robot")
         val robotModels = site.accounts.getValue("outsider").let { json.readTree(it.expectResponse(200, "$WORKSPACE/models", headers = asRobot).body()) }
-        assertEquals(json.readTree("""{"add":false,"models":[]}"""), robotModels)
+        assertEquals(json.readTree("""{"add":false,"manage":false,"models":[]}"""), robotModels)
         assertEquals(403, site.accounts.getValue("outsider").response("$WORKSPACE/models", "POST", request("robots", model("robots")), headers = asRobot).statusCode())
 
         // The model can be edited at once: an editor submits a change, and the administrator publishes it.

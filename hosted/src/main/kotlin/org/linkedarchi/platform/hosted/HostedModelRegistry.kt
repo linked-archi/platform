@@ -62,7 +62,8 @@ class HostedModelRegistry(private val jdbc: JdbcClient) {
               JOIN workspaces w ON w.tenant_id = b.tenant_id AND w.id = b.workspace_id
               JOIN workspace_memberships m ON m.tenant_id = b.tenant_id AND m.workspace_id = b.workspace_id
         """
-        const val SCOPED_PRINCIPAL = "b.tenant_id = :tenantId AND m.issuer = :issuer AND m.subject = :subject"
+        // Every read and every change of a model asks here, so a removed model is missing for all of them (PD-30).
+        const val SCOPED_PRINCIPAL = "b.tenant_id = :tenantId AND b.removed_at IS NULL AND m.issuer = :issuer AND m.subject = :subject"
         const val SELECT_READABLE = """
             SELECT b.model_id, b.workspace_id, b.model_iri, b.backend, b.editing_enabled, b.source_branch_id,
                    m.role, w.review_policy, g.read_roles, g.write_roles

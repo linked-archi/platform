@@ -145,7 +145,7 @@ internal class ModelAdditions(private val jdbc: JdbcClient, private val backends
      */
     fun add(tenantId: String, workspaceId: String, principal: HostedPrincipal, read: () -> NewModel): Pair<Map<String, Any>, Boolean> {
         // Before the body is read: only an administrator of the workspace sends a model.
-        authorize(tenantId, workspaceId, principal, lock = false)
+        jdbc.requireModelAdministrator(tenantId, workspaceId, principal, lock = false)
         val codec = backends.codec
         val backend = backends.newModels
         val store = backend?.let(backends::store)
@@ -184,13 +184,13 @@ internal class ModelAdditions(private val jdbc: JdbcClient, private val backends
         record("started")
         try {
             transaction.executeWithoutResult {
-                authorize(tenantId, workspaceId, principal, lock = true)
+                jdbc.requireModelAdministrator(tenantId, workspaceId, principal, lock = true)
                 jdbc.sql("""
                     INSERT INTO hosted_model_bindings (tenant_id, model_id, workspace_id, model_iri, backend, editing_enabled, require_graph_grants)
                     VALUES (:tenantId, :modelId, :workspaceId, :modelIri, :backend, true, true)
                 """.trimIndent()).param("tenantId", tenantId).param("modelId", model.id).param("workspaceId", workspaceId)
                     .param("modelIri", checked.modelIri).param("backend", backend).update()
-                members.grantNewModel(tenantId, workspaceId, model.id, principal.takeIf { model.access == NewModelAccess.SELF })
+                members.grantModel(tenantId, workspaceId, model.id, principal.takeIf { model.access == NewModelAccess.SELF })
                 record("succeeded")
                 // Last, because the store cannot take part in the transaction. The same model may be there from an addition
                 // that was interrupted. This one completes it.
@@ -200,6 +200,8 @@ internal class ModelAdditions(private val jdbc: JdbcClient, private val backends
         } catch (_: DuplicateKeyException) {
             if (!holds(tenantId, workspaceId, model.id, checked)) {
                 record("rejected")
+                if (removed(tenantId, workspaceId, model.id)) throw EditingFailure(409, "model_exists",
+                    "A model that was removed from this workspace has this identifier. Choose another identifier, or ask an operator to bring that model back.")
                 taken()
             }
             record("repeated")
@@ -214,28 +216,17 @@ internal class ModelAdditions(private val jdbc: JdbcClient, private val backends
     private fun holds(tenantId: String, workspaceId: String, modelId: String, checked: CheckedModel): Boolean =
         jdbc.sql("""
             SELECT backend FROM hosted_model_bindings
-             WHERE tenant_id = :tenantId AND model_id = :modelId AND workspace_id = :workspaceId
+             WHERE tenant_id = :tenantId AND model_id = :modelId AND workspace_id = :workspaceId AND removed_at IS NULL
         """.trimIndent()).param("tenantId", tenantId).param("modelId", modelId).param("workspaceId", workspaceId)
             .query(String::class.java).optional().orElse(null)
             ?.let(backends::store)?.holds(tenantId, modelId, checked) == true
 
-    /**
-     * Refuses an account that is no member of the workspace or not its administrator. With [lock], a change to the
-     * members waits until the transaction ends, so a member who joins meanwhile gets access as the others do.
-     */
-    private fun authorize(tenantId: String, workspaceId: String, principal: HostedPrincipal, lock: Boolean) {
-        val role = jdbc.sql("""
-            SELECT m.role FROM workspaces w
-              JOIN workspace_memberships m ON m.tenant_id = w.tenant_id AND m.workspace_id = w.id
-             WHERE w.tenant_id = :tenantId AND w.id = :workspaceId AND m.issuer = :issuer AND m.subject = :subject
-        """.trimIndent() + if (lock) " FOR UPDATE OF w, m" else "")
-            .param("tenantId", tenantId).param("workspaceId", workspaceId)
-            .param("issuer", principal.issuer).param("subject", principal.subject)
-            .query(String::class.java).optional().orElse(null) ?: missingModel()
-        // A key never administers, whatever its role (PD-23).
-        if (!managesMembers(role) || principal.isService)
-            throw EditingFailure(403, "forbidden", "Adding a model requires an administrator of the workspace.")
-    }
+    /** Whether the identifier belongs to a model that was removed from this workspace (PD-30). */
+    private fun removed(tenantId: String, workspaceId: String, modelId: String): Boolean = jdbc.sql("""
+        SELECT EXISTS (SELECT 1 FROM hosted_model_bindings
+         WHERE tenant_id = :tenantId AND model_id = :modelId AND workspace_id = :workspaceId AND removed_at IS NOT NULL)
+    """.trimIndent()).param("tenantId", tenantId).param("modelId", modelId).param("workspaceId", workspaceId)
+        .query(Boolean::class.javaObjectType).single()
 
     private companion object {
         const val ADD_ACTION = "workspace.model.add"
@@ -243,4 +234,22 @@ internal class ModelAdditions(private val jdbc: JdbcClient, private val backends
         // The other model may be in a workspace that this administrator cannot see, so the message names neither.
         fun taken(): Nothing = throw EditingFailure(409, "model_exists", "Another model has this identifier already. Choose another identifier.")
     }
+}
+
+/**
+ * Refuses an account that is no member of the workspace, or not its administrator. With [lock], a change to the
+ * members waits until the transaction ends, so a member who joins meanwhile gets access as the others do.
+ */
+internal fun JdbcClient.requireModelAdministrator(tenantId: String, workspaceId: String, principal: HostedPrincipal, lock: Boolean) {
+    val role = sql("""
+        SELECT m.role FROM workspaces w
+          JOIN workspace_memberships m ON m.tenant_id = w.tenant_id AND m.workspace_id = w.id
+         WHERE w.tenant_id = :tenantId AND w.id = :workspaceId AND m.issuer = :issuer AND m.subject = :subject
+    """.trimIndent() + if (lock) " FOR UPDATE OF w, m" else "")
+        .param("tenantId", tenantId).param("workspaceId", workspaceId)
+        .param("issuer", principal.issuer).param("subject", principal.subject)
+        .query(String::class.java).optional().orElse(null) ?: missingModel()
+    // A key never administers, whatever its role (PD-23).
+    if (!managesMembers(role) || principal.isService)
+        throw EditingFailure(403, "forbidden", "Managing models requires an administrator of the workspace.")
 }
