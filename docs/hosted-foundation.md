@@ -147,7 +147,7 @@ release gives its full name, with the digest.
 The image holds the service's JAR, the operator's JAR with the [import](#import-a-canonical-model), the model codec
 with the packages it runs with, and a Workspace build made from `WORKSPACE_COMMIT` of the Workspace's repository. That
 build's version names the commit, as a pre-release of the version after the Workspace's latest release, such as
-`0.1.1-commit.983ffae15211`. `NOTICE`, in `/opt/linked-archi`, says where the licences of everything in the image are.
+`0.1.1-commit.561d1f54d95a`. `NOTICE`, in `/opt/linked-archi`, says where the licences of everything in the image are.
 
 In a checkout of the repository, `make hosted-image` builds the image as `linked-archi-hosted:local`, from
 `containers/hosted.Dockerfile` with the pins of `config/runtime.env`. The last stage installs the updates that Ubuntu
@@ -383,10 +383,22 @@ make qualify-hosted-models \
 
 ## Add a model to a workspace
 
-An administrator of a workspace adds a model with one request, without an operator and without SQL
+An administrator of a workspace adds a model in the Workspace, without an operator and without SQL
 ([PD-29](decisions.md#pd-29)). The installation needs the codec and a model store in its
-[settings](#bind-published-models-to-workspaces). The list of the workspace's models then has `add: true` for its
-administrators.
+[settings](#bind-published-models-to-workspaces).
+
+Open **Administration → Models** and choose **Add model**. The model comes from a file, in one of the RDF formats that
+the Workspace reads, or starts empty, in a bundled language or in the language of a
+[metamodel set](#publish-a-metamodel-set-for-a-workspace) that the workspace has published. For a file, the form first
+shows the model's name, its language and what it contains. It says why a file cannot be added, for example because it
+has blank nodes. The administrator then chooses the model's identifier and who can open it. The Workspace's
+[guide to embedding](https://github.com/linked-archi/workspace/blob/main/docs/embedding.md) describes the form.
+
+### Add a model with a request
+
+The Workspace adds the model with one request, which a page of your own can send too. It needs the session of an
+administrator, because a service principal cannot add models. The list of the workspace's models has `add: true` for
+those who can.
 
 ```http
 POST /api/v1/tenants/example/workspaces/architecture/models
@@ -437,13 +449,14 @@ which of the two it was.
 The memory limit is for the objects that the codec holds, and it keeps a large model from taking the memory of the whole
 computer. A run on the model of 204,000 statements took 1 GB in all. Leave room for two such runs beside the service. A
 reverse proxy has to wait for the answer: give it 120 seconds for this request and for the requests of the
-[Editing API](../contracts/openapi-editing.json).
+[Editing API](../contracts/openapi-editing.json). It also has to let the request through, which has up to 48 MiB. nginx
+waits for 60 seconds and takes 1 MB unless `proxy_read_timeout` and `client_max_body_size` say otherwise.
 
 ## Import a canonical model
 
 An operator imports a model on the server for an installation without the codec in its settings, for a model as Turtle,
 and to place a model in a store before anyone signs in. In the other cases, an administrator
-[adds the model](#add-a-model-to-a-workspace) with a request.
+[adds the model](#add-a-model-to-a-workspace) in the Workspace.
 
 Build the codec from the platform checkout with Node.js 22 or later. Keep its `node_modules` beside `dist`
 when placing it on the operator or hosted service machine. The package lock pins `@linked.archi/kernel@0.1.17`
@@ -1464,7 +1477,7 @@ the set and declares its metamodel, the version before it keeps the bundled asse
 same pin, has the element. The submission and the publication of the adoption are each recorded once
 with the set, and those of the change after it without one.
 
-Last, the administrator makes sets in the Metamodel Studio's own page, which the service serves from the
+The administrator then makes sets in the Metamodel Studio's own page, which the service serves from the
 Workspace build ([PD-21](decisions.md#pd-21)). **Edit next revision** opens the set's latest revision there,
 read from the workspace's routes. Unchanged, the studio hands nothing over. With the documents' next version
 it does, and the section says which revision they become before the administrator confirms and publishes
@@ -1473,6 +1486,12 @@ its own. Each set loads with the installed kernel, and anyone reads the studio's
 addresses and version IRIs. An extension that is discarded sends nothing. The run checks the page's own
 policy and its bytes. After a restart, the sets made in the studio are listed with their documents, and
 each publication has one audit record.
+
+Last, the administrator adds two models under **Administration → Models**
+([Add a model to a workspace](#add-a-model-to-a-workspace)). A file with a blank node is refused before anything is
+sent, and the same file without it is added. An empty model is added on the latest revision of the published set, for
+the administrator's account only. The run drops the platform's answer to that request, and the form sent again finds
+the model there. An editor then opens the model from the file and has no access to the other one.
 
 ### Extend the Workspace page
 

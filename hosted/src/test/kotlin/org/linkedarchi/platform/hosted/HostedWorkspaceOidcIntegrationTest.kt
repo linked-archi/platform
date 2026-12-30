@@ -93,7 +93,7 @@ class HostedWorkspaceOidcIntegrationTest {
                         studio?.resolve("published"), adopting, orders)
                 }
                 assertEquals(models.keys + if (publication == null) emptySet()
-                    else setOf("metamodelSet", "metamodelRevision", "metamodelStudio"), evidence.propertyNames().toSet())
+                    else setOf("metamodelSet", "metamodelRevision", "metamodelStudio", "addition"), evidence.propertyNames().toSet())
                 withHost(hostedJar, postgres, issuer, *properties) { baseUrl ->
                     HostedTestBrowser(baseUrl).use { viewer ->
                         viewer.login(issuer, "viewer")
