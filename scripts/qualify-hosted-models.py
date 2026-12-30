@@ -317,9 +317,9 @@ def main():
                 tasks.append(":hosted:testCanonicalModels")
         if args.editing:
             tasks.append(":hosted:testEditing")
-        # The tasks of the Workspace and the hosted Git runs have 600 s of their own (hosted/build.gradle.kts). Gradle
+        # The tasks of the Workspace and the hosted Git runs have 900 s of their own (hosted/build.gradle.kts). Gradle
         # gets 120 s more to start and to compile, so that it is Gradle that says which task ran out of time.
-        gradle_seconds = 720 if args.workspace or args.hosted_git else 360
+        gradle_seconds = 1020 if args.workspace or args.hosted_git else 360
         if args.hosted_git:
             if args.la_gram_web:
                 env["LINKED_ARCHI_TEST_LA_GRAM_WEB"] = str(args.la_gram_web)
