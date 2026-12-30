@@ -7,10 +7,16 @@ What changes for those who run the platform, work in it or build on it.
 
 ### Added
 
-- **Add a model with one request.** An administrator of a workspace can now add a model over the Editing API, without
-  the import program and without SQL. The platform checks the model, and lists what breaks a rule if it refuses it. The
-  request says who can open the model: every member, or only the administrator. See [Add a model to a
-  workspace](docs/hosted-foundation.md#add-a-model-to-a-workspace).
+- **Add a model from the Workspace.** An administrator of a workspace can now add a model under **Administration →
+  Models**, from a file or as an empty model, without the import program and without SQL. The platform checks the
+  model, and the form shows what breaks a rule if it refuses it. The administrator chooses who can open the model:
+  every member, or only the administrator's own account. A page of your own can do the same with one request to the
+  Editing API. A reverse proxy in front of the platform has to let requests of up to 48 MiB through and wait 120
+  seconds for the answer. See [Add a model to a workspace](docs/hosted-foundation.md#add-a-model-to-a-workspace).
+- **Access to all models at once.** In a workspace with more than one model, the form of a member or an invitation has
+  one choice that gives access to every model that the workspace has at that time.
+- **CSV files with semicolons.** The Workspace imports CSV files with semicolons or tabs between the cells, as Excel
+  saves them in most of Europe.
 - **Two settings for models.** `linked-archi.models.codec-memory` limits the memory of one run of the model codec, and
   `linked-archi.models.new-models` names the store for new models in an installation that has both.
 
@@ -21,6 +27,8 @@ What changes for those who run the platform, work in it or build on it.
   whole computer. See [Limits of a model](docs/hosted-foundation.md#limits-of-a-model).
 - **A model that is too large says so.** When the check of a change runs out of time or memory, the answer is 422
   `model_too_large` with the reason. Until now it was 503, without one.
+- **Exported CSV files open in Excel with the right letters.** They now start with a byte order mark, which Excel needs
+  to read accented letters. A program that reads these files has to skip the mark.
 
 ## 0.1.2 — 2026-12-29
 

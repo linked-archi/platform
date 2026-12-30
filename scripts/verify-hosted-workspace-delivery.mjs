@@ -839,6 +839,86 @@ async function qualifyModelList(browser, model, other) {
   }
 }
 
+/**
+ * An administrator adds models in Administration (PD-29): one from a file, and an empty one on the workspace's published
+ * metamodel set. A file with a blank node is refused before anything is sent. The answer to the second addition is lost
+ * after the platform stored the model, and sending the form again adds nothing more. An editor then opens the model from
+ * the file, and does not see the one that only the administrator can open.
+ */
+async function qualifyAddition(browser, model, namespace) {
+  const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'model-addition-checks.mjs')).href);
+  const shop = await readFile(join(config.workspaceRoot,
+    'node_modules/@linked.archi/kernel/fixtures/interoperability/shop-seed.ttl'), 'utf8');
+  const file = text => ({ name: 'shop.ttl', mimeType: 'text/turtle', buffer: Buffer.from(text) });
+  const modelsPath = `/api/v1/tenants/${config.tenantId}/workspaces/architecture/models`;
+  const pageOf = id => `${config.baseUrl}${hostPath}?${new URLSearchParams({ tenant: config.tenantId, model: id })}`;
+  const admin = await openWorkspace(browser, model, 'admin', false);
+  try {
+    await admin.workspace.getByRole('link', { name: 'Administration', exact: true }).click();
+    const before = await checks.readModelsSection(admin.workspace);
+    assert(before.some(item => item.id === model.id));
+
+    await checks.openAddition(admin.workspace);
+    await assert.rejects(checks.chooseModelFile(admin.workspace, file(shop + '\n[] skos:prefLabel "Nobody" .\n')),
+      /without an address \(blank nodes\): 1\./);
+    await checks.chooseModelFile(admin.workspace, file(shop));
+    const stored = await clickApi(admin, button(admin, 'Add to workspace'), modelsPath, 'POST', 201);
+    assert.equal(stored.id, 'acme-online-shop');
+    await admin.workspace.getByRole('link', { name: 'Open Acme online shop', exact: true }).waitFor();
+
+    await checks.openAddition(admin.workspace);
+    // The latest revision of the set that this run published, as the form names it.
+    const { bundles } = await json(admin, `/api/v1/tenants/${config.tenantId}/workspaces/architecture/asset-bundles`);
+    const set = bundles.filter(item => item.namespace === namespace).sort((a, b) => b.revision - a.revision)[0];
+    const onSet = `${set.metamodels.map(item => item.name).join(', ')} (published set, revision ${set.revision})`;
+    await checks.describeEmptyModel(admin.workspace,
+      { name: 'Payments platform', language: onSet, namespace: 'https://architecture.example.org/models/' });
+    // The platform stores the model, and the browser does not get the answer.
+    const posts = [];
+    await admin.page.route(config.baseUrl + modelsPath, async route => {
+      if (route.request().method() !== 'POST' || posts.length) return route.fallback();
+      posts.push((await route.fetch()).status());
+      await route.abort();
+    });
+    await assert.rejects(checks.submitAddition(admin.workspace, { access: 'Only this account' }), /did not say whether it added the model/);
+    assert.deepEqual(posts, [201]);
+    const again = await checks.submitAddition(admin.workspace);
+    assert.match(again.text, /^This workspace has Payments platform already\./);
+    const after = await checks.readModelsSection(admin.workspace);
+    const added = after.filter(item => !before.some(({ id }) => id === item.id)).sort((a, b) => a.id.localeCompare(b.id));
+    assert.deepEqual(added, [
+      { name: 'Acme online shop', id: 'acme-online-shop', editing: true },
+      { name: 'Payments platform', id: 'payments-platform', editing: true },
+    ]);
+
+    const empty = `/api/v1/tenants/${config.tenantId}/models/payments-platform`;
+    const { branches } = await json(admin, empty + '/branches');
+    const version = await json(admin, `${empty}/versions/${branches[0].headVersion}`);
+    assert.deepEqual(version.assetBundle, { id: set.id, sha256: set.sha256 });
+    assert.equal(new URL(again.address, config.baseUrl).href, pageOf('payments-platform'));
+    await admin.page.goto(again.address);
+    await admin.page.getByText('Workspace ready.', { exact: true }).waitFor();
+    await admin.workspace.getByRole('heading', { level: 1 }).first().waitFor();
+    // The browser reports the answer that this step dropped.
+    assert.deepEqual(admin.errors.filter(error => !error.includes('net::ERR_FAILED')), []);
+
+    const editor = await openWorkspace(browser, { id: stored.id }, 'editor', false);
+    try {
+      const access = await json(editor, editor.modelPath + '/editing-access');
+      assert.equal(access.propose, true, 'An added model can be edited at once');
+      await get(editor.context.request, empty + '/branches', 404);
+      assert.deepEqual(editor.errors, []);
+    } finally {
+      await editor.context.close();
+    }
+    console.log(`PASS Workspace ${config.package.version} adds a model from a file and an empty model on the published set, refuses a blank node ` +
+      'before it is sent, and adds nothing twice when an answer is lost');
+    return { file: stored.id, empty: 'payments-platform', version: version.id };
+  } finally {
+    await admin.context.close();
+  }
+}
+
 const studioFile = 'metamodel-studio/index.html';
 // The Metamodel Studio's page loads only its own files and is framed by this origin alone (PD-21).
 const studioPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
@@ -1174,6 +1254,7 @@ try {
     // Last, sets made in the Metamodel Studio's own page: the next revision of the set, and a new extension.
     evidence.metamodelStudio = await qualifyStudio(browser, config.extension.models.git, config.extension.publication,
       evidence.metamodelRevision);
+    evidence.addition = await qualifyAddition(browser, config.extension.models.git, config.extension.publication.namespace);
   }
   await writeFile(config.evidencePath, JSON.stringify(evidence) + '\n');
 } finally {

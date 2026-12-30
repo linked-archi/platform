@@ -112,10 +112,11 @@ class Browser:
         return json.loads(body)
 
     def send(self, method, url, body, session):
-        """A page's request that changes something, with the session's CSRF token."""
+        """A page's request that changes something, with the session's CSRF token. Returns the answer's status."""
         status, _, _, _ = self.request(method, url, data=json.dumps(body).encode(), headers={
             "Content-Type": "application/json", session["csrfHeader"]: session["csrfToken"]})
         expect(status in (200, 201), f"{method} {url} answered {status}")
+        return status
 
     def sign_in(self, user, password, start):
         """Opens the page `start` signed out and signs in through the identity provider's form. Returns the address
@@ -256,6 +257,17 @@ def check_the_platform(browser):
     expect(status == 200 and b"Gift wrapping" in turtle, f"the head of main answered {status} without the sample")
     ok("alex reads the sample model: its name in the list of models, the branch main, its head as Turtle")
 
+    # The image checks and stores a model that an administrator adds (PD-29): here a copy of the sample model.
+    status, _, _, rdf = browser.get(f"{API}/models/shop/versions/{main['headVersion']}/rdf")
+    expect(status == 200, f"the head of main as TriG answered {status}")
+    models = f"{API}/workspaces/architecture/models"
+    expect(browser.json(models).get("add") is True, "alex cannot add a model")
+    copy = {"id": "shop-copy", "rdf": rdf.decode("utf-8"), "access": "members"}
+    answers = [browser.send("POST", models, copy, session) for _ in range(2)]
+    expect(answers == [201, 200], f"adding a model twice answered {answers}")
+    expect({model["id"] for model in browser.json(models)["models"]} == {"shop", "shop-copy"}, "the added model is not listed")
+    ok("alex adds a model, and sending the same request again adds nothing")
+
     page = browser.sign_out(session, "/signed-out")
     expect("<h1>You are signed out</h1>" in page and f'href="{SIGN_IN}"' in page, "the signed-out page is not the platform's")
     expect("identity provider" not in page, "the signed-out page says that the identity provider's session stays")
@@ -266,8 +278,9 @@ def check_the_platform(browser):
     link = "/workspace/?tenant=example&model=shop"
     path, _ = browser.sign_in("sam", "sam", link)
     expect(path == link, f"sam was sent to {path} after signing in")
+    expect(browser.json(f"{API}/models/shop-copy/branches")["branches"], "sam cannot open the model that alex added")
     browser.sign_out(signed_in(browser, "sam"), "/signed-out")
-    ok("sam signs in through a link to the model and comes back to it, then signs out, in the same browser")
+    ok("sam signs in through a link to the model and comes back to it, reads the model that alex added, then signs out")
 
 
 def commands_for_a_backup():

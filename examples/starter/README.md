@@ -76,8 +76,11 @@ password again.
   [guide to embedding](https://github.com/linked-archi/workspace/blob/main/docs/embedding.md) lists its theme
   properties and events. Without `extension-directory` in `config/application.yml`, the Workspace shows as it
   is.
-- **Your model.** Put a `.ttl` or `.trig` file in `seed/` and name it in `seed/import-model.sh`. Give it an
-  identifier in `seed/import-shop.json`, and use that identifier in `seed/registry.sql` and as `model-id` in
+- **Your model.** As `alex`, open **Administration → Models** in the Workspace and choose **Add model**, for a
+  file of yours or an empty model. The Workspace still opens the sample model first, and lists the others
+  behind the model's name in its top bar. To start with your model in place of the sample, put a `.ttl` or
+  `.trig` file in `seed/` and name it in `seed/import-model.sh`. Give it an identifier in
+  `seed/import-shop.json`, and use that identifier in `seed/registry.sql` and as `model-id` in
   `config/application.yml`. The model's IRI in `registry.sql` is the one the import prints. Then start again
   from nothing (`down --volumes`).
 - **More accounts.** Add a user with a verified e-mail address in the identity provider's console, or in
