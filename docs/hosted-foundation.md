@@ -147,7 +147,7 @@ release gives its full name, with the digest.
 The image holds the service's JAR, the operator's JAR with the [import](#import-a-canonical-model), the model codec
 with the packages it runs with, and a Workspace build made from `WORKSPACE_COMMIT` of the Workspace's repository. That
 build's version names the commit, as a pre-release of the version after the Workspace's latest release, such as
-`0.1.1-commit.561d1f54d95a`. `NOTICE`, in `/opt/linked-archi`, says where the licences of everything in the image are.
+`0.1.1-commit.d992e719f08f`. `NOTICE`, in `/opt/linked-archi`, says where the licences of everything in the image are.
 
 In a checkout of the repository, `make hosted-image` builds the image as `linked-archi-hosted:local`, from
 `containers/hosted.Dockerfile` with the pins of `config/runtime.env`. The last stage installs the updates that Ubuntu
@@ -433,9 +433,13 @@ An installation with one model store keeps new models there. With both, they go 
 
 ### Turn editing on, or remove a model
 
-An administrator of a workspace does both with a request, for each of the workspace's models, also for one that the
-administrator cannot open ([PD-30](decisions.md#pd-30)). The Workspace does not have these actions yet. The list of the
-workspace's models has `manage: true` for those who can. A service principal can do neither.
+An administrator of a workspace does both in the Workspace, under **Administration → Models**
+([PD-30](decisions.md#pd-30)). A model whose editing is off has the button **Turn on editing**, and each model except
+the open one has the button **Remove**. Both first say what will happen, and wait for the administrator to confirm it.
+
+The Workspace sends one request for each, which a page of your own can send too. The requests work for each of the
+workspace's models, also for one that the administrator cannot open. The list of the workspace's models has
+`manage: true` for those who can send them. A service principal cannot.
 
 ```http
 PATCH /api/v1/tenants/example/workspaces/architecture/models/shop
@@ -480,6 +484,13 @@ WHERE tenant_id = 'example' AND model_id = 'shop';
 Everybody who had access and is still a member has it again. Someone who joined meanwhile gets access under
 [Manage members and model access](#manage-members-and-model-access). The audit log records the two requests as
 `workspace.model.update` and `workspace.model.remove`.
+
+### Rename a model
+
+Everybody who can change a model can rename it, with **Rename** beside its name on Home in the Workspace. The name is a
+statement in the model ([PD-27](decisions.md#pd-27)), so there is no request of its own for it. The new name goes
+through the draft and the review like any other change, and the list of models shows it after it has been published.
+The model's identifier stays the same.
 
 ### Limits of a model
 
@@ -1541,11 +1552,16 @@ addresses and version IRIs. An extension that is discarded sends nothing. The ru
 policy and its bytes. After a restart, the sets made in the studio are listed with their documents, and
 each publication has one audit record.
 
-Last, the administrator adds two models under **Administration → Models**
+The administrator then adds two models under **Administration → Models**
 ([Add a model to a workspace](#add-a-model-to-a-workspace)). A file with a blank node is refused before anything is
 sent, and the same file without it is added. An empty model is added on the latest revision of the published set, for
 the administrator's account only. The run drops the platform's answer to that request, and the form sent again finds
 the model there. An editor then opens the model from the file and has no access to the other one.
+
+Last, the administrator turns editing on for a model that was imported with editing off, and removes the model that was
+added from the file ([Turn editing on, or remove a model](#turn-editing-on-or-remove-a-model)). An editor could only
+read the imported model until then. The editor now renames it and submits the change, a curator publishes it, and the
+list of models shows the new name. Nobody can open the removed model any more.
 
 ### Extend the Workspace page
 
