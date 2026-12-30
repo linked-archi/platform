@@ -298,7 +298,9 @@ class HostedWorkspaceOidcIntegrationTest {
         val process = ProcessBuilder("node", fixture.toString(), config.toString()).directory(workspace.toFile())
             .redirectErrorStream(true).redirectOutput(log.toFile()).start()
         try {
-            assertTrue(process.waitFor(if (authored == null) 180 else 420, TimeUnit.SECONDS), "Workspace browser qualification timed out")
+            // The test has taken up to 179 s without the Studio fixture and 428 s with it. The Gradle task has more time
+            // than the browser, so that this message is the one that shows (hosted/build.gradle.kts).
+            assertTrue(process.waitFor(if (authored == null) 420 else 600, TimeUnit.SECONDS), "Workspace browser qualification timed out")
             assertEquals(0, process.exitValue()) { Files.readString(log).takeLast(10_000) }
             Files.readAllLines(log).filter { it.startsWith("PASS ") }.forEach(::println)
             assertTrue(Files.isRegularFile(evidence), "Workspace browser qualification did not write publication evidence")
