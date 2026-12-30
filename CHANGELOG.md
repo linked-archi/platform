@@ -7,12 +7,19 @@ What changes for those who run the platform, work in it or build on it.
 
 ### Added
 
-- **Turn editing on with a request.** An administrator of a workspace can turn editing on for a model that an operator has
-  imported, without SQL. If the model was open to every member, each of them keeps access to it, and those whose role
-  allows it can change it. The Workspace does not have the button yet.
-- **Remove a model with a request.** The model is hidden from everybody. The platform keeps its data, and an operator can
-  bring it back. See [Turn editing on, or remove a model](docs/hosted-foundation.md#turn-editing-on-or-remove-a-model).
-  The Workspace does not have the button yet.
+- **Turn editing on from the Workspace.** An administrator of a workspace can turn editing on under **Administration →
+  Models** for a model that an operator has imported, without SQL. If the model was open to every member, each of them
+  keeps access to it, and those whose role allows it can change it. A page of your own can do the same with one request.
+- **Remove a model from the Workspace.** The same list has a button that removes a model, which hides it from everybody.
+  The platform keeps its data, and an operator can bring it back. See [Turn editing on, or remove a
+  model](docs/hosted-foundation.md#turn-editing-on-or-remove-a-model).
+- **Rename a model.** Everybody who can change a model can give it another name, with **Rename** on Home. The new name
+  is a change like any other, so other people see it once it has been published.
+
+### Fixed
+
+- **The form says when a reverse proxy refuses a model as too large.** Until now it said that the platform did not say
+  whether it added the model, and that you can send it again, which did not help.
 
 ### Good to know
 

@@ -70,6 +70,12 @@ class HostedWorkspaceOidcIntegrationTest {
         // it on the set once the set is published.
         val adopting = if (publication == null) emptyMap() else
             stores.mapValues { (backend, open) -> open().use { seed(it, codec, backend, "adopting-$backend", seed) } }
+        // A model as an operator imports it: editing is off, and every member can open it. An administrator turns editing on
+        // in the delivery run (PD-30).
+        val imported = if (publication == null) null else
+            // The identifier sorts after the others, because an accepted invitation opens the first model that the
+            // account can read, and the invitation's check expects another model there.
+            stores.getValue("git")().use { seed(it, codec, "git", "unedited-git", seed) }
         // A model in a workspace of its own, for the delivery run: the editor opens it from the list of models (PD-27).
         val orders = if (delivery == null) null else stores.getValue("rdf4j")().use {
             seed(it, codec, "rdf4j", "orders-rdf4j", Files.readString(ordersFixture()), format = "turtle")
@@ -88,12 +94,12 @@ class HostedWorkspaceOidcIntegrationTest {
             val sessions = if (delivery == null) SyntheticOidcIssuer.Sessions.NONE else SyntheticOidcIssuer.Sessions.ENDED_ON_REQUEST
             SyntheticOidcIssuer(sessions).use { issuer ->
                 val evidence = withHost(hostedJar, postgres, issuer, *properties, *hostProperties) { baseUrl ->
-                    db(postgres).use { seedRegistry(it, issuer.issuerUri, models.values + extensions.values + adopting.values, orders) }
+                    db(postgres).use { seedRegistry(it, issuer.issuerUri, models.values + extensions.values + adopting.values, orders, imported) }
                     runWorkspace(workspace, baseUrl, issuer.enableBrowserControl(), models, delivery, extensions, authored,
-                        studio?.resolve("published"), adopting, orders)
+                        studio?.resolve("published"), adopting, orders, imported)
                 }
                 assertEquals(models.keys + if (publication == null) emptySet()
-                    else setOf("metamodelSet", "metamodelRevision", "metamodelStudio", "addition"), evidence.propertyNames().toSet())
+                    else setOf("metamodelSet", "metamodelRevision", "metamodelStudio", "addition", "management"), evidence.propertyNames().toSet())
                 withHost(hostedJar, postgres, issuer, *properties) { baseUrl ->
                     HostedTestBrowser(baseUrl).use { viewer ->
                         viewer.login(issuer, "viewer")
@@ -208,7 +214,8 @@ class HostedWorkspaceOidcIntegrationTest {
     }
 
     /** Registers [models] in one workspace with an account of each role, and [orders] in a second one with the editor alone. */
-    private fun seedRegistry(connection: Connection, issuer: String, models: Collection<Seed>, orders: Seed?) {
+    private fun seedRegistry(connection: Connection, issuer: String, models: Collection<Seed>, orders: Seed?,
+                             imported: Seed? = null) {
         connection.autoCommit = false
         mutate(connection, "INSERT INTO tenants (id, name) VALUES (?, ?)", TENANT, "Workspace OIDC qualification")
         mutate(connection, "INSERT INTO workspaces (tenant_id, id, name) VALUES (?, ?, ?)", TENANT, WORKSPACE, "Architecture")
@@ -239,6 +246,8 @@ class HostedWorkspaceOidcIntegrationTest {
                 mutate(connection, insertGrant, TENANT, model.id, issuer, subject, readGraphs, writeGraphs)
             }
         }
+        if (imported != null) mutate(connection, insertModel.replace("true, true", "false, false"),
+            TENANT, imported.id, WORKSPACE, MODEL_IRI, imported.backend)
         if (orders != null) {
             mutate(connection, "INSERT INTO workspaces (tenant_id, id, name) VALUES (?, ?, ?)", TENANT, "orders", ORDERS_WORKSPACE)
             mutate(connection, insertMember, TENANT, "orders", issuer, "editor", "editor")
@@ -251,7 +260,7 @@ class HostedWorkspaceOidcIntegrationTest {
     private fun runWorkspace(workspace: Path, baseUrl: URI, control: SyntheticOidcIssuer.BrowserControl,
                              models: Map<String, Seed>, delivery: JsonNode?, extensions: Map<String, Seed> = emptyMap(),
                              authored: JsonNode? = null, published: Path? = null, adopting: Map<String, Seed> = emptyMap(),
-                             orders: Seed? = null): JsonNode {
+                             orders: Seed? = null, imported: Seed? = null): JsonNode {
         val fixture = if (delivery == null) workspace.resolve("scripts/verify-hosted-oidc.mjs")
             else platformFile("scripts/verify-hosted-workspace-delivery.mjs")
         check(Files.isRegularFile(fixture)) { "The Workspace browser qualification script is missing" }
@@ -283,6 +292,7 @@ class HostedWorkspaceOidcIntegrationTest {
             "publication" to authored.required("publication"), "publishedDirectory" to checkNotNull(published).toString(),
             // The models that take the published set, one of each store.
             "adopting" to adopting.mapValues { (_, model) -> model.input() },
+            "imported" to checkNotNull(imported).input(),
         ))
         Files.write(config, json.writeValueAsBytes(common + inputs))
         val process = ProcessBuilder("node", fixture.toString(), config.toString()).directory(workspace.toFile())

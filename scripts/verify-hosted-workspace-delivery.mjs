@@ -792,7 +792,7 @@ async function qualifyModelList(browser, model, other) {
   const { page, workspace } = editor;
   const shop = 'Acme online shop';
   const shops = [config.models, config.extension?.models, config.extension?.adopting]
-    .flatMap(models => Object.values(models ?? {})).map(item => item.id).sort();
+    .flatMap(models => Object.values(models ?? {})).concat(config.extension?.imported ?? []).map(item => item.id).sort();
   const listed = opened => [
     { workspace: 'Architecture', models: shops.map(id => ({ name: shop, id, open: id === opened })) },
     { workspace: other.workspace, models: [{ name: other.name, id: other.id, open: other.id === opened }] },
@@ -916,6 +916,69 @@ async function qualifyAddition(browser, model, namespace) {
     return { file: stored.id, empty: 'payments-platform', version: version.id };
   } finally {
     await admin.context.close();
+  }
+}
+
+/**
+ * An administrator turns editing on for a model that an operator imported, and removes the one that was added from a file
+ * (PD-30). The editor could read the imported model until then. Now the editor renames it on Home, and the list has the
+ * new name once the curator has published the change. Nobody can open the removed model any more.
+ */
+async function qualifyManagement(browser, model, imported, added) {
+  const checks = await import(pathToFileURL(join(config.workspaceRoot, 'scripts', 'model-addition-checks.mjs')).href);
+  const listed = async actor => (await json(actor, `/api/v1/tenants/${config.tenantId}/workspaces/architecture/models`)).models;
+  const admin = await openWorkspace(browser, model, 'admin', false);
+  const editor = await openWorkspace(browser, imported, 'editor', false);
+  try {
+    assert.equal((await json(editor, editor.modelPath + '/editing-access')).propose, false);
+    assert.equal(await button(editor, 'Rename the model').count(), 0);
+    await admin.workspace.getByRole('link', { name: 'Administration', exact: true }).click();
+    const row = async id => (await checks.readModelsSection(admin.workspace)).find(item => item.id === id);
+    assert.equal((await row(imported.id)).editing, false);
+    // Several models of this run have the same name, so the section adds their identifiers.
+    const titleOf = id => `Acme online shop (${id})`;
+    const enabled = await checks.enableModelEditing(admin.workspace, titleOf(imported.id));
+    assert.match(enabled.question, /^Every member of this workspace can open this model now/);
+    assert.equal(enabled.text, `Editing is on for ${titleOf(imported.id)}.`);
+    assert.equal((await row(imported.id)).editing, true);
+    const access = await json(editor, editor.modelPath + '/editing-access');
+    assert.equal(access.propose, true, 'The editor can change the model once its editing is on');
+
+    const removed = await checks.removeModel(admin.workspace, titleOf(added));
+    assert.equal(removed.text, `${titleOf(added)} was removed from this workspace.`);
+    assert.equal(await row(added), undefined);
+    await get(editor.context.request, `/api/v1/tenants/${config.tenantId}/models/${added}/branches`, 404);
+    assert(!(await listed(editor)).some(({ id }) => id === added));
+
+    // The editor's page was opened before editing was on.
+    await editor.page.reload();
+    await editor.page.getByText('Workspace ready.', { exact: true }).waitFor();
+    await editor.workspace.getByRole('link', { name: 'Home', exact: true }).click();
+    await checks.renameOpenModel(editor.workspace, 'Acme web shop');
+    await editor.review.click();
+    const review = await clickApi(editor, button(editor, 'Submit for review'),
+      `${editor.modelPath}/branches/${imported.branch}/change-sets`, 'POST', 201);
+    assert.equal(review.state, 'ready');
+    const names = async () => (await listed(editor)).find(({ id }) => id === imported.id).names.map(({ value }) => value);
+    assert.deepEqual(await names(), ['Acme online shop']);
+    const curator = await openWorkspace(browser, imported, 'curator', false);
+    let published;
+    try {
+      await curator.review.click();
+      await inspectReview(curator, review);
+      published = await clickApi(curator, button(curator, 'Publish'), `${editor.modelPath}/reviews/${review.id}/publish`, 'POST', 201);
+      assert.deepEqual(curator.errors, []);
+    } finally {
+      await curator.context.close();
+    }
+    assert.deepEqual(await names(), ['Acme web shop']);
+    // Neither browser page reported an error.
+    for (const actor of [admin, editor]) assert.deepEqual(actor.errors, []);
+    console.log(`PASS Workspace ${config.package.version} turns editing on for ${imported.id}, which the editor then renames, ` +
+      `and removes ${added}, which nobody can open any more`);
+    return { enabled: imported.id, removed: added, reviewId: review.id, versionId: published.id };
+  } finally {
+    for (const actor of [admin, editor]) await actor.context.close();
   }
 }
 
@@ -1255,6 +1318,7 @@ try {
     evidence.metamodelStudio = await qualifyStudio(browser, config.extension.models.git, config.extension.publication,
       evidence.metamodelRevision);
     evidence.addition = await qualifyAddition(browser, config.extension.models.git, config.extension.publication.namespace);
+    evidence.management = await qualifyManagement(browser, config.extension.models.git, config.extension.imported, evidence.addition.file);
   }
   await writeFile(config.evidencePath, JSON.stringify(evidence) + '\n');
 } finally {
