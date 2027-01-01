@@ -130,7 +130,7 @@ flowchart LR
     Browser -->|sign-in| Identity[Identity provider]
     Service -->|OpenID Connect| Identity
     Service --> Codec["Model codec<br/>Node child process"]
-    Service --> Database[("PostgreSQL<br/>workspaces, access, metamodel sets, audit")]
+    Service --> Database[("PostgreSQL<br/>workspaces, access, names and settings,<br/>metamodel sets, audit")]
     Service -->|git child process| Git[("Git model store<br/>in the data volume")]
     Service -->|HTTP| RDF[("RDF4J server<br/>for models that are kept there")]
     Service -->|SSH| Host["Git host<br/>for models that are bound to it"]

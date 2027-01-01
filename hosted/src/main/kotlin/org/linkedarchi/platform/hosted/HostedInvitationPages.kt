@@ -64,7 +64,7 @@ internal class HostedInvitationPages(
         val account = user.signedIn()
         val session = request.getSession(false)
         val hash = session?.getAttribute(INVITATION_SESSION_ATTRIBUTE) as? String ?: return invalid(request)
-        val state = members.acceptInvitation(hash, account.hostedPrincipal(), account.verifiedEmail())
+        val state = members.acceptInvitation(hash, account.hostedPrincipal(), account.verifiedEmail(), account.providerName())
         session.removeAttribute(INVITATION_SESSION_ATTRIBUTE)
         if (state is InvitationState.Accepted && state.modelId != null && workspacePage)
             return ResponseEntity.status(HttpStatus.SEE_OTHER).headers(HostedPlainPage.headers())
@@ -129,7 +129,7 @@ internal class HostedInvitationPages(
 }
 
 /**
- * Keeps a member's verified address and sign-in time, then sends the browser on. The browser lands on the
+ * Keeps a member's verified address, name and sign-in time, then sends the browser on. The browser lands on the
  * invitation that the session holds. Without one it lands on the page that it asked for before sign-in, and
  * without that on the configured landing page.
  */
@@ -140,7 +140,7 @@ internal class HostedSignInHandler(afterSignIn: String, private val members: Wor
     }
 
     override fun onAuthenticationSuccess(request: HttpServletRequest, response: HttpServletResponse, authentication: Authentication) {
-        (authentication.principal as? OidcUser)?.let { members.signedIn(it.hostedPrincipal(), it.verifiedEmail()) }
+        (authentication.principal as? OidcUser)?.let { members.signedIn(it.hostedPrincipal(), it.verifiedEmail(), it.providerName()) }
         super.onAuthenticationSuccess(request, response, authentication)
         // The page is for this sign-in alone, also when an invitation came first. A later sign-in of the same
         // session lands on the landing page.

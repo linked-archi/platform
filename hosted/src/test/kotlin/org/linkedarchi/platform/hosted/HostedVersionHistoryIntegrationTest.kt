@@ -105,7 +105,7 @@ class HostedVersionHistoryIntegrationTest {
         assertEquals(listOf(listOf(first), author, "workspace", "Rename payments", publisher),
             listOf(renamed.required("parents").values().map { it.asString() }, renamed.text("authorId"), renamed.text("origin"),
                 renamed.text("message"), renamed.text("publishedBy")))
-        assertFalse(renamed.has("authorName"), "A person is not named")
+        assertEquals("Example Editor", renamed.text("authorName"))
         val proposed = Instant.parse(renamed.text("createdAt"))
         val published = Instant.parse(renamed.text("publishedAt"))
         // A Git commit keeps its time in whole seconds.

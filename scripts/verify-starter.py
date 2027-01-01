@@ -174,6 +174,8 @@ def signed_in(browser, user):
     expect(re.fullmatch(r"oidc-[0-9a-f]{64}", session.get("actorId") or ""), "the session has no person's actorId")
     # identity/realm.json marks each account's address as verified, so the session gives the account's address.
     expect(session.get("email") == realm_users()[user]["email"], f"the session's email is not {user}'s address")
+    account = realm_users()[user]
+    expect(session.get("name") == f"{account['firstName']} {account['lastName']}", f"the session's name is not {user}'s name")
     expect(session.get("csrfHeader") and session.get("csrfToken"), "the session has no CSRF token")
     return session
 

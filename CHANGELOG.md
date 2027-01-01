@@ -5,6 +5,22 @@ What changes for those who run the platform, work in it or build on it.
 
 ## Unreleased
 
+### To do when upgrading
+
+- **Allow the scope `profile` for the platform's client**, if your identity provider limits the scopes of a client. The
+  platform now asks for it at sign-in, to learn people's names, and a provider can refuse a sign-in that asks for a
+  scope that is not allowed. Most providers allow it from the start. To do without names, set
+  `spring.security.oauth2.client.registration.platform.scope` to `openid,email`.
+
+### Added
+
+- **Names of people.** Reviews, versions and shared report definitions now carry the name of the person who made them,
+  as `authorName`, and the list of members shows it beside the address. The name comes from your identity provider at
+  the next sign-in, and an account can choose another one. Members never see each other's address. The pages of the
+  Workspace do not show the names yet.
+- **Personal settings.** Each account can choose the model that opens first and a format for dates and numbers, with one
+  request to the Editing API. See [Names and personal settings](docs/hosted-foundation.md#names-and-personal-settings).
+
 ## 0.1.4 — 2026-12-30
 
 An administrator can turn editing on for a model, or remove a model, on the screen, and a model can get another name.

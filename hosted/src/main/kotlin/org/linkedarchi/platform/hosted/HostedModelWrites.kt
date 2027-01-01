@@ -2,7 +2,9 @@ package org.linkedarchi.platform.hosted
 
 import java.security.MessageDigest
 import java.util.HexFormat
+import java.util.Optional
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import org.linkedarchi.platform.Json
 import org.linkedarchi.platform.editing.EditingFailure
 import org.linkedarchi.platform.editing.PublishedModelEditor
@@ -27,7 +29,7 @@ internal data class ModelWriteTarget(val branchId: String? = null, val reviewId:
 @Service
 internal class HostedModelWrites(private val registry: HostedModelRegistry, private val backends: HostedModelBackends,
                                  private val git: HostedGitBindings, private val assetBundles: PublishedAssetBundles,
-                                 private val servicePrincipals: ServicePrincipals) {
+                                 private val servicePrincipals: ServicePrincipals, private val accounts: Accounts) {
     @Transactional
     fun <T> perform(tenant: String, model: String, principal: HostedPrincipal, expectedWorkspace: String, expectedReviewPolicy: String?,
                     write: (PublishedModelEditor) -> T): T {
@@ -49,8 +51,9 @@ internal class HostedModelWrites(private val registry: HostedModelRegistry, priv
             ?: throw EditingFailure(503, "unavailable", "The model storage is unavailable.")
         if (store.modelIri(tenant, model) != binding.modelIri)
             throw EditingFailure(503, "unavailable", "The model storage is unavailable.")
-        // Read at most once a request, and only when a review that a program wrote is answered.
+        // Read only when a review is answered, and each name at most once a request.
         val programs by lazy { servicePrincipals.names(tenant, binding.workspaceId) }
+        val people = ConcurrentHashMap<String, Optional<String>>()
         return store.editor(tenant, model, principal.editingActorId(), binding.readRoles, binding.writeRoles,
             canEdit = binding.canDraft, canPublish = binding.canReview,
             selfPublish = binding.reviewPolicy == "self-publish", codec = backends.codec, git = git.find(tenant, model),
@@ -60,9 +63,12 @@ internal class HostedModelWrites(private val registry: HostedModelRegistry, priv
             // The revisions of the sets the model's own workspace published: a model moves between them.
             revisions = { bundleId -> assetBundles.revision(tenant, binding.workspaceId, bundleId) },
             // A review that a program wrote carries the program's name, as its workspace's administrators set it
-            // (PD-23). A review that a person wrote carries no name, because only administrators see the addresses
-            // of a workspace's members.
-            authorNames = { id -> if (id.startsWith(SERVICE_ACTOR_PREFIX)) programs[id] else null })
+            // (PD-23). A review that a person wrote carries the person's name, and never the address, which only
+            // administrators see (PD-31).
+            authorNames = { id ->
+                if (id.startsWith(SERVICE_ACTOR_PREFIX)) programs[id]
+                else people.computeIfAbsent(id) { Optional.ofNullable(accounts.nameOfAuthor(it)) }.orElse(null)
+            })
     }
 }
 

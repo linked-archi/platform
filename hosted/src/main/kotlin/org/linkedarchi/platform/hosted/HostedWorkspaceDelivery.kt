@@ -37,7 +37,8 @@ internal data class WorkspaceDeliverySettings(
 @ConditionalOnProperty(prefix = "linked-archi.workspace-delivery", name = ["archive"])
 @EnableConfigurationProperties(WorkspaceDeliverySettings::class)
 internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySettings, private val registry: HostedModelRegistry,
-                                       backends: HostedModelBackends, private val signOut: HostedSignOut) {
+                                       private val accounts: Accounts, backends: HostedModelBackends,
+                                       private val signOut: HostedSignOut) {
     init {
         require(validId(settings.tenantId) && validId(settings.modelId)) { "Invalid Workspace landing model." }
     }
@@ -69,10 +70,12 @@ internal class HostedWorkspaceDelivery(private val settings: WorkspaceDeliverySe
         val tenantId = tenant ?: settings.tenantId
         if (!validId(tenantId) || (model != null && !validId(model)))
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid workspace model.")
-        // An address without a model opens the installation's landing model. An account that cannot read that one gets the
-        // first model that it can read, instead of a page that says nothing was found (PD-27).
-        val binding = registry.find(tenantId, model ?: settings.modelId, principal)
-            ?: (if (model == null) registry.first(tenantId, principal) else null) ?: missing()
+        // An address without a model opens the model that the account chose (PD-31), and otherwise the installation's
+        // landing model. An account that cannot read either gets the first model that it can read, instead of a page that
+        // says nothing was found (PD-27).
+        val binding = (if (model != null) registry.find(tenantId, model, principal)
+            else accounts.firstModel(tenantId, principal)?.let { registry.find(tenantId, it, principal) }
+                ?: registry.find(tenantId, settings.modelId, principal) ?: registry.first(tenantId, principal)) ?: missing()
 
         // The integrator's stylesheet and module, when the folder has them at this request (WorkspaceExtensionFolder).
         val extensionStyles = if (extension?.has(EXTENSION_STYLES) == true)

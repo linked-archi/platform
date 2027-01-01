@@ -43,6 +43,7 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-28](#pd-28) | The database keeps settings, access and what people say about a model; the model keeps the architecture | Accepted, 2026-12-29 | — |
 | [PD-29](#pd-29) | An administrator adds a model with one checked request that can be repeated | Accepted, 2026-12-29 | — |
 | [PD-30](#pd-30) | An administrator turns editing on for a model and removes one, and a removed model keeps its data | Accepted, 2026-12-30 | — |
+| [PD-31](#pd-31) | Members see each other's names and never the addresses, and each account keeps its own settings | Accepted, 2026-12-30 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -1284,3 +1285,46 @@ store.
   because nothing is lost meanwhile.
 - *Turn editing on for every model at the start of a new release*: it would change who can open and change a model without
   anybody asking for it.
+
+## PD-31 Members see each other's names and never the addresses, and each account keeps its own settings {#pd-31}
+
+**Status:** Accepted, 2026-12-30.
+
+**Context.** The platform told the members of a workspace who proposed a change by an identifier that nobody can read.
+It knew no names, only the addresses that administrators see. It also kept nothing that a person sets for themselves:
+the model that opens first was the same for everybody, and dates followed the browser. [PD-28](#pd-28) says that such
+settings belong in the database.
+
+**Decision.**
+
+- **Sign-in asks the identity provider for the name**, with the scope `profile`. The platform keeps it for members only,
+  as it keeps the address. An account can choose another name, which goes first.
+- **Other members see the name and never the address.** Some providers give the address as the name. So a name with `@`
+  is not taken from the provider, and nobody can choose one.
+- **The name stays when a member is removed.** The reviews and versions that the account wrote still show who wrote
+  them. The address, the time of the last sign-in and the settings are deleted. An operator can delete the name too.
+- **Each account reads and changes its own settings only**, and nobody reads them for it, an administrator neither. The
+  first ones are the model that opens first and the format of dates and numbers.
+- **The platform knows each setting** and refuses another one, so a misspelt or outdated setting is noticed.
+- **Settings belong to a tenant and not to a workspace**, because the model that opens first can be in any workspace.
+- **A service principal has no settings.** Its administrators give it its name ([PD-23](#pd-23)).
+
+**Consequences.**
+
+- Migration V13 adds the names to the table of the accounts, and a table for the settings. An earlier release leaves
+  both alone.
+- An identity provider that limits the scopes of a client has to allow `profile`. Without a name, an account is known
+  by its identifier, as before.
+- The answers give a name as it is now. When somebody changes their name, their earlier reviews show the new one.
+- Two members can have the same name. An administrator tells them apart by the address.
+- The audit log says nothing about names and settings, because they change nobody's access.
+
+**Alternatives.**
+
+- *Show the address to every member*: it is personal data that most members do not need, and in an installation with
+  external people they would see each other's.
+- *Write the name into the review*: it would stay as it was, also where somebody wants it changed or deleted, and a
+  model store keeps what it has.
+- *Delete the name with the member*: earlier reviews would lose their author, although most teams want to know who
+  proposed a change.
+- *Keep the settings in the browser*: they would not follow a person to another computer.
