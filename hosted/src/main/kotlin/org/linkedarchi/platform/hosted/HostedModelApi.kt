@@ -75,9 +75,10 @@ internal class HostedModelApi(
             val bound = if (git.find(tenantId, modelId) == null) emptyMap() else mapOf("git" to mapOf(
                 "deliver" to (binding.editingEnabled && backends.codec != null && binding.canReview && fullRead),
                 "submit" to (writable && binding.canDraft && fullRead && binding.writeRoles == hostedGraphRoles)))
-            // Shared report definitions are read with the whole model; the flags say what else the account may do.
-            val reports = binding.reportDefinitionAccess()
-                ?.let { mapOf("reportDefinitions" to mapOf("add" to it.add, "manage" to it.manage)) }.orEmpty()
+            // Shared report definitions are read with the whole model. The flags say whether the account shares
+            // definitions, looks after the ones that other accounts shared, and keeps definitions of its own (PD-33).
+            val reports = binding.reportDefinitionAccess(principal)
+                ?.let { mapOf("reportDefinitions" to mapOf("add" to it.add, "manage" to it.manage, "keep" to it.keep)) }.orEmpty()
             // Searches are read with the whole model too. The flags say whether the account keeps searches of its own,
             // shares them, and changes the ones that other accounts shared (PD-32).
             val searches = binding.searchAccess(principal)

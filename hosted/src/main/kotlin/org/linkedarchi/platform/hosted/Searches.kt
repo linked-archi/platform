@@ -115,6 +115,11 @@ class Searches(private val jdbc: JdbcClient, private val models: HostedModelRegi
         requireChange(current, access)
         val shared = change.shared ?: current.shared
         if (shared && !current.shared && !access.share) sharingRefused()
+        // The search goes back to its author. If the author has left the workspace, nobody would read the search
+        // afterwards, and it would stay in the database unseen (PD-33).
+        if (current.shared && !shared && !models.hasMember(tenantId, binding.workspaceId, current.author))
+            throw SearchFailure(409, "author_not_member",
+                "The author of this search is no longer a member of the workspace, so the search cannot go back to its author. Remove it instead.")
         val name = change.name ?: current.name
         // A name has to be free among the searches that the search belongs to afterwards, and these have a limit.
         if (shared != current.shared || name != current.name)

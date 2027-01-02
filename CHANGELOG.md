@@ -24,6 +24,11 @@ What changes for those who run the platform, work in it or build on it.
   to the Editing API. A search keeps its identifier when it is changed, so an address that holds the identifier stays
   valid. The pages of the Workspace do not use the searches yet. See
   [Keep and share searches](docs/hosted-foundation.md#keep-and-share-searches).
+- **Report definitions of your own.** An account keeps report definitions for a model that nobody else reads, whatever
+  its role, and can share one of them with everybody who reads that model. The sharing can stop again, and then the
+  definition is its author's own as before. All of this is done with requests to the Editing API. The pages of the
+  Workspace still keep a person's own reports in the browser. See [Keep and share report
+  definitions](docs/hosted-foundation.md#keep-and-share-report-definitions).
 
 ### Changed
 

@@ -80,6 +80,18 @@ class HostedModelRegistry(private val jdbc: JdbcClient) {
         return if (locked.isEmpty) null else find(tenantId, modelId, principal)
     }
 
+    /**
+     * Whether [account] is a person who is a member of the workspace. Only such an account keeps records of its own
+     * beside a model, so a record that is no longer shared can go back to such an author only (PD-33). Call it after
+     * [lock] or [lockAccess], which keep the members of the workspace as they are until the transaction ends.
+     */
+    internal fun hasMember(tenantId: String, workspaceId: String, account: HostedPrincipal): Boolean =
+        !account.isService && jdbc.sql("""
+            SELECT EXISTS (SELECT 1 FROM workspace_memberships
+             WHERE tenant_id = :tenantId AND workspace_id = :workspaceId AND issuer = :issuer AND subject = :subject)
+        """.trimIndent()).param("tenantId", tenantId).param("workspaceId", workspaceId)
+            .param("issuer", account.issuer).param("subject", account.subject).query(Boolean::class.javaObjectType).single()
+
     private fun scopedBindings(sql: String, tenantId: String, principal: HostedPrincipal): JdbcClient.StatementSpec =
         jdbc.sql(sql).param("tenantId", tenantId).param("issuer", principal.issuer).param("subject", principal.subject)
 

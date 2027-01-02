@@ -695,6 +695,12 @@ class HostedTenantBoundaryIntegrationTest {
             Probe("DELETE", null, setOf(Leaf.DEFINITION), ifMatch = { it.definitions }) {
                 "${it.modelPath}/report-definitions/${it.definition}"
             },
+            Probe("PUT", null, setOf(Leaf.DEFINITION), ifMatch = { it.definitions }) {
+                "${it.modelPath}/report-definitions/${it.definition}/shared"
+            },
+            Probe("DELETE", null, setOf(Leaf.DEFINITION), ifMatch = { it.definitions }) {
+                "${it.modelPath}/report-definitions/${it.definition}/shared"
+            },
 
             Probe("GET", 200, emptySet()) { "${it.modelPath}/searches" },
             Probe("POST", null, emptySet(), body = { search("Guessed search") }) { "${it.modelPath}/searches" },
