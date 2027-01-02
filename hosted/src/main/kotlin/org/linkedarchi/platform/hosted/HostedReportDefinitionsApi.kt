@@ -66,6 +66,7 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
             "definitions" to list.definitions.map {
                 linkedMapOf("id" to it.id, "name" to it.name, "assets" to it.assets, "definition" to json.readTree(it.definition),
                     "authorId" to it.author.editingActorId(), "own" to (it.author == viewer), "createdAt" to it.createdAt.toString())
+                    .apply { if (it.authorName != null) put("authorName", it.authorName) }
             },
         )
         if (created != null) body["created"] = created

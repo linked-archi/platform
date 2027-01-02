@@ -28,5 +28,6 @@ spring:
             authorization-grant-type: authorization_code
             client-authentication-method: client_secret_basic
             redirect-uri: ${OIDC_REDIRECT_URI}
-            # email: the verified address that accepts an invitation and names a member in the member list.
-            scope: openid,email
+            # email: the verified address, which accepts an invitation and is shown to administrators in the member list.
+            # profile: the name that the other members see beside an account's changes, until the account sets its own.
+            scope: openid,email,profile

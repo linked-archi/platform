@@ -72,6 +72,13 @@ internal class SyntheticOidcIssuer(private val sessions: Sessions = Sessions.NON
     @Volatile
     var signOutReturnPaths: Set<String> = setOf("/signed-out")
 
+    /**
+     * The name that the issuer gives for an account's subject when the client asks for the `profile` scope, or `null` for
+     * an account without a name.
+     */
+    @Volatile
+    var nameOf: (String) -> String? = { subject -> "Example " + subject.split('-').joinToString(" ") { it.replaceFirstChar(Char::uppercase) } }
+
     /** The browsers that are signed in at the issuer: the session's identifier, which the cookie carries, to its account. */
     private val browserSessions = ConcurrentHashMap<String, Login>()
     private val nextLogin = AtomicReference<Login>()
@@ -259,6 +266,7 @@ internal class SyntheticOidcIssuer(private val sessions: Sessions = Sessions.NON
                     // As a provider does with the email scope: each account's address, verified except one's.
                     if ("email" in authorization.scope.split(' '))
                         claim("email", "${login.subject}@example.test").claim("email_verified", login.subject != "unverified")
+                    if ("profile" in authorization.scope.split(' ')) claim("name", nameOf(login.subject))
                 }
                 .build(),
         )

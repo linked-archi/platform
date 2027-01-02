@@ -26,9 +26,12 @@ data class MemberSettings(val role: String, val grants: List<MemberGrant>)
 
 data class MemberModel(val id: String, val editingEnabled: Boolean, val requireGraphGrants: Boolean)
 
-/** [email] is the address the identity provider verified at the member's last sign-in, if it reported one. */
+/**
+ * [email] is the address the identity provider verified at the member's last sign-in, if it reported one. [name] is the
+ * name that the other members see, if the member has one (PD-31).
+ */
 data class WorkspaceMember(val principal: HostedPrincipal, val role: String, val grants: List<MemberGrant>,
-                           val email: String? = null, val lastSignInAt: Instant? = null) {
+                           val email: String? = null, val lastSignInAt: Instant? = null, val name: String? = null) {
     val id get() = principal.editingActorId()
 }
 
@@ -43,7 +46,8 @@ data class MemberDirectory(val models: List<MemberModel>, val members: List<Work
                            val invitations: List<MemberInvitation> = emptyList()) {
     /**
      * Changes with any role, grant, invitation or model binding setting shown in the directory. A member's
-     * sign-in changes the address and time shown, not the revision, so it never refuses an administrator's change.
+     * sign-in changes the name, the address and the time shown, not the revision, so it never refuses an
+     * administrator's change.
      */
     val revision: String by lazy {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -61,6 +65,7 @@ data class MemberDirectory(val models: List<MemberModel>, val members: List<Work
                 "id" to member.id, "issuer" to member.principal.issuer, "subject" to member.principal.subject,
                 "self" to (member.principal == viewer), "role" to member.role, "grants" to grants(member.grants),
             ).apply {
+                if (profiles && member.name != null) put("name", member.name)
                 if (profiles && member.email != null) put("email", member.email)
                 if (profiles && member.lastSignInAt != null) put("lastSignInAt", member.lastSignInAt.toString())
             }
@@ -154,15 +159,18 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
     }
 
     /**
-     * Keeps a member's verified address and sign-in time, so that the member list shows addresses rather than
-     * subjects. An account that belongs to no workspace is not recorded.
+     * Keeps a member's verified address, the name that the identity provider gave and the sign-in time, so that the
+     * member list shows names and addresses rather than subjects. An account that belongs to no workspace is not
+     * recorded.
      */
-    fun signedIn(principal: HostedPrincipal, email: String?) {
+    fun signedIn(principal: HostedPrincipal, email: String?, name: String?) {
         jdbc.sql("""
-            UPDATE principals p SET email = :email, last_sign_in_at = CURRENT_TIMESTAMP
+            UPDATE principals p
+               SET email = :email, provider_name = :name, actor_id = :actorId, last_sign_in_at = CURRENT_TIMESTAMP
              WHERE p.issuer = :issuer AND p.subject = :subject
                AND EXISTS (SELECT 1 FROM workspace_memberships m WHERE m.issuer = p.issuer AND m.subject = p.subject)
-        """.trimIndent()).param("issuer", principal.issuer).param("subject", principal.subject).param("email", email).update()
+        """.trimIndent()).param("issuer", principal.issuer).param("subject", principal.subject).param("email", email)
+            .param("name", name).param("actorId", principal.editingActorId()).update()
     }
 
     /** Whether a link's token names a pending invitation, before anyone signs in. */
@@ -181,7 +189,7 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
      * verified the invited address, and spends the invitation.
      */
     @Transactional
-    fun acceptInvitation(tokenHash: String, principal: HostedPrincipal, email: String?): InvitationState {
+    fun acceptInvitation(tokenHash: String, principal: HostedPrincipal, email: String?, name: String?): InvitationState {
         val (tenantId, workspaceId) = jdbc.sql("SELECT tenant_id, workspace_id FROM workspace_invitations WHERE token_sha256 = :hash")
             .param("hash", tokenHash).query { row, _ -> row.getString(1) to row.getString(2) }.optional().orElse(null)
             ?: return InvitationState.Invalid
@@ -196,10 +204,13 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
         refusal(invitation, principal, email)?.let { return it }
 
         jdbc.sql("""
-            INSERT INTO principals (issuer, subject, email, last_sign_in_at) VALUES (:issuer, :subject, :email, CURRENT_TIMESTAMP)
+            INSERT INTO principals (issuer, subject, email, provider_name, actor_id, last_sign_in_at)
+            VALUES (:issuer, :subject, :email, :name, :actorId, CURRENT_TIMESTAMP)
             ON CONFLICT (issuer, subject) DO UPDATE
-               SET email = EXCLUDED.email, last_sign_in_at = COALESCE(principals.last_sign_in_at, EXCLUDED.last_sign_in_at)
-        """.trimIndent()).param("issuer", principal.issuer).param("subject", principal.subject).param("email", email).update()
+               SET email = EXCLUDED.email, provider_name = EXCLUDED.provider_name, actor_id = EXCLUDED.actor_id,
+                   last_sign_in_at = COALESCE(principals.last_sign_in_at, EXCLUDED.last_sign_in_at)
+        """.trimIndent()).param("issuer", principal.issuer).param("subject", principal.subject).param("email", email)
+            .param("name", name).param("actorId", principal.editingActorId()).update()
         jdbc.sql("""
             INSERT INTO workspace_memberships (tenant_id, workspace_id, issuer, subject, role)
             VALUES (:tenantId, :workspaceId, :issuer, :subject, :role)
@@ -289,12 +300,20 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
             DELETE FROM workspace_memberships
              WHERE tenant_id = :tenantId AND workspace_id = :workspaceId AND issuer = :issuer AND subject = :subject
         """.trimIndent()).scope(tenantId, workspaceId, member.principal).update()
-        // The platform keeps an address and sign-in time for members only: none once no workspace has the account.
+        // The platform keeps an address, a sign-in time and settings for members only: none once no workspace has the
+        // account. The name stays, because the reviews and versions that the account wrote still show it (PD-31).
         jdbc.sql("""
             UPDATE principals p SET email = NULL, last_sign_in_at = NULL
              WHERE p.issuer = :issuer AND p.subject = :subject
                AND NOT EXISTS (SELECT 1 FROM workspace_memberships m WHERE m.issuer = p.issuer AND m.subject = p.subject)
         """.trimIndent()).param("issuer", member.principal.issuer).param("subject", member.principal.subject).update()
+        jdbc.sql("""
+            DELETE FROM account_settings s
+             WHERE s.tenant_id = :tenantId AND s.issuer = :issuer AND s.subject = :subject
+               AND NOT EXISTS (SELECT 1 FROM workspace_memberships m
+                                WHERE m.tenant_id = s.tenant_id AND m.issuer = s.issuer AND m.subject = s.subject)
+        """.trimIndent()).param("tenantId", tenantId).param("issuer", member.principal.issuer)
+            .param("subject", member.principal.subject).update()
         record(tenantId, workspaceId, principal, "workspace.member.remove", member.principal, member.role, null)
         return read(tenantId, workspaceId)
     }
@@ -351,7 +370,7 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
             }.list().groupBy({ it.first }, { it.second })
         // Service principals have a list of their own: the member routes never reach one (PD-23).
         val members = jdbc.sql("""
-            SELECT m.issuer, m.subject, m.role, p.email, p.last_sign_in_at
+            SELECT m.issuer, m.subject, m.role, p.email, p.last_sign_in_at, COALESCE(p.chosen_name, p.provider_name)
               FROM workspace_memberships m JOIN principals p ON p.issuer = m.issuer AND p.subject = m.subject
              WHERE m.tenant_id = :tenantId AND m.workspace_id = :workspaceId AND m.issuer <> '$SERVICE_PRINCIPAL_ISSUER'
              ORDER BY m.issuer, m.subject
@@ -359,7 +378,7 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
             .query { row, _ ->
                 val principal = HostedPrincipal(row.getString(1), row.getString(2))
                 WorkspaceMember(principal, row.getString(3), grants[principal].orEmpty(),
-                    row.getString(4), row.getObject(5, OffsetDateTime::class.java)?.let(::instant))
+                    row.getString(4), row.getObject(5, OffsetDateTime::class.java)?.let(::instant), row.getString(6))
             }.list()
         // A grant on a model that is removed or no longer bound to the workspace is not shown and is not given on acceptance.
         val invitationGrants = jdbc.sql("""

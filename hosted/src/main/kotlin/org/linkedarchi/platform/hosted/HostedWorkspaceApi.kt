@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 
 @RestController
-internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
+internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry, private val accounts: Accounts) {
     @GetMapping("/health")
     fun health() = mapOf("status" to "ok")
 
@@ -28,6 +28,9 @@ internal class HostedWorkspaceApi(private val workspaces: WorkspaceRegistry) {
             // did not verify one (TEN-02).
             put("actorId", principal.editingActorId())
             account.verifiedEmail()?.let { put("email", it) }
+            // The name that other members see beside the account's changes. The platform keeps no name for an account
+            // without a workspace, so such an account reads the one that the identity provider gave (PD-31).
+            (accounts.name(principal) ?: account.providerName())?.let { put("name", it) }
             put("csrfToken", csrf.token)
             put("csrfHeader", csrf.headerName)
         }

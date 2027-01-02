@@ -59,9 +59,11 @@ every request under `/api/`, so that a page's own requests and a program get a s
 uses an HttpOnly, Secure, SameSite=Lax cookie, with a 30-minute idle timeout. Sign in again after an application
 restart.
 
-The application requests the `openid` and `email` scopes. The identity provider releases the account's
-`email` and `email_verified` claims for `email`: an invitation is accepted with a verified address, and the
-member list shows members by that address. A configuration that sets
+The application requests the `openid`, `email` and `profile` scopes. The identity provider releases the account's
+`email` and `email_verified` claims for `email`: an invitation is accepted with a verified address, and
+administrators see that address in the member list. It releases the claim `name` for `profile`: the other members
+see that name beside the account's changes ([Names and personal settings](#names-and-personal-settings)). Without
+`profile`, sign-in works, and members have no name until they choose one. A configuration that sets
 `spring.security.oauth2.client.registration.platform.scope` keeps `email` in it.
 
 Sign-in lands on the landing page, `linked-archi.web.after-sign-in`: a fixed path on the application origin, by
@@ -216,8 +218,9 @@ docker compose up --wait
 ```
 
 Keep the two files together, on another computer than the installation's. They hold every model and the members'
-e-mail addresses, so protect them as you protect the installation. You can also copy the data in another way, for
-example with a snapshot of a managed database and one of the volume's disk. Stop the service for that too.
+names and e-mail addresses, so protect them as you protect the installation. You can also copy the data in
+another way, for example with a snapshot of a managed database and one of the volume's disk. Stop the service
+for that too.
 
 A restore starts with an empty database and an empty volume. The first command below makes them empty: it deletes the
 data that is there now.
@@ -264,7 +267,9 @@ model's branches are those of the backup.
 | Request | Behaviour |
 | --- | --- |
 | `GET /health` | Process health |
-| `GET /api/v1/session` | Signed-in issuer and subject, the `actorId` that the account's own reviews carry as `authorId`, the verified `email` when the identity provider reported one, and `csrfToken` and `csrfHeader` for writes |
+| `GET /api/v1/session` | Signed-in issuer and subject, the `actorId` that the account's own reviews carry as `authorId`, the `name` that other members see, the verified `email` when the identity provider reported one, and `csrfToken` and `csrfHeader` for writes |
+| `GET /api/v1/tenants/{tenantId}/account` | The account's own [name and settings](#names-and-personal-settings) in the tenant, with their revision |
+| `PATCH /api/v1/tenants/{tenantId}/account` | Change the account's own name or settings |
 | `GET /api/v1/tenants/{tenantId}/workspaces` | Workspace list restricted to current memberships |
 | `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Workspace metadata and the caller's role, or 404 |
 | `PATCH /api/v1/tenants/{tenantId}/workspaces/{workspaceId}` | Rename with `{"name":"Architecture"}` as a workspace administrator |
@@ -272,7 +277,7 @@ model's branches are those of the backup.
 | `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models` | As a workspace administrator: [add a model](#add-a-model-to-a-workspace), with the access to it |
 | `PATCH /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models/{modelId}` | As a workspace administrator: [turn editing on](#turn-editing-on-or-remove-a-model) with `{"editingEnabled":true}` |
 | `DELETE /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/models/{modelId}` | As a workspace administrator: [remove a model](#turn-editing-on-or-remove-a-model), and keep its data |
-| `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | As a workspace administrator: the members, their roles, model grants, verified addresses and last sign-in, and pending invitations, with the list's revision |
+| `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | As a workspace administrator: the members, their names, roles, model grants, verified addresses and last sign-in, and pending invitations, with the list's revision |
 | `POST /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members` | Add an account of the administrator's issuer, with its role and grants |
 | `PUT /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/{memberId}` | Replace a member's role and grants |
 | `DELETE /api/v1/tenants/{tenantId}/workspaces/{workspaceId}/members/{memberId}` | Remove a member and their grants on the workspace's models |
@@ -1068,14 +1073,61 @@ open the link in a new private window and sign in there. The platform serves the
 under a policy that allows its own stylesheet and form only. An account that is already a member is told
 so, and the invitation stays pending until revoked.
 
-At each sign-in of a member, the platform records the address the provider verified, or none, and the
-time. The list shows them as `email` and `lastSignInAt`; a sign-in does not change the list's revision.
-Removing a member from its last workspace clears both, and an account that belongs to no workspace is
-not recorded. Invitations are recorded as `workspace.invitation.create`, `workspace.invitation.revoke`
-and `workspace.invitation.accept` audit events, which name the invitation and not its address.
+At each sign-in of a member, the platform records the address the provider verified, or none, the name that
+the provider gave, and the time. The list shows them as `email`, `name` and `lastSignInAt`; a sign-in does not
+change the list's revision. Removing a member from its last workspace clears the address and the time, and an
+account that belongs to no workspace is not recorded. [The name stays](#names-and-personal-settings).
+Invitations are recorded as `workspace.invitation.create`, `workspace.invitation.revoke` and
+`workspace.invitation.accept` audit events, which name the invitation and not its address.
 
 An operator enables editing on an [imported model](#import-a-canonical-model), requires grants on it and binds it to a
 workspace. A model that an administrator [adds](#add-a-model-to-a-workspace) needs none of that.
+
+### Names and personal settings
+
+Members see each other by name: a review, a version in History and a shared report definition carry the name of
+their author as `authorName` ([PD-31](decisions.md#pd-31)). Only administrators see addresses.
+
+The name comes from the identity provider's claim `name` at each sign-in. An account can choose another name,
+which then goes first. A name has 1 to 80 characters on one line, with a letter or a digit in it, and no `@`. The
+platform does not take a name from the provider that breaks this rule. Some providers give the address as the name,
+and members must not see each other's address. An account without a name is known by its `authorId` only.
+
+`GET /api/v1/tenants/{tenantId}/account` answers with the account's own name and settings. No request reads or
+changes those of another account. `PATCH` changes the fields that it names. It sends the `revision` of the answer in
+`If-Match`, with the session CSRF header:
+
+```http
+PATCH /api/v1/tenants/example/account
+If-Match: "<revision>"
+
+{"chosenName": "Ada Example", "settings": {"firstModel": "shop", "formats": "en-GB"}}
+```
+
+| Field | What it is |
+|---|---|
+| `chosenName` | The name that other members see in place of the provider's. It is the same in every tenant of the installation |
+| `settings.firstModel` | The model that `/workspace/` opens when its address names none. It has to be a model that the account can open. If the account loses its access to the model later, `/workspace/` opens the installation's model again |
+| `settings.formats` | A language tag, such as `en-GB`, for the way in which a page writes dates and numbers |
+
+A field with the value `null` is cleared: the provider's name is then shown again, and the installation or the
+browser decides the setting. A setting that the platform does not know is refused with HTTP 400, and a change against
+an earlier revision with HTTP 412. An account that belongs to no workspace of the tenant gets HTTP 404. A service
+principal has a name that its administrators give it and no settings, so a key gets HTTP 403. The audit log records
+nothing of this, because it changes nobody's access.
+
+**When a member is removed.** Once an account belongs to no workspace, the platform deletes its address and the time
+of its last sign-in. It deletes the settings for a tenant once the account belongs to no workspace of that tenant. The
+name stays, because the reviews and versions that the account wrote still show it. An operator can delete it with SQL.
+`actorId` is the account's `authorId` in those reviews:
+
+```sql
+UPDATE principals SET provider_name = NULL, chosen_name = NULL WHERE actor_id = '<actorId>';
+```
+
+Do this after the account was removed from its last workspace. A member's next sign-in brings the provider's name
+back. The name is in the database alone, not in a model or its Git repository, and also in the backups that you made
+before.
 
 ### Give a program a key
 
@@ -1155,7 +1207,7 @@ does what a member with the service principal's role and grants does, except:
   principals and keys answer it with HTTP 403.
 - What it writes carries the service principal's `actorId`, `svc-` and a digest, where a person's is
   `oidc-` and a digest. Its reviews also carry the service principal's name as `authorName`, also after the
-  service principal is removed. A review that a person proposed has no `authorName`. Its audit events name
+  service principal is removed. Its audit events name
   the service principal as the actor, and the key by its id in their `details`.
 
 A key that is unknown, revoked or expired, or whose service principal was removed, is refused with HTTP 401
@@ -1185,8 +1237,9 @@ graphs, which gets HTTP 403 from these requests.
 
 `GET …/models/{modelId}/report-definitions` returns the definitions in name order with a `revision`,
 also sent as the entity tag. Each lists its `id`, `name`, `assets`, `definition`, `createdAt`, an opaque
-`authorId` and `own`, which is true for the account's own. Each change sends the revision in `If-Match`,
-with the session CSRF header, and answers with the list as it is afterwards:
+`authorId`, the author's name as `authorName` and `own`, which is true for the account's own. Each
+change sends the revision in `If-Match`, with the session CSRF header, and answers with the list as it
+is afterwards:
 
 ```http
 POST /api/v1/tenants/example/models/shop/report-definitions
@@ -1441,8 +1494,9 @@ linked-archi:
 
 Proxy `/workspace/`, `/api/`, `/oauth2/`, `/login` with the OIDC callback under it, `/logout`, `/signed-out` and
 `/invitations/` to the hosted service on the same HTTPS origin. Open `/workspace/` and sign in. Workspace opens
-the configured model. An account that cannot read that model gets the first one that it can read, by the
-identifiers of the workspace and the model, or 404 when there is none.
+the model that the account [chose to open first](#names-and-personal-settings), and otherwise the configured model. An
+account that can read neither gets the first model that it can read, by the identifiers of the workspace and the
+model, or 404 when there is none.
 
 The model's name in the top bar opens a list of the models that the account can read, under the names of their
 workspaces. Choosing one opens its address, such as `/workspace/?tenant=example&model=another-model`. A model whose

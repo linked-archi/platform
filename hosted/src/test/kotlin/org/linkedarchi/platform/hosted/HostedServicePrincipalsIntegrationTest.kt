@@ -387,6 +387,8 @@ class HostedServicePrincipalsIntegrationTest {
 
                     // Outside the tenant routes of the API a key is refused, and outside the API it is ignored.
                     assertEquals("forbidden", program.expect(403, "/api/v1/session").text("code"))
+                    // A program has no name or settings of its own to change (PD-31).
+                    assertEquals("forbidden", program.expect(403, "/api/v1/tenants/test/account").text("code"))
                     browser(app).use { anonymous ->
                         val forged = mapOf("Authorization" to "Bearer lask_" + "A".repeat(43))
                         assertEquals(200, anonymous.status("/health", headers = forged))

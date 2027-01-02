@@ -558,6 +558,40 @@
         }
       }
     },
+    "/account": {
+      "get": {
+        "operationId": "getHostedAccount",
+        "summary": "Read the signed-in account's name and settings",
+        "description": "For a member of one of the tenant's workspaces. The settings belong to the account in this tenant, and no route answers another account's. The revision changes with the chosen name and the settings. Send it in If-Match with each change.",
+        "security": [{"oidcSession": []}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Account"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "A service principal's key has no account (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      },
+      "patch": {
+        "operationId": "updateHostedAccount",
+        "summary": "Change the signed-in account's name or settings",
+        "description": "Changes the fields that the request names and leaves the others as they are. A field with the value null is taken away: without a chosen name, members see the name that the identity provider gave. The chosen name is the account's in the whole installation, and the settings are the account's in this tenant.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/accountRevision"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccountChange"}}}
+        },
+        "responses": {
+          "200": {"$ref": "#/components/responses/Account"},
+          "400": {"description": "A name or a value that is not allowed, a setting that the platform does not know, or a first model that the account cannot open (invalid_request)."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires a valid CSRF token. A service principal's key has no account (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "412": {"description": "The name or the settings changed since the supplied revision (account_changed)."},
+          "428": {"description": "If-Match is missing (revision_required)."}
+        }
+      }
+    },
     "/models/{modelId}/report-definitions": {
       "parameters": [{"$ref": "#/components/parameters/modelId"}],
       "get": {
@@ -1022,7 +1056,7 @@
       "get": {
         "operationId": "getSession",
         "summary": "Read the signed-in account and the session's CSRF token",
-        "description": "A page reads it after sign-in. It names the account by its issuer and subject, as the member directory names members. It gives the account's actorId, which the account's own reviews carry as authorId, and the account's verified address, so that a page can show who is signed in. It also gives the CSRF token that every write of the session sends in the header csrfHeader names.",
+        "description": "A page reads it after sign-in. It names the account by its issuer and subject, as the member directory names members. It gives the account's actorId, which the account's own reviews carry as authorId, and the account's name and verified address, so that a page can show who is signed in. It also gives the CSRF token that every write of the session sends in the header csrfHeader names.",
         "security": [{"oidcSession": []}],
         "responses": {
           "200": {"description": "The session's account and CSRF token.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Session"}}}},
@@ -1538,6 +1572,11 @@
         "description": "The quoted revision of the service principal list the change was prepared against.",
         "schema": {"type": "string", "pattern": "^\"[a-f0-9]{64}\"$"}
       },
+      "accountRevision": {
+        "name": "If-Match", "in": "header", "required": true,
+        "description": "The quoted revision of the account's name and settings that the change was prepared against.",
+        "schema": {"type": "string", "pattern": "^\"[a-f0-9]{64}\"$"}
+      },
       "reportDefinitionRevision": {
         "name": "If-Match", "in": "header", "required": true,
         "description": "The quoted revision of the report definition list the change was prepared against.",
@@ -1595,6 +1634,11 @@
           "type": "object", "required": ["created"],
           "properties": {"created": {"$ref": "#/components/schemas/IssuedServiceKey"}}
         }}}
+      },
+      "Account": {
+        "description": "The account's name and settings. The revision is also the entity tag.",
+        "headers": {"ETag": {"schema": {"type": "string"}}},
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Account"}}}
       },
       "ReportDefinitionList": {
         "description": "The model's shared report definitions. The revision is also the entity tag.",
@@ -1676,6 +1720,7 @@
           "subject": {"type": "string", "description": "The account's subject at that issuer."},
           "actorId": {"$ref": "#/components/schemas/ActorId", "description": "The id that the account's own reviews and report definitions carry as authorId."},
           "email": {"$ref": "#/components/schemas/EmailAddress", "description": "The address the identity provider verified for the account. Absent when the provider reported no verified address."},
+          "name": {"$ref": "#/components/schemas/PersonName", "description": "The name that other members see beside the account's changes: the one that the account chose, or the one that the identity provider gave. Absent when the account has neither."},
           "csrfToken": {"type": "string"},
           "csrfHeader": {"type": "string", "description": "The header in which a write sends csrfToken."}
         }
@@ -2256,7 +2301,46 @@
       },
       "AuthorName": {
         "type": "string", "minLength": 1, "maxLength": 120,
-        "description": "The name that the workspace's administrators gave the service principal that proposed the change. A review keeps the name after the service principal is removed. Absent when a person proposed the change."
+        "description": "The name of the author. A person's name is the one that the account chose, or the one that the identity provider gave. A service principal's name is the one that the workspace's administrators gave it. The name stays after the author is removed from the workspace, and it changes when the author's name changes. Absent for a person without a name."
+      },
+      "PersonName": {
+        "type": "string", "minLength": 1, "maxLength": 80,
+        "description": "A name of 1 to 80 characters on one line, with a letter or a digit. It holds no @, no control character and no character that changes the direction of a text. Spaces at the start and the end are removed."
+      },
+      "AccountSettings": {
+        "type": "object",
+        "description": "A setting that is absent is as the installation or the browser has it.",
+        "properties": {
+          "firstModel": {"$ref": "#/components/schemas/Id", "description": "The model that /workspace/ opens when its address names none. The account may have lost its access to it since; /workspace/ then opens the installation's."},
+          "formats": {"$ref": "#/components/schemas/FormatsTag"}
+        }
+      },
+      "FormatsTag": {
+        "type": "string", "pattern": "^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$",
+        "description": "The language tag, such as en-GB, whose way of writing dates and numbers a page uses. It does not choose the language of the words."
+      },
+      "Account": {
+        "type": "object", "required": ["revision", "settings"],
+        "properties": {
+          "revision": {"$ref": "#/components/schemas/Sha256"},
+          "name": {"$ref": "#/components/schemas/PersonName", "description": "The name that other members see: the chosen name, or the provider's. Absent when the account has neither."},
+          "chosenName": {"$ref": "#/components/schemas/PersonName", "description": "The name that the account chose. Absent when it chose none."},
+          "providerName": {"$ref": "#/components/schemas/PersonName", "description": "The name that the identity provider gave at the last sign-in. Absent when the provider gave none, or gave one that members cannot see, such as an e-mail address."},
+          "settings": {"$ref": "#/components/schemas/AccountSettings"}
+        }
+      },
+      "AccountChange": {
+        "type": "object", "minProperties": 1, "additionalProperties": false,
+        "properties": {
+          "chosenName": {"oneOf": [{"$ref": "#/components/schemas/PersonName"}, {"type": "null"}]},
+          "settings": {
+            "type": "object", "additionalProperties": false,
+            "properties": {
+              "firstModel": {"oneOf": [{"$ref": "#/components/schemas/Id"}, {"type": "null"}], "description": "A model that the account can open."},
+              "formats": {"oneOf": [{"$ref": "#/components/schemas/FormatsTag"}, {"type": "null"}]}
+            }
+          }
+        }
       },
       "ReviewSummary": {
         "type": "object",
@@ -2499,6 +2583,7 @@
               "id": {"$ref": "#/components/schemas/MemberId"},
               "issuer": {"type": "string"}, "subject": {"type": "string"},
               "self": {"type": "boolean", "description": "The signed-in account."},
+              "name": {"$ref": "#/components/schemas/PersonName", "description": "The name that the other members see. Absent before the member's first sign-in, and for a member without a name. It does not change the revision."},
               "email": {"$ref": "#/components/schemas/EmailAddress", "description": "The address the identity provider verified at the member's last sign-in. Absent before that sign-in, or when the provider reported no verified address."},
               "lastSignInAt": {"type": "string", "format": "date-time", "description": "Absent before the member's first sign-in since the platform records it."}
             }
@@ -2587,6 +2672,7 @@
               "assets": {"$ref": "#/components/schemas/Sha256"},
               "definition": {"$ref": "#/components/schemas/ReportDefinitionContent"},
               "authorId": {"$ref": "#/components/schemas/ActorId"},
+              "authorName": {"$ref": "#/components/schemas/AuthorName"},
               "own": {"type": "boolean", "description": "The caller shared it: the signed-in account, or the service principal of the key."},
               "createdAt": {"type": "string", "format": "date-time"}
             }

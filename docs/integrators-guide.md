@@ -210,9 +210,10 @@ rotation.
 **From a page, with the session.** A page on the platform's origin calls the same API with the signed-in
 person's session instead of a key. `GET /api/v1/session` gives `csrfHeader` and `csrfToken`; a request that
 changes something sends that header, as `own-ui/portal/portal.js` does to sign out. It also gives the
-account's `actorId`, which the account's own reviews carry as `authorId`. When the identity provider verified
-an address for the account, the session gives it as `email`, so that a page can say who is signed in. A key
-never goes into a browser.
+account's `actorId`, which the account's own reviews carry as `authorId`. So that a page can say who is signed
+in, it gives the `name` that other members see, and the address as `email` when the identity provider verified
+one. An account can have neither. A page can also let people choose their name and the model that opens first
+([Names and personal settings](hosted-foundation.md#names-and-personal-settings)). A key never goes into a browser.
 
 ## Make the installation yours
 

@@ -89,8 +89,8 @@ password again.
   provider's container; one written in `identity/realm.json` stays.
 - **Your identity provider.** Register the platform there as `identity/realm.json` does: a confidential
   client with the authorization code flow, the callback `<the platform's address>/login/oauth2/code/platform`,
-  the address to return to after sign-out, `<the platform's address>/signed-out`, and the `email` scope with a
-  verified address. [Sign-out](../../docs/hosted-foundation.md#sign-out) says what to set for a provider that
+  the address to return to after sign-out, `<the platform's address>/signed-out`, the `email` scope with a
+  verified address, and the `profile` scope with a name. [Sign-out](../../docs/hosted-foundation.md#sign-out) says what to set for a provider that
   cannot end its session, or must not. Give the platform the provider's address and the client's
   secret as `OIDC_ISSUER_URI`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. In `seed/registry.sql`, `issuer` is
   that address and each subject is the provider's identifier of an account. Remove the `identity` service, the

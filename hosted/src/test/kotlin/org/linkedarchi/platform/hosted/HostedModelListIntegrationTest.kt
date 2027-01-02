@@ -129,6 +129,25 @@ class HostedModelListIntegrationTest {
                 signedIn("analyst") { assertEquals("orders", opened(it, "/workspace/")) }
                 signedIn("viewer") { assertEquals("depot", opened(it, "/workspace/")) }
                 signedIn("outsider") { assertEquals(404, it.status("/workspace/", headers = PAGE)) }
+
+                // The model that the account chose goes before both, and never before the one that an address names (PD-31).
+                browser(app).use { analyst ->
+                    val csrf = analyst.login(issuer, "analyst")
+                    val settings = "/api/v1/tenants/$LANDING/account"
+                    fun choose(model: String) {
+                        val revision = analyst.expect(200, settings).required("revision").asString()
+                        analyst.expectResponse(200, settings, "PATCH", """{"settings":{"firstModel":"$model"}}""", csrf,
+                            mapOf("If-Match" to "\"$revision\""))
+                    }
+                    choose("fleet")
+                    assertEquals("fleet", opened(analyst, "/workspace/"))
+                    assertEquals("fleet", opened(analyst, "/workspace/?tenant=$LANDING"))
+                    assertEquals("depot", opened(analyst, "/workspace/?model=depot"))
+                    // Without access to the chosen model, the page opens what it opens for an account that chose none.
+                    db(postgres).use { mutate(it, "UPDATE hosted_model_bindings SET removed_at = now(), removed_by_issuer = ?, " +
+                        "removed_by_subject = 'viewer' WHERE model_id = 'fleet'", issuer.issuerUri) }
+                    assertEquals("orders", opened(analyst, "/workspace/"))
+                }
             }
         }
     }

@@ -23,12 +23,15 @@ data class ReportDefinitionAccess(val add: Boolean, val manage: Boolean)
 internal fun HostedModelBinding.reportDefinitionAccess(): ReportDefinitionAccess? =
     if (readRoles != hostedGraphRoles) null else ReportDefinitionAccess(add = canDraft, manage = canReview)
 
-/** [definition] is the JSON object as the database keeps it; the platform does not read into it. */
+/**
+ * [definition] is the JSON object as the database keeps it; the platform does not read into it. [authorName] is the name
+ * that members see for the author, if the author has one (PD-31).
+ */
 data class ReportDefinition(val id: String, val name: String, val assets: String, val definition: String,
-                            val author: HostedPrincipal, val createdAt: Instant)
+                            val author: HostedPrincipal, val createdAt: Instant, val authorName: String? = null)
 
 data class ReportDefinitionList(val definitions: List<ReportDefinition>) {
-    /** Changes with any definition added or removed. */
+    /** Changes with any definition added or removed, and not with an author's name. */
     val revision: String by lazy {
         val listed = definitions.map {
             listOf(it.id, it.name, it.assets, it.definition, it.author.issuer, it.author.subject, it.createdAt.toString())
@@ -103,13 +106,18 @@ class ReportDefinitions(private val jdbc: JdbcClient, private val models: Hosted
         ?: throw ReportDefinitionFailure(403, "forbidden", "Report definitions require read access to all model graphs.")
 
     private fun read(tenantId: String, modelId: String) = ReportDefinitionList(jdbc.sql("""
-        SELECT CAST(id AS text), name, assets, CAST(definition AS text), author_issuer, author_subject, created_at
-          FROM hosted_report_definitions
-         WHERE tenant_id = :tenantId AND model_id = :modelId ORDER BY lower(name), id
+        SELECT CAST(d.id AS text), d.name, d.assets, CAST(d.definition AS text), d.author_issuer, d.author_subject, d.created_at,
+               COALESCE(p.chosen_name, p.provider_name, s.name)
+          FROM hosted_report_definitions d
+          LEFT JOIN principals p ON p.issuer = d.author_issuer AND p.subject = d.author_subject
+          LEFT JOIN service_principals s
+            ON s.tenant_id = d.tenant_id AND s.issuer = d.author_issuer AND s.subject = d.author_subject
+         WHERE d.tenant_id = :tenantId AND d.model_id = :modelId ORDER BY lower(d.name), d.id
     """.trimIndent()).param("tenantId", tenantId).param("modelId", modelId)
         .query { row, _ ->
             ReportDefinition(row.getString(1), row.getString(2), row.getString(3), row.getString(4),
-                HostedPrincipal(row.getString(5), row.getString(6)), instant(row.getObject(7, OffsetDateTime::class.java)))
+                HostedPrincipal(row.getString(5), row.getString(6)), instant(row.getObject(7, OffsetDateTime::class.java)),
+                row.getString(8))
         }.list())
 
     private fun record(tenantId: String, binding: HostedModelBinding, actor: HostedPrincipal, action: String, details: Map<String, Any?>) {
