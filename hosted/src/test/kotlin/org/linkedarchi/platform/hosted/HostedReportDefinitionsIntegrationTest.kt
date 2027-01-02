@@ -56,17 +56,23 @@ class HostedReportDefinitionsIntegrationTest {
                         val secondCsrf = second.login(issuer, "git-editor")
                         val curatorCsrf = curator.login(issuer, "curator")
 
-                        // Whoever reads the whole model reads the list. Sharing takes an editor or a reviewer.
+                        // Whoever reads the whole model reads the list. Sharing takes more than a viewer.
                         val listed = viewer.expectResponse(200, shop)
                         var list = json.readTree(listed.body())
                         var revision = list.required("revision").asString()
                         assertEquals("\"$revision\"", listed.headers().firstValue("ETag").orElseThrow())
                         assertEquals(0, list.required("definitions").size())
                         change(viewer, 403, "POST", shop, question("Unshown elements"), viewerCsrf, revision)
+                        // An analyst shares a definition and removes it again, as an editor does (PD-32).
                         browser(app).use { analyst ->
                             val analystCsrf = analyst.login(issuer, "analyst")
                             assertEquals(revision, analyst.expect(200, shop).required("revision").asString())
-                            change(analyst, 403, "POST", shop, question("Unshown elements"), analystCsrf, revision)
+                            val shared = change(analyst, 201, "POST", shop, question("Shared by an analyst"), analystCsrf, revision)
+                            assertEquals(id("analyst"), shared.required("definitions").single().required("authorId").asString())
+                            val one = "$shop/${shared.required("created").asString()}"
+                            change(viewer, 403, "DELETE", one, null, viewerCsrf, shared.required("revision").asString())
+                            revision = change(analyst, 200, "DELETE", one, null, analystCsrf, shared.required("revision").asString())
+                                .required("revision").asString()
                         }
 
                         // A change needs the session's CSRF token, the list's revision and a record the platform can keep.
@@ -173,11 +179,11 @@ class HostedReportDefinitionsIntegrationTest {
                 WHERE action = 'model.report-definition.add' AND actor_subject = 'editor' AND model_id = 'shop'
                   AND workspace_id = 'architecture' AND outcome = 'succeeded'
                   AND details->>'definition' = '$created' AND details->>'name' = 'Unshown elements'"""))
-            assertEquals(2, count(connection, "SELECT count(*) FROM audit_events WHERE action = 'model.report-definition.add'"))
+            assertEquals(3, count(connection, "SELECT count(*) FROM audit_events WHERE action = 'model.report-definition.add'"))
             assertEquals(1, count(connection, """SELECT count(*) FROM audit_events
                 WHERE action = 'model.report-definition.remove' AND actor_subject = 'curator'
                   AND details->>'name' = 'Quality' AND details->>'author' = '${id("git-editor")}'"""))
-            assertEquals(2, count(connection, "SELECT count(*) FROM audit_events WHERE action = 'model.report-definition.remove'"))
+            assertEquals(3, count(connection, "SELECT count(*) FROM audit_events WHERE action = 'model.report-definition.remove'"))
             // Removing the model's binding removes its definitions with it.
             connection.createStatement().use { it.executeUpdate("DELETE FROM hosted_model_bindings WHERE model_id = 'legacy'") }
             assertEquals(0, count(connection, "SELECT count(*) FROM hosted_report_definitions"))

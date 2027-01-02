@@ -44,6 +44,7 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-29](#pd-29) | An administrator adds a model with one checked request that can be repeated | Accepted, 2026-12-29 | — |
 | [PD-30](#pd-30) | An administrator turns editing on for a model and removes one, and a removed model keeps its data | Accepted, 2026-12-30 | — |
 | [PD-31](#pd-31) | Members see each other's names and never the addresses, and each account keeps its own settings | Accepted, 2026-12-30 | — |
+| [PD-32](#pd-32) | An account keeps searches for a model and shares them, and a search is changed in place | Accepted, 2027-01-02 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -1328,3 +1329,65 @@ settings belong in the database.
 - *Delete the name with the member*: earlier reviews would lose their author, although most teams want to know who
   proposed a change.
 - *Keep the settings in the browser*: they would not follow a person to another computer.
+
+## PD-32 An account keeps searches for a model and shares them, and a search is changed in place {#pd-32}
+
+**Status:** Accepted, 2027-01-02.
+
+**Context.** Somebody who filters the elements of a model wants the same filter the next day, and wants to send it to a
+colleague. The Workspace kept such a search in the memory of the page, so a reload lost it, and nobody could share one.
+[PD-28](#pd-28) says that searches belong in the database. Shared report definitions are there already. A report
+definition is never changed: to change one, a member removes it and adds the settings again. Only an editor, a curator
+or an administrator could share one, although questions to a model are what the analyst's role adds to the viewer's
+([PD-11](#pd-11)).
+
+**Decision.**
+
+- **An account keeps searches of its own for a model**, whatever its role, if it reads the whole model. Nobody else
+  reads them, an administrator neither. The platform answers a request for another account's own search as it answers
+  one for a search that does not exist.
+- **An analyst, an editor, a curator and an administrator share a search** with everybody who reads the model. Whoever
+  shared a search changes it, stops sharing it or removes it, as long as the role still allows sharing. A curator and an
+  administrator do this with any shared search.
+- **An analyst shares report definitions too.** One rule says who shares, for both.
+- **A search is changed in place.** Its identifier is part of an address that people keep and send each other, so it
+  stays when the search changes. Each search has a revision of its own, and a change names the revision that it was made
+  against. A change against an earlier revision is refused, and the answer has the search as it is now.
+- **The platform keeps the definition of a search without reading into it**, as it does for a report definition. It
+  checks the size, the depth and that the text is well-formed. The Workspace decides which conditions a search has.
+- **A favourite, and the search that opens first for a model, are marks of one account.** Nobody else sees them, and
+  they do not change the revision of the search. A mark is a row that refers to the search. So the database deletes it
+  when the search is removed, and the platform deletes it when the search is no longer shared with the account.
+- **A service principal reads the shared searches and does nothing else** ([PD-23](#pd-23)). Only its author sees a
+  search that is not shared, and a service principal has no person who would see it.
+- **The audit log records what changes for the other members**: a search that is shared, changed, no longer shared or
+  removed. It records nothing of an account's own searches and marks.
+- **When a member is removed from a workspace**, the platform deletes the member's own searches for the models of that
+  workspace, and the member's marks. The searches that the member shared stay, with the name ([PD-31](#pd-31)).
+
+**Consequences.**
+
+- Migration V14 adds three tables: the searches, the favourites, and the search that opens first. An earlier release
+  leaves them alone.
+- A name is used once among the shared searches of a model, and once among an account's own. An account keeps at most
+  200 searches of its own for a model, and a model at most 200 shared ones. A definition has at most 16 KiB.
+- When the sharing of a search stops, the other accounts lose the search. An address with its identifier answers them as
+  for a search that does not exist, and their marks on it are deleted.
+- Adding a search waits while the platform stores a change to the model, which can take some seconds, because the new
+  row refers to the row of the model. Changing, removing and marking a search do not wait for it.
+- A removed model keeps its searches ([PD-30](#pd-30)).
+- The platform does not know whether a search still fits its model. A search that names a type that the model no longer
+  has is for the Workspace to report.
+- A service principal with the analyst role shares report definitions, as one with the editor role did already.
+
+**Alternatives.**
+
+- *One table for searches and report definitions*: a report definition carries the digest of a metamodel set and is
+  never changed in place. A search has no digest, and it is changed in place.
+- *The conditions in the address, without an identifier*: such an address is long. After a change to the search, the
+  addresses that people kept would still open the earlier conditions.
+- *One revision for all searches of a model*, as the report definitions have: two people who change two different
+  searches would be refused in turn.
+- *The search that opens first as a personal setting* ([PD-31](#pd-31)): the setting would still name a search after it
+  was removed or was no longer shared.
+- *Searches in the browser's storage*: they would not follow a person to another computer, and nobody could share one.

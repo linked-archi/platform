@@ -179,7 +179,7 @@ class HostedEditingIntegrationTest {
             assertEquals("ready", item.text("state"))
             assertEquals("Update the Payments name", item.text("message"))
             assertEquals(scoped.text("createdAt"), item.text("createdAt"))
-            assertEquals(setOf("id", "state", "branchId", "targetVersion", "origin", "authorId", "message", "createdAt"),
+            assertEquals(setOf("id", "state", "branchId", "targetVersion", "origin", "authorId", "authorName", "message", "createdAt"),
                 item.propertyNames().toSet())
         }
         val projected = scopedEditor.browser.rdf(200, model.reviewRdf(scopedReview))
@@ -274,13 +274,22 @@ class HostedEditingIntegrationTest {
             assertFalse(scoped.browser.expect(200, access).required("directSave").asBoolean())
             assertTrue(admin.browser.expect(200, access).required("manageReviewPolicy").asBoolean())
             assertTrue(admin.browser.expect(200, access).required("manageMembers").asBoolean())
-            // Shared report definitions go with reading the whole model: an editor shares, a reviewer manages.
+            // Shared report definitions go with reading the whole model: an analyst and an editor share, a reviewer manages.
             fun reports(actor: Actor) = actor.browser.expect(200, access).required("reportDefinitions")
                 .let { listOf(it.required("add").asBoolean(), it.required("manage").asBoolean()) }
             assertEquals(listOf(true, false), reports(editor))
+            assertEquals(listOf(true, false), reports(actors["analyst"]))
             assertEquals(listOf(true, true), reports(curator))
             assertEquals(listOf(false, false), reports(actors["viewer"]))
             assertFalse(scoped.browser.expect(200, access).has("reportDefinitions"))
+            // So do searches. Every person keeps searches of their own, and shares them as report definitions are shared (PD-32).
+            fun searches(actor: Actor) = actor.browser.expect(200, access).required("searches")
+                .let { flags -> listOf("add", "share", "manage").map { flags.required(it).asBoolean() } }
+            assertEquals(listOf(true, false, false), searches(actors["viewer"]))
+            assertEquals(listOf(true, true, false), searches(actors["analyst"]))
+            assertEquals(listOf(true, true, false), searches(editor))
+            assertEquals(listOf(true, true, true), searches(curator))
+            assertFalse(scoped.browser.expect(200, access).has("searches"))
             actors["viewer"].error(403, "forbidden", ownPath, body)
             scoped.error(403, "forbidden_graph", ownPath, body)
             val another = curator.post(201, model.changes(branch), rename(model.seed, "Payments", "Another person's draft"))

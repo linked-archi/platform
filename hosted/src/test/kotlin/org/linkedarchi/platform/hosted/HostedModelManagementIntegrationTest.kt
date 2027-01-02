@@ -91,6 +91,12 @@ class HostedModelManagementIntegrationTest {
         assertEquals(setOf(listOf("viewer", ALL_GRAPHS, "{}"), listOf("curator", "{model}", "{}")), site.invitationGrants("imported").toSet())
         assertEquals(true, site.access("editor", "imported").required("propose").asBoolean())
         assertEquals(false, site.access("viewer", "imported").required("propose").asBoolean())
+        // The answer also says what each role does with searches (PD-32). The analyst reads a part of this model, and
+        // has none.
+        fun searches(subject: String) = site.access(subject, "imported").get("searches")
+            ?.let { flags -> listOf("add", "share", "manage").map { flags.required(it).asBoolean() } }
+        assertEquals(listOf(listOf(true, true, true), listOf(true, true, true), listOf(true, true, false), listOf(true, false, false), null),
+            listOf("admin", "curator", "editor", "viewer", "analyst").map(::searches))
         site.accounts.getValue("colleague").expect(404, "$TENANT_PATH/models/imported/branches")
         assertEquals(true, site.directory().required("models").values().single { it.text("id") == "imported" }.required("editingEnabled").asBoolean())
 

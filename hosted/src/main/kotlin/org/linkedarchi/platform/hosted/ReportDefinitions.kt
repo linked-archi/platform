@@ -17,11 +17,11 @@ data class ReportDefinitionAccess(val add: Boolean, val manage: Boolean)
 
 /**
  * The one rule for the report definitions shared for a model: an account that reads the whole model reads
- * them, an account that may draft changes shares its own, and one that may review removes any of them.
- * No access at all for an account that reads only some of the model's graphs.
+ * them, an analyst or an account that may draft changes shares its own, and one that may review removes any of them
+ * (PD-32). No access at all for an account that reads only some of the model's graphs.
  */
 internal fun HostedModelBinding.reportDefinitionAccess(): ReportDefinitionAccess? =
-    if (readRoles != hostedGraphRoles) null else ReportDefinitionAccess(add = canDraft, manage = canReview)
+    if (readRoles != hostedGraphRoles) null else ReportDefinitionAccess(add = canShare, manage = canReview)
 
 /**
  * [definition] is the JSON object as the database keeps it; the platform does not read into it. [authorName] is the name
@@ -54,7 +54,7 @@ class ReportDefinitions(private val jdbc: JdbcClient, private val models: Hosted
             name: String, assets: String, definition: String): Pair<ReportDefinitionList, String> {
         val (binding, access, current) = open(tenantId, modelId, principal, revision)
         if (!access.add)
-            throw ReportDefinitionFailure(403, "forbidden", "Sharing a report definition requires an editor, a curator or an administrator.")
+            throw ReportDefinitionFailure(403, "forbidden", "Sharing a report definition requires an analyst, an editor, a curator or an administrator.")
         if (current.definitions.size >= MAX_DEFINITIONS)
             throw ReportDefinitionFailure(409, "report_definition_limit", "This model keeps at most $MAX_DEFINITIONS shared report definitions. Remove one first.")
         val taken = jdbc.sql("""

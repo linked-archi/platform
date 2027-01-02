@@ -296,6 +296,7 @@ class WorkspaceMembers(private val jdbc: JdbcClient, private val models: HostedM
         val member = current.members.firstOrNull { it.id == memberId } ?: missingMember()
         requireAdministrator(current, member, null)
         replaceGrants(tenantId, workspaceId, member.principal, emptyList(), leaving = true)
+        jdbc.forgetSearchesOf(tenantId, workspaceId, member.principal)
         jdbc.sql("""
             DELETE FROM workspace_memberships
              WHERE tenant_id = :tenantId AND workspace_id = :workspaceId AND issuer = :issuer AND subject = :subject

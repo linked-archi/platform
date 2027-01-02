@@ -318,6 +318,11 @@ class HostedServicePrincipalsIntegrationTest {
                             .map { access.required(it).asBoolean() })
                     assertTrue(admin.expect(200, "$model/editing-access").required("manageServicePrincipals").asBoolean())
                     assertTrue(editor.expect(200, "$model/editing-access").required("directSave").asBoolean())
+                    // Every person keeps searches, and a key keeps none, whatever its role (PD-32).
+                    fun searches(flags: JsonNode) = listOf("add", "share", "manage").map { flags.required("searches").required(it).asBoolean() }
+                    assertEquals(listOf(false, false, false), searches(access))
+                    assertEquals(listOf(true, true, true), searches(admin.expect(200, "$model/editing-access")))
+                    assertEquals(listOf(true, true, false), searches(editor.expect(200, "$model/editing-access")))
 
                     // It reads and exports the model and its metamodel set.
                     val version = program.expect(200, "$model/versions/$base")
@@ -360,6 +365,19 @@ class HostedServicePrincipalsIntegrationTest {
                     val shared = program.expect(201, "$model/report-definitions", "POST", report("Imported elements"), reports.text("revision"))
                     val definition = shared.required("definitions").values().single()
                     assertEquals(listOf(author, "true"), listOf(definition.text("authorId"), definition.required("own").asBoolean().toString()))
+
+                    // It reads the searches that the members share. It keeps, changes and marks none (PD-32).
+                    val search = admin.expect(201, "$model/searches", "POST", search("Payment applications"), csrf)
+                    val read = program.expect(200, "$model/searches").required("searches").values().single()
+                    assertEquals(listOf(search.text("id"), "true", "false", "false"),
+                        listOf(read.text("id")) + listOf("shared", "own", "favourite").map { read.required(it).asBoolean().toString() })
+                    val one = "$model/searches/${search.text("id")}"
+                    assertEquals("forbidden", program.expect(403, "$model/searches", "POST", search("Kept by a program")).text("code"))
+                    assertEquals("forbidden", program.expect(403, one, "PATCH", """{"name":"Changed by a program"}""", search.text("revision")).text("code"))
+                    assertEquals("forbidden", program.expect(403, one, "DELETE", null, search.text("revision")).text("code"))
+                    for (mark in listOf("favourite", "opens-first")) for (method in listOf("PUT", "DELETE"))
+                        assertEquals("forbidden", program.expect(403, "$one/$mark", method).text("code"), "$method $mark")
+                    assertEquals(search, admin.expect(200, "$model/searches").required("searches").values().single())
 
                     // Administration is refused to a key, whatever its role (PD-23).
                     val revision = admin.expect(200, principals).text("revision")
@@ -596,6 +614,9 @@ class HostedServicePrincipalsIntegrationTest {
         }
 
         fun report(name: String) = encode(mapOf("name" to name, "assets" to "0".repeat(64), "definition" to mapOf("kind" to "element-list")))
+
+        /** A search that is shared with everybody who reads the model. */
+        fun search(name: String) = encode(mapOf("name" to name, "shared" to true, "definition" to mapOf("kind" to "inventory")))
 
         /** A set of two documents under the workspace's address, as an authoring tool generates one (PD-16). */
         fun publication(extension: String): String {

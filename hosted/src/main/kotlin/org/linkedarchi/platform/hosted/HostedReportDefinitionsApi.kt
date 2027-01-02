@@ -39,7 +39,7 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
         val assets = body.path("assets").text()?.takeIf(sha256::matches)
             ?: invalid("Supply the SHA-256 digest of the metamodel asset set the definition was made with.")
         val definition = body.path("definition")
-        if (!definition.isObject || definition.path("kind").text()?.let(kind::matches) != true || !plain(definition, 0))
+        if (!definition.isObject || definition.path("kind").text()?.let(kind::matches) != true || !plainRecord(definition, MAX_DEPTH))
             invalid("A definition is a JSON object of text, whole numbers and truth values, with the kind of report it describes.")
         val text = json.writeValueAsString(definition)
         if (text.toByteArray(UTF_8).size > MAX_DEFINITION_BYTES) invalid("The definition is larger than 16 KiB.")
@@ -105,17 +105,20 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
 
         /** A node's text, or null for anything that is not a JSON string. */
         fun JsonNode.text(): String? = if (isString) stringValue() else null
-
-        /** A record the platform can keep without reading into it: bounded nesting, no fractions, well-formed text. */
-        fun plain(node: JsonNode, depth: Int): Boolean = when {
-            node.isString -> wellFormed(node.stringValue())
-            node.isBoolean || node.isNull -> true
-            node.isIntegralNumber -> node.canConvertToLong()
-            node.isObject -> depth < MAX_DEPTH && node.properties().all { wellFormed(it.key) && plain(it.value, depth + 1) }
-            node.isArray -> depth < MAX_DEPTH && node.values().all { plain(it, depth + 1) }
-            else -> false
-        }
     }
+}
+
+/**
+ * Whether [node] is a record that the platform can keep without reading into it: objects and arrays nested at most
+ * [levels] deep, no fractions, and well-formed text.
+ */
+internal fun plainRecord(node: JsonNode, levels: Int, depth: Int = 0): Boolean = when {
+    node.isString -> wellFormed(node.stringValue())
+    node.isBoolean || node.isNull -> true
+    node.isIntegralNumber -> node.canConvertToLong()
+    node.isObject -> depth < levels && node.properties().all { wellFormed(it.key) && plainRecord(it.value, levels, depth + 1) }
+    node.isArray -> depth < levels && node.values().all { plainRecord(it, levels, depth + 1) }
+    else -> false
 }
 
 /** Text the database keeps as it is: no NUL and no half of a surrogate pair. */

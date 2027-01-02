@@ -37,7 +37,7 @@ import tools.jackson.databind.node.ObjectNode
  *
  * Two tenants have two workspaces each. Each workspace has its members, a model bound with their graph grants, a
  * metamodel set its administrator published (PD-16), and what the administrator made through the API: a branch, a
- * change set (PD-08), a report definition, an invitation, and a service principal with a key (PD-23). Both tenants have
+ * change set (PD-08), a report definition, a search, an invitation, and a service principal with a key (PD-23). Both tenants have
  * a workspace `architecture` with a model `shop`, so only the tenant in the route tells them apart, and one account is
  * a member of a workspace in each.
  *
@@ -115,7 +115,7 @@ class HostedTenantBoundaryIntegrationTest {
 
     /**
      * Each account lists, in each tenant, the workspaces it belongs to there with its role in each, and in each of them
-     * that workspace's model, sets, report definitions and branches only; an administrator also its members,
+     * that workspace's model, sets, report definitions, searches and branches only; an administrator also its members,
      * invitations, service principals and reviews. A tenant where it belongs to no workspace lists none, as an unknown
      * tenant does (TEN-01).
      */
@@ -136,6 +136,7 @@ class HostedTenantBoundaryIntegrationTest {
                 mismatches.expect(listOf(target.definition), ids(actor.send(200, "${scope.modelPath}/report-definitions"), "definitions")) {
                     "report definitions $where"
                 }
+                mismatches.expect(listOf(target.search), ids(actor.send(200, "${scope.modelPath}/searches"), "searches")) { "searches $where" }
                 mismatches.expect(setOf(target.main, target.branch), ids(actor.send(200, "${scope.modelPath}/branches"), "branches").toSet()) {
                     "branches $where"
                 }
@@ -234,7 +235,7 @@ class HostedTenantBoundaryIntegrationTest {
 
     /**
      * An administrator who names, under its own workspace or model, a resource of another workspace: a branch, a version,
-     * a review, a set or one of its documents, a member, an invitation, a report definition, a service principal or its
+     * a review, a set or one of its documents, a member, an invitation, a report definition, a search, a service principal or its
      * key, or the model in a grant. Each is answered as an unknown identifier is there, and changes nothing. The editing API records every attempt
      * on the member's own model, rejected ones included (PD-18): a guess leaves the entries an unknown identifier
      * leaves, in the member's own workspace, and none in the other.
@@ -316,7 +317,7 @@ class HostedTenantBoundaryIntegrationTest {
     /**
      * Gives [scope] what its members make, the way they make it: the administrator publishes a metamodel set (PD-16), an
      * operator stores the model on it and binds it with each member's graph grants, and the administrator then creates
-     * a branch, submits a change set (PD-08), shares a report definition, invites an address and creates a service
+     * a branch, submits a change set (PD-08), shares a report definition and a search, invites an address and creates a service
      * principal, an editor of the model (PD-23). With the target goes the service principal's key.
      */
     private fun prepare(scope: Scope, admin: Actor, postgres: PostgreSQLContainer, issuer: String, codec: PassThroughCodec,
@@ -333,6 +334,7 @@ class HostedTenantBoundaryIntegrationTest {
         assertEquals("ready", review.text("state"))
         val reports = admin.send(201, "${scope.modelPath}/report-definitions", "POST", report("Boundary report"),
             admin.send(200, "${scope.modelPath}/report-definitions").text("revision"))
+        val search = admin.send(201, "${scope.modelPath}/searches", "POST", search("Boundary search"))
         val directory = admin.send(201, "${scope.workspacePath}/members/invitations", "POST",
             encode(mapOf("email" to "${scope.tenant}.${scope.workspace}@example.test", "role" to "viewer", "grants" to emptyList<Any>())),
             admin.send(200, "${scope.workspacePath}/members").text("revision"))
@@ -348,6 +350,7 @@ class HostedTenantBoundaryIntegrationTest {
             member = directory.required("members").values().single { it.text("subject") == admin.subject }.text("id"),
             grant = scope.model, members = directory.text("revision"), definitions = reports.text("revision"),
             servicePrincipal = created.text("servicePrincipalId"), key = created.text("keyId"), servicePrincipals = robot.text("revision"),
+            search = search.text("id"), searchRevision = search.text("revision"),
         ) to created.text("key")
     }
 
@@ -420,6 +423,7 @@ class HostedTenantBoundaryIntegrationTest {
         val bundle: String, val pin: String, val document: String, val definition: String, val invitation: String,
         val member: String, val grant: String, val members: String, val definitions: String,
         val servicePrincipal: String, val key: String, val servicePrincipals: String,
+        val search: String, val searchRevision: String,
     ) {
         val workspacePath get() = "/api/v1/tenants/$tenant/workspaces/$workspace"
         val modelPath get() = "/api/v1/tenants/$tenant/models/$model"
@@ -428,7 +432,7 @@ class HostedTenantBoundaryIntegrationTest {
         fun missing() = copy(main = "branch-$ABSENT", branch = "branch-$ABSENT", version = "version-$ABSENT",
             review = "review-$ABSENT", candidate = "c".repeat(64), bundle = "a".repeat(64), pin = "b".repeat(64),
             document = "d".repeat(64), definition = ABSENT, invitation = ABSENT, member = "oidc-" + "e".repeat(64), grant = "absent",
-            servicePrincipal = ABSENT, key = ABSENT)
+            servicePrincipal = ABSENT, key = ABSENT, search = ABSENT)
 
         /** The same requests in this tenant, in a workspace and a model that do not exist. */
         fun absent() = copy(workspace = "atlas", model = "absent")
@@ -446,6 +450,7 @@ class HostedTenantBoundaryIntegrationTest {
         SET({ into, from -> into.copy(bundle = from.bundle, pin = from.pin) }),
         DOCUMENT({ into, from -> into.copy(document = from.document) }),
         DEFINITION({ into, from -> into.copy(definition = from.definition) }),
+        SEARCH({ into, from -> into.copy(search = from.search) }),
         INVITATION({ into, from -> into.copy(invitation = from.invitation) }),
         MEMBER({ into, from -> into.copy(member = from.member) }),
         GRANT({ into, from -> into.copy(grant = from.grant) }),
@@ -623,7 +628,7 @@ class HostedTenantBoundaryIntegrationTest {
         val GUESSED_AFTER = GUESSED.replace("\"Guessed\"", "\"Guessed again\"")
 
         /** A request of each route of each hosted family: workspaces and models, versions and their exports, members and
-         * invitations, service principals and their keys, report definitions, metamodel sets and their documents, Git,
+         * invitations, service principals and their keys, report definitions, searches, metamodel sets and their documents, Git,
          * and editing. */
         val PROBES: List<Probe> = listOf(
             Probe("GET", 200, emptySet()) { it.workspacePath },
@@ -691,6 +696,17 @@ class HostedTenantBoundaryIntegrationTest {
                 "${it.modelPath}/report-definitions/${it.definition}"
             },
 
+            Probe("GET", 200, emptySet()) { "${it.modelPath}/searches" },
+            Probe("POST", null, emptySet(), body = { search("Guessed search") }) { "${it.modelPath}/searches" },
+            Probe("PATCH", null, setOf(Leaf.SEARCH), ifMatch = { it.searchRevision }, body = { encode(mapOf("name" to "Renamed by a guess")) }) {
+                "${it.modelPath}/searches/${it.search}"
+            },
+            Probe("DELETE", null, setOf(Leaf.SEARCH), ifMatch = { it.searchRevision }) { "${it.modelPath}/searches/${it.search}" },
+            Probe("PUT", null, setOf(Leaf.SEARCH)) { "${it.modelPath}/searches/${it.search}/favourite" },
+            Probe("DELETE", null, setOf(Leaf.SEARCH)) { "${it.modelPath}/searches/${it.search}/favourite" },
+            Probe("PUT", null, setOf(Leaf.SEARCH)) { "${it.modelPath}/searches/${it.search}/opens-first" },
+            Probe("DELETE", null, setOf(Leaf.SEARCH)) { "${it.modelPath}/searches/${it.search}/opens-first" },
+
             Probe("GET", 200, emptySet()) { "${it.workspacePath}/asset-bundles" },
             Probe("POST", null, emptySet(), body = { publication(it.tenant, it.workspace, "guessed") }) { "${it.workspacePath}/asset-bundles" },
             Probe("GET", 200, setOf(Leaf.SET)) { "${it.workspacePath}/asset-bundles/${it.bundle}" },
@@ -756,6 +772,9 @@ class HostedTenantBoundaryIntegrationTest {
             "<https://example.org/guessed/graph/model> { <https://example.org/guessed/model> a <https://meta.linked.archi/core#Model> . }\n") + extra)
 
         fun report(name: String) = encode(mapOf("name" to name, "assets" to "0".repeat(64), "definition" to mapOf("kind" to "element-list")))
+
+        /** A search that is shared with everybody who reads the model. */
+        fun search(name: String) = encode(mapOf("name" to name, "shared" to true, "definition" to mapOf("kind" to "inventory")))
 
         /** A set of two documents under the workspace's address, as an authoring tool generates one (PD-16). */
         fun publication(tenant: String, workspace: String, extension: String): String {
