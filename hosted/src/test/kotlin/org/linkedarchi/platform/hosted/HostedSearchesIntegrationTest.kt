@@ -485,7 +485,13 @@ class HostedSearchesIntegrationTest {
         val left = site.list("viewer").single { it.text("id") == shared.text("id") }
         assertEquals(listOf("Example Colleague", site.id("colleague"), shared.text("revision")), listOf("authorName", "authorId", "revision").map { left.text(it) })
         assertEquals(listOf(false, true, true), listOf("own", "favourite", "opensFirst").map { left.required(it).asBoolean() })
-        // A curator looks after it from then on.
+        // It cannot go back to an author who would not read it, so a curator removes it.
+        val refused = site.send("curator", 409, "PATCH", "$SHOP/${shared.text("id")}", """{"shared":false}""", left.text("revision"))
+        assertEquals(listOf("author_not_member",
+            "The author of this search is no longer a member of the workspace, so the search cannot go back to its author. Remove it instead."),
+            listOf("code", "message").map { refused.text(it) })
+        assertEquals(listOf("Shared by a colleague"), site.rows("SELECT name FROM hosted_searches WHERE author_subject = 'colleague' AND model_id = 'shop'"))
+        assertTrue(site.list("curator").single { it.text("id") == shared.text("id") }.required("shared").asBoolean())
         site.send("curator", 204, "DELETE", "$SHOP/${shared.text("id")}", revision = left.text("revision"))
         assertEquals(1, site.events("action = 'model.search.remove' AND actor_subject = 'curator' AND details->>'author' = '${site.id("colleague")}'"))
     }

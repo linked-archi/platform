@@ -45,6 +45,7 @@ A new decision takes the next number. A changed decision is a new entry that sup
 | [PD-30](#pd-30) | An administrator turns editing on for a model and removes one, and a removed model keeps its data | Accepted, 2026-12-30 | — |
 | [PD-31](#pd-31) | Members see each other's names and never the addresses, and each account keeps its own settings | Accepted, 2026-12-30 | — |
 | [PD-32](#pd-32) | An account keeps searches for a model and shares them, and a search is changed in place | Accepted, 2027-01-02 | — |
+| [PD-33](#pd-33) | An account keeps report definitions of its own, and sharing one moves it | Accepted, 2027-01-02 | — |
 
 ## PD-01 Build on the existing platform, not from scratch {#pd-01}
 
@@ -1391,3 +1392,67 @@ or an administrator could share one, although questions to a model are what the 
 - *The search that opens first as a personal setting* ([PD-31](#pd-31)): the setting would still name a search after it
   was removed or was no longer shared.
 - *Searches in the browser's storage*: they would not follow a person to another computer, and nobody could share one.
+
+## PD-33 An account keeps report definitions of its own, and sharing one moves it {#pd-33}
+
+**Status:** Accepted, 2027-01-02.
+
+**Context.** Somebody who sets up a report wants it again the next day, on whatever computer. The platform kept only the
+report definitions that a member shared with everybody who reads the model, and sharing takes an analyst, an editor, a
+curator or an administrator ([PD-32](#pd-32)). The Workspace kept a person's own reports in the storage of the browser.
+So they did not follow the person to another computer, and a viewer had no other place for them. [PD-28](#pd-28) says
+that such records belong in the database, and an account's own searches are there already ([PD-32](#pd-32)).
+
+**Decision.**
+
+- **An account keeps report definitions of its own for a model**, whatever its role, if it reads the whole model. Nobody
+  else reads them, an administrator neither. The platform answers a request for another account's own definition as it
+  answers one for a definition that does not exist.
+- **Sharing moves a definition.** An analyst, an editor, a curator and an administrator share a definition of their own
+  with everybody who reads the model. From then on it is one of the shared definitions and no longer one of the
+  account's own. It keeps its identifier, its author and the time it was added. No copy stays behind that could differ
+  from the shared one.
+- **Stopping the sharing gives the definition back to its author.** The author stops it, as long as the role still
+  allows sharing, and so does a curator or an administrator. The definition goes back only to an author who is still a
+  member of the workspace, and who has room and a free name for it. Otherwise the request is refused, and the definition
+  can be removed instead.
+- **A definition is still never changed.** To change one, an account removes it and adds the settings again.
+- **The list has one revision for each account**, over the shared definitions and the account's own. A change names the
+  revision that it was made against. The revision of the other accounts stays the same when an account adds or removes a
+  definition of its own.
+- **A service principal shares with the role of its key and keeps no definitions of its own** ([PD-23](#pd-23)). Only
+  its author sees a definition that is not shared, and a service principal has no person who would see it.
+- **The audit log records what changes for the other members**: a definition that is added as a shared one, shared, no
+  longer shared or removed. It records nothing of an account's own definitions.
+- **When a member is removed from a workspace**, the platform deletes the member's own definitions for the models of
+  that workspace. The definitions that the member shared stay, with the name ([PD-31](#pd-31)).
+
+**Consequences.**
+
+- Migration V15 adds one table, for the definitions that accounts keep as their own. The table of the shared definitions
+  stays as it is. So an earlier release that runs on the migrated database lists the shared definitions as before, and
+  shows nobody another account's own.
+- A request that adds a definition shares it unless the request says otherwise, as before. A page that does not know of
+  an account's own definitions works unchanged and lists the shared ones only.
+- A name is used once among the shared definitions of a model, and once among an account's own. An account keeps at most
+  200 definitions of its own for a model, and a model at most 200 shared ones.
+- When the sharing of a definition stops, the other accounts lose the definition. A request with its identifier answers
+  them as for a definition that does not exist.
+- The sharing of a definition does not stop once its author has left the workspace, or when its author is a service
+  principal. Such a definition stays shared until somebody removes it. The same holds for a search ([PD-32](#pd-32)).
+- A removed model keeps its report definitions, the shared ones and every account's own ([PD-30](#pd-30)).
+- Every change to a report definition, also to an account's own, waits while the platform stores a change to the model,
+  which can take some seconds.
+- The Workspace keeps a person's own reports in the storage of the browser until its pages use these requests.
+
+**Alternatives.**
+
+- *A mark on each row of the one table that says whether the definition is shared*: an earlier release lists every row
+  of that table to everybody who reads the model. After a return to such a release, each account's own definitions would
+  be shown to all of them.
+- *A shared copy, while the original stays its author's own*: the two differ as soon as the author removes one and adds
+  it again with other settings, and nobody knows which one a colleague means.
+- *A revision for each definition*, as a search has: a definition is never changed. Only adding, sharing and removing
+  can meet, and each of them changes the list.
+- *Deleting a definition whose sharing stops after its author has left*: a request to stop sharing would delete a
+  record. Removing a definition is a request of its own, which says so.

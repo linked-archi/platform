@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.StandardCharsets.UTF_8
+import org.springframework.http.CacheControl
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
@@ -20,7 +22,10 @@ import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 
-/** The report definitions a workspace's members share for one model: listed, added and removed. */
+/**
+ * The report definitions of a model (PD-33): the shared ones and the account's own are listed, added and removed, and
+ * an account shares one of its own or stops the sharing.
+ */
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/models/{modelId}/report-definitions")
 internal class HostedReportDefinitionsApi(private val definitions: ReportDefinitions) {
@@ -43,7 +48,9 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
             invalid("A definition is a JSON object of text, whole numbers and truth values, with the kind of report it describes.")
         val text = json.writeValueAsString(definition)
         if (text.toByteArray(UTF_8).size > MAX_DEFINITION_BYTES) invalid("The definition is larger than 16 KiB.")
-        val (list, id) = definitions.add(tenantId, modelId, principal, revision, name, assets, text)
+        // A page that does not know the field sends none, and it means to share.
+        val shared = body.get("shared")?.let { if (it.isBoolean) it.booleanValue() else invalid("Supply shared as true or false.") } ?: true
+        val (list, id) = definitions.add(tenantId, modelId, principal, revision, name, assets, text, shared)
         return respond(201, list, principal, id)
     }
 
@@ -51,8 +58,21 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
     fun remove(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable definitionId: String,
                principal: HostedPrincipal, @RequestHeader("If-Match", required = false) match: String?): ResponseEntity<Map<String, Any?>> {
         val revision = revision(match)
-        if (!uuid.matches(definitionId)) throw ReportDefinitionFailure(404, "not_found", "The requested resource was not found.")
-        return respond(200, definitions.remove(tenantId, modelId, principal, revision, definitionId), principal)
+        return respond(200, definitions.remove(tenantId, modelId, principal, revision, known(definitionId)), principal)
+    }
+
+    @PutMapping("/{definitionId}/shared")
+    fun share(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable definitionId: String,
+              principal: HostedPrincipal, @RequestHeader("If-Match", required = false) match: String?): ResponseEntity<Map<String, Any?>> {
+        val revision = revision(match)
+        return respond(200, definitions.share(tenantId, modelId, principal, revision, known(definitionId)), principal)
+    }
+
+    @DeleteMapping("/{definitionId}/shared")
+    fun unshare(@PathVariable tenantId: String, @PathVariable modelId: String, @PathVariable definitionId: String,
+                principal: HostedPrincipal, @RequestHeader("If-Match", required = false) match: String?): ResponseEntity<Map<String, Any?>> {
+        val revision = revision(match)
+        return respond(200, definitions.unshare(tenantId, modelId, principal, revision, known(definitionId)), principal)
     }
 
     @ExceptionHandler(ReportDefinitionFailure::class)
@@ -61,16 +81,18 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
             .body(mapOf("code" to failure.code, "message" to (failure.message ?: failure.code)))
 
     private fun respond(status: Int, list: ReportDefinitionList, viewer: HostedPrincipal, created: String? = null): ResponseEntity<Map<String, Any?>> {
-        val body = linkedMapOf<String, Any?>(
-            "revision" to list.revision,
-            "definitions" to list.definitions.map {
-                linkedMapOf("id" to it.id, "name" to it.name, "assets" to it.assets, "definition" to json.readTree(it.definition),
-                    "authorId" to it.author.editingActorId(), "own" to (it.author == viewer), "createdAt" to it.createdAt.toString())
-                    .apply { if (it.authorName != null) put("authorName", it.authorName) }
-            },
-        )
+        fun described(definitions: List<ReportDefinition>) = definitions.map {
+            linkedMapOf("id" to it.id, "name" to it.name, "assets" to it.assets, "definition" to json.readTree(it.definition),
+                "authorId" to it.author.editingActorId(), "own" to (it.author == viewer), "createdAt" to it.createdAt.toString())
+                .apply { if (it.authorName != null) put("authorName", it.authorName) }
+        }
+        // The shared definitions are listed by themselves, so a page that does not know of an account's own definitions
+        // lists the shared ones only.
+        val body = linkedMapOf<String, Any?>("revision" to list.revision, "definitions" to described(list.definitions),
+            "own" to described(list.own))
         if (created != null) body["created"] = created
-        return ResponseEntity.status(status).eTag("\"${list.revision}\"").body(body)
+        // The answer holds what only the asking account reads, so no cache keeps it.
+        return ResponseEntity.status(status).eTag("\"${list.revision}\"").cacheControl(CacheControl.noStore()).body(body)
     }
 
     private companion object {
@@ -83,8 +105,13 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
         val sha256 = Regex("[a-f0-9]{64}")
         val kind = Regex("[a-z][a-z0-9-]{0,39}")
         val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+        val requiredFields = setOf("name", "assets", "definition")
 
         fun invalid(message: String): Nothing = throw ReportDefinitionFailure(400, "invalid_request", message)
+
+        /** An identifier that cannot be a definition's is answered as one that names no definition. */
+        fun known(definitionId: String): String = definitionId.takeIf(uuid::matches)
+            ?: throw ReportDefinitionFailure(404, "not_found", "The requested resource was not found.")
 
         fun revision(match: String?): String {
             if (match == null) throw ReportDefinitionFailure(428, "revision_required", "Send the report definition list revision in If-Match.")
@@ -98,8 +125,9 @@ internal class HostedReportDefinitionsApi(private val definitions: ReportDefinit
             val body = try { json.readTree(UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()) }
                 catch (_: CharacterCodingException) { invalid("The request is not UTF-8 JSON.") }
                 catch (_: JacksonException) { invalid("The request is not valid JSON.") }
-            if (body == null || !body.isObject || body.propertyNames().toSet() != setOf("name", "assets", "definition"))
-                invalid("Supply the definition's name, assets and definition.")
+            val fields = body?.takeIf { it.isObject }?.propertyNames()?.toSet()
+            if (fields == null || !fields.containsAll(requiredFields) || (fields - requiredFields - "shared").isNotEmpty())
+                invalid("Supply the definition's name, assets and definition, and shared as false for a definition of your own.")
             return body
         }
 

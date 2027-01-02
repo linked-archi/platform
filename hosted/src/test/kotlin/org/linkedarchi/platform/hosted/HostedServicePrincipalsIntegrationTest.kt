@@ -323,6 +323,11 @@ class HostedServicePrincipalsIntegrationTest {
                     assertEquals(listOf(false, false, false), searches(access))
                     assertEquals(listOf(true, true, true), searches(admin.expect(200, "$model/editing-access")))
                     assertEquals(listOf(true, true, false), searches(editor.expect(200, "$model/editing-access")))
+                    // A key shares report definitions with its role, and keeps none of its own (PD-33).
+                    fun reports(flags: JsonNode) = listOf("add", "manage", "keep").map { flags.required("reportDefinitions").required(it).asBoolean() }
+                    assertEquals(listOf(true, false, false), reports(access))
+                    assertEquals(listOf(true, true, true), reports(admin.expect(200, "$model/editing-access")))
+                    assertEquals(listOf(true, false, true), reports(editor.expect(200, "$model/editing-access")))
 
                     // It reads and exports the model and its metamodel set.
                     val version = program.expect(200, "$model/versions/$base")
@@ -360,11 +365,22 @@ class HostedServicePrincipalsIntegrationTest {
                     assertEquals(listOf(review.text("id"), "Importer"),
                         program.expect(200, history).required("versions").values().first().let { listOf(it.text("review"), it.text("authorName")) })
 
-                    // It shares a report definition as its service principal.
+                    // It shares a report definition as its service principal, and keeps none of its own (PD-33).
                     val reports = program.expect(200, "$model/report-definitions")
                     val shared = program.expect(201, "$model/report-definitions", "POST", report("Imported elements"), reports.text("revision"))
                     val definition = shared.required("definitions").values().single()
                     assertEquals(listOf(author, "true"), listOf(definition.text("authorId"), definition.required("own").asBoolean().toString()))
+                    assertEquals(0, shared.required("own").size())
+                    val kept = program.expect(403, "$model/report-definitions", "POST", report("Kept by a program", shared = false), shared.text("revision"))
+                    assertEquals(listOf("forbidden", "A service principal keeps no report definitions of its own."), listOf(kept.text("code"), kept.text("message")))
+                    // The definition has no author that it could go back to, so its sharing does not stop. It is removed instead.
+                    val sharing = "$model/report-definitions/${definition.text("id")}/shared"
+                    assertEquals("author_not_member", program.expect(409, sharing, "DELETE", null, shared.text("revision")).text("code"))
+                    val stopped = admin.expectResponse(409, sharing, "DELETE", null, csrf,
+                        mapOf("If-Match" to "\"${admin.expect(200, "$model/report-definitions").text("revision")}\""))
+                    assertEquals(listOf("author_not_member", "A service principal shared this report definition and keeps none of its own. Remove the definition instead."),
+                        json.readTree(stopped.body()).let { listOf(it.text("code"), it.text("message")) })
+                    assertEquals(listOf(definition.text("id")), admin.expect(200, "$model/report-definitions").required("definitions").values().map { it.text("id") })
 
                     // It reads the searches that the members share. It keeps, changes and marks none (PD-32).
                     val search = admin.expect(201, "$model/searches", "POST", search("Payment applications"), csrf)
@@ -613,7 +629,9 @@ class HostedServicePrincipalsIntegrationTest {
             return encode(mapOf("baseVersion" to base, "removed" to part(label("Payments")), "added" to part(label("Imported payments"))))
         }
 
-        fun report(name: String) = encode(mapOf("name" to name, "assets" to "0".repeat(64), "definition" to mapOf("kind" to "element-list")))
+        /** A report definition that is shared with everybody who reads the model, unless [shared] says that the account keeps it. */
+        fun report(name: String, shared: Boolean = true) = encode(mapOf("name" to name, "assets" to "0".repeat(64),
+            "definition" to mapOf("kind" to "element-list")) + if (shared) emptyMap() else mapOf("shared" to false))
 
         /** A search that is shared with everybody who reads the model. */
         fun search(name: String) = encode(mapOf("name" to name, "shared" to true, "definition" to mapOf("kind" to "inventory")))

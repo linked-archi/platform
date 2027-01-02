@@ -199,7 +199,7 @@ store has those versions and reviews. So a backup is a copy of both, made while 
 
 | What | Where it is | What it holds |
 | --- | --- | --- |
-| The database | PostgreSQL | Workspaces, members, invitations and access to models; service principals with the hashes of their keys; shared report definitions; searches; the published metamodel sets; the audit trail |
+| The database | PostgreSQL | Workspaces, members, invitations and access to models; service principals with the hashes of their keys; report definitions; searches; the published metamodel sets; the audit trail |
 | The model store | The folder `editing-git` in the volume at `/var/lib/linked-archi`, or the data folder of the RDF4J server | The models, with their branches, versions and reviews |
 | The deliveries to a Git host | The folder that `linked-archi.git.outbox-root` names, for an installation with a [Git binding](#connect-a-hosted-git-repository) | The commit that each version was delivered as |
 | The bundle directory | The folder `metamodel-bundles` in the volume | A copy of the published sets, which the service [writes again](#where-the-sets-are-kept) when it is missing, and the [bundles that an operator supplied](#supply-a-studio-extension), which are nowhere else |
@@ -468,7 +468,7 @@ DELETE /api/v1/tenants/example/workspaces/architecture/models/shop
 ```
 
 **Removing a model** hides it from everybody at once, also from the administrators. The platform keeps its versions, the
-access to it, its shared report definitions and its searches, and its identifier stays taken. The request is refused with
+access to it, its report definitions and its searches, and its identifier stays taken. The request is refused with
 409:
 
 - `model_connected_to_git`, if the settings connect the model to a [Git repository](#connect-a-hosted-git-repository). Take
@@ -960,7 +960,7 @@ Use `workspaceId` and `manageReviewPolicy` from the model's editing-access respo
 `manageMembers` reports whether the account [manages the members](#manage-members-and-model-access), and
 `manageServicePrincipals` whether it [gives programs keys](#give-a-program-a-key).
 `reportDefinitions` is present for an account that reads the model's
-[shared report definitions](#share-report-definitions), and `searches` for one that reads its
+[report definitions](#keep-and-share-report-definitions), and `searches` for one that reads its
 [searches](#keep-and-share-searches).
 Read `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}`. An administrator updates it with
 `PATCH`, the session CSRF header, and, for example,
@@ -1118,11 +1118,12 @@ an earlier revision with HTTP 412. An account that belongs to no workspace of th
 principal has a name that its administrators give it and no settings, so a key gets HTTP 403. The audit log records
 nothing of this, because it changes nobody's access.
 
-**When a member is removed.** The platform deletes the [searches](#keep-and-share-searches) that the member kept for the
-models of that workspace and did not share. Once an account belongs to no workspace, the platform deletes its address
-and the time of its last sign-in. It deletes the settings for a tenant once the account belongs to no workspace of that
-tenant. The name stays, because the reviews and versions that the account wrote still show it. An operator can delete it
-with SQL. `actorId` is the account's `authorId` in those reviews:
+**When a member is removed.** The platform deletes the [searches](#keep-and-share-searches) and the
+[report definitions](#keep-and-share-report-definitions) that the member kept for the models of that workspace and did
+not share. Once an account belongs to no workspace, the platform deletes its address and the time of its last sign-in.
+It deletes the settings for a tenant once the account belongs to no workspace of that tenant. The name stays, because
+the reviews and versions that the account wrote still show it. An operator can delete it with SQL. `actorId` is the
+account's `authorId` in those reviews:
 
 ```sql
 UPDATE principals SET provider_name = NULL, chosen_name = NULL WHERE actor_id = '<actorId>';
@@ -1208,6 +1209,8 @@ does what a member with the service principal's role and grants does, except:
   as false.
 - It never administers, whatever its role. The workspace's settings, members, invitations, service
   principals and keys answer it with HTTP 403.
+- It shares [report definitions](#keep-and-share-report-definitions) with its role, and keeps none of its own. A
+  request to keep one answers it with HTTP 403.
 - It lists the shared [searches](#keep-and-share-searches) of a model, and it keeps, changes and marks none. Those
   requests answer it with HTTP 403.
 - What it writes carries the service principal's `actorId`, `svc-` and a digest, where a person's is
@@ -1222,53 +1225,79 @@ unauthenticated. On any other route under `/api/`, such as `/api/v1/session`, a 
 `error="insufficient_scope"`; outside `/api/`, the header is not read. A request that names another
 tenant's or workspace's resources gets HTTP 404, as for identifiers that do not exist.
 
-### Share report definitions
+### Keep and share report definitions
 
-The members of a workspace share report definitions for a model: in Workspace under **Reports → Shared
-reports**, or through the report-definition requests of the [Editing API](../contracts/openapi-editing.json).
-A definition is a name, the SHA-256 digest of the metamodel asset set it was made with, and a JSON object
-with the `kind` of report and its settings. The platform keeps the object as it is and stores no result:
-a run is reproducible from the definition, the version and the asset pin.
+An account keeps report definitions for a model, and shares them with everybody who reads that model
+([PD-33](decisions.md#pd-33)). A definition is a name, the SHA-256 digest of the metamodel asset set it was made with,
+and a JSON object with the `kind` of report and its settings. The platform keeps the object as it is and stores no
+result: a run is reproducible from the definition, the version and the asset pin. The requests are in the [Editing
+API](../contracts/openapi-editing.json). The Workspace shares definitions with them under **Reports → Shared reports**.
+Its pages do not keep an account's own definitions with them yet.
 
 | Account | May |
 |---|---|
-| Reads all four graphs of the model | list the definitions |
-| Also an analyst, editor, curator or administrator of the workspace | add a definition, and remove one it added |
-| Also a curator or administrator | remove any definition |
+| Reads all four graphs of the model | list the shared definitions |
+| Also a member, whatever the role | keep definitions of its own |
+| Also an analyst, editor, curator or administrator of the workspace | add a shared definition and share one of its own, and remove a definition that it shared or stop its sharing |
+| Also a curator or administrator | remove any shared definition, or stop its sharing |
 
-The model's `editing-access` response says the last two as `reportDefinitions.add` and
-`reportDefinitions.manage`. It has no `reportDefinitions` for an account limited to some of the model's
-graphs, which gets HTTP 403 from these requests.
+The model's `editing-access` response says the last three as `reportDefinitions.keep`, `reportDefinitions.add` and
+`reportDefinitions.manage`. It has no `reportDefinitions` for an account limited to some of the model's graphs, which
+gets HTTP 403 from these requests. A member who becomes a viewer keeps the definitions of their own, and no longer
+removes the definitions that they shared or stops their sharing. A curator or an administrator still can. A [service
+principal](#give-a-program-a-key) shares with the role of its key and keeps no definitions of its own.
 
-`GET …/models/{modelId}/report-definitions` returns the definitions in name order with a `revision`,
-also sent as the entity tag. Each lists its `id`, `name`, `assets`, `definition`, `createdAt`, an opaque
-`authorId`, the author's name as `authorName` and `own`, which is true for the account's own. Each
-change sends the revision in `If-Match`, with the session CSRF header, and answers with the list as it
-is afterwards:
+`GET …/models/{modelId}/report-definitions` returns the shared definitions as `definitions` and the account's own as
+`own`, each in name order. No other account reads a definition that its author did not share, an administrator neither.
+A request that names such a definition gets HTTP 404, as for a definition that does not exist. Each definition lists its
+`id`, `name`, `assets`, `definition`, `createdAt`, an opaque `authorId`, the author's name as `authorName` and `own`,
+which is true if the account is the author.
+
+The list has a `revision`, which is also sent as the entity tag. It is the revision of the list as the account sees it,
+so it stays the same when another account keeps a definition for itself. Each change sends the revision in `If-Match`,
+with the session CSRF header, and answers with the list as it is afterwards:
 
 ```http
 POST /api/v1/tenants/example/models/shop/report-definitions
 If-Match: "<revision>"
 
-{"name": "Elements in no view", "assets": "<sha256>",
+{"name": "Elements in no view", "assets": "<sha256>", "shared": false,
   "definition": {"kind": "question", "iri": "https://example.org/questions#unviewed",
     "bindings": {}, "tableOnly": false}}
 ```
 
-`POST` answers HTTP 201 with the new definition's id as `created`. `DELETE …/report-definitions/{id}`
-removes one. A definition is not changed in place: to change one, remove it and add the settings again.
+`POST` adds a definition and answers HTTP 201 with the new definition's id as `created`. Everybody who reads the model
+reads the definition, unless the request says `"shared": false`: then the definition is the account's own.
+`PUT …/report-definitions/{id}/shared` shares one of the account's own definitions, and
+`DELETE …/report-definitions/{id}/shared` stops the sharing, so the definition is its author's own again. The definition
+keeps its `id` both times. Either request answers HTTP 200 also when the definition is as asked already.
+`DELETE …/report-definitions/{id}` removes a definition. A definition is not changed in place: to change one, remove it
+and add the settings again.
 
-- A name has 1 to 120 characters, no surrounding space and no control character, and is used once for a
-  model, whatever its letter case. A second one is refused with HTTP 409 `report_definition_exists`.
-- A definition is an object of text, whole numbers, truth values and nested objects or arrays up to four
-  levels, with a `kind` of lower-case letters, digits and hyphens, and at most 16 KiB.
-- A model keeps at most 200 definitions. One more is refused with HTTP 409 `report_definition_limit`.
-- A change against an earlier revision is refused with HTTP 412 and changes nothing; a change without
-  `If-Match` with HTTP 428.
+- A name has 1 to 120 characters, no surrounding space and no control character. A name is used once among the shared
+  definitions of a model, and once among an account's own, whatever its letter case. A second one is refused with HTTP
+  409 `report_definition_exists`.
+- A definition is an object of text, whole numbers, truth values and nested objects or arrays up to four levels, with a
+  `kind` of lower-case letters, digits and hyphens, and at most 16 KiB.
+- A model keeps at most 200 shared definitions, and an account at most 200 of its own for a model. One more is refused
+  with HTTP 409 `report_definition_limit`.
+- A definition whose sharing stops is its author's own again. So that request is refused with `report_definition_exists`
+  if the author already has a definition of that name, and with `report_definition_limit` if the author has 200
+  definitions. It is refused with HTTP 409 `author_not_member` if the author is no longer a member of the workspace, or
+  is a service principal, because nobody would read the definition afterwards. Remove such a definition instead.
+- A change against an earlier revision is refused with HTTP 412 and changes nothing. A change without `If-Match` is
+  refused with HTTP 428.
 
-Each change is recorded as a `model.report-definition.add` or `model.report-definition.remove` audit event
-with the definition's id and name, in the same transaction. Removing a model's binding removes its
-definitions.
+Each change waits while the platform stores a change to the model, which can take some seconds.
+
+The audit log records what changes for the other members, in the same transaction: `model.report-definition.add` for a
+definition that is added as a shared one, `model.report-definition.share`, `model.report-definition.unshare` and
+`model.report-definition.remove`. Each event has the definition's id and its name, and each but the first has the
+author's id too. The log records nothing of an account's own definitions.
+
+When a member is removed from a workspace, the platform deletes the definitions that the member kept as their own for
+the models of that workspace. The definitions that the member shared stay, with the member's name. A [removed
+model](#turn-editing-on-or-remove-a-model) keeps its definitions. Deleting the model's row in the database deletes them.
 
 ### Keep and share searches
 
@@ -1339,7 +1368,9 @@ HTTP 204. Each of these requests has the session CSRF header.
 - An account keeps at most 200 searches of its own for a model, and a model at most 200 shared ones. One more is refused
   with HTTP 409 `search_limit`.
 - A search whose sharing stops is its author's own again. So that request is refused with `search_exists` if the author
-  already has a search of that name, and with `search_limit` if the author has 200 searches.
+  already has a search of that name, and with `search_limit` if the author has 200 searches. It is refused with HTTP 409
+  `author_not_member` if the author is no longer a member of the workspace, because nobody would read the search
+  afterwards. Remove such a search instead.
 - A change against an earlier revision is refused with HTTP 412 `search_changed` and changes nothing. The answer has the
   search as it is now, as `search`, so a page can show what the other person saved. A change without `If-Match` is
   refused with HTTP 428.

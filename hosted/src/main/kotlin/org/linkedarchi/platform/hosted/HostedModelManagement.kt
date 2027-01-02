@@ -76,8 +76,8 @@ internal class ModelManagement(private val jdbc: JdbcClient, private val registr
     }
 
     /**
-     * Hides the model from everybody. Its versions, its access, its shared report definitions and its searches stay, so
-     * that an operator can bring it back.
+     * Hides the model from everybody. Its versions, its access, its report definitions and its searches stay, so that an
+     * operator can bring it back.
      */
     @Transactional
     fun remove(tenantId: String, workspaceId: String, modelId: String, principal: HostedPrincipal) {

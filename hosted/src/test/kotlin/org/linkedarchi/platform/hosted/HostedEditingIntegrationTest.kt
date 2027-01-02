@@ -274,13 +274,14 @@ class HostedEditingIntegrationTest {
             assertFalse(scoped.browser.expect(200, access).required("directSave").asBoolean())
             assertTrue(admin.browser.expect(200, access).required("manageReviewPolicy").asBoolean())
             assertTrue(admin.browser.expect(200, access).required("manageMembers").asBoolean())
-            // Shared report definitions go with reading the whole model: an analyst and an editor share, a reviewer manages.
+            // Report definitions go with reading the whole model: every person keeps their own, an analyst and an editor
+            // share, a reviewer manages the shared ones (PD-33).
             fun reports(actor: Actor) = actor.browser.expect(200, access).required("reportDefinitions")
-                .let { listOf(it.required("add").asBoolean(), it.required("manage").asBoolean()) }
-            assertEquals(listOf(true, false), reports(editor))
-            assertEquals(listOf(true, false), reports(actors["analyst"]))
-            assertEquals(listOf(true, true), reports(curator))
-            assertEquals(listOf(false, false), reports(actors["viewer"]))
+                .let { flags -> listOf("add", "manage", "keep").map { flags.required(it).asBoolean() } }
+            assertEquals(listOf(true, false, true), reports(editor))
+            assertEquals(listOf(true, false, true), reports(actors["analyst"]))
+            assertEquals(listOf(true, true, true), reports(curator))
+            assertEquals(listOf(false, false, true), reports(actors["viewer"]))
             assertFalse(scoped.browser.expect(200, access).has("reportDefinitions"))
             // So do searches. Every person keeps searches of their own, and shares them as report definitions are shared (PD-32).
             fun searches(actor: Actor) = actor.browser.expect(200, access).required("searches")

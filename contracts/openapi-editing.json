@@ -532,11 +532,12 @@
                       }
                     },
                     "reportDefinitions": {
-                      "type": "object", "required": ["add", "manage"], "additionalProperties": false,
-                      "description": "Present when the member reads every graph of the model, and so its shared report definitions.",
+                      "type": "object", "required": ["add", "manage", "keep"], "additionalProperties": false,
+                      "description": "Present when the caller reads every graph of the model, and so its shared report definitions.",
                       "properties": {
-                        "add": {"type": "boolean", "description": "The member can share a report definition and remove its own."},
-                        "manage": {"type": "boolean", "description": "The member can remove any shared report definition."}
+                        "add": {"type": "boolean", "description": "The caller can add a shared report definition and share one of its own, and can remove a definition that it shared or stop its sharing."},
+                        "manage": {"type": "boolean", "description": "The caller can remove any shared report definition, and stop its sharing."},
+                        "keep": {"type": "boolean", "description": "The caller can keep report definitions of its own: every person, whatever the role. A service principal keeps none."}
                       }
                     },
                     "searches": {
@@ -605,8 +606,8 @@
       "parameters": [{"$ref": "#/components/parameters/modelId"}],
       "get": {
         "operationId": "listHostedReportDefinitions",
-        "summary": "List the report definitions shared for the model",
-        "description": "Hosted session only. For a member who reads every graph of the model. A definition is a record the platform keeps and does not interpret: the client that made it reads it. The revision changes with any definition added or removed. Send it in If-Match with each change.",
+        "summary": "List the report definitions of the model",
+        "description": "For a caller who reads every graph of the model. Lists the report definitions that are shared for the model, and beside them the ones that the signed-in account keeps as its own, which nobody else reads. A service principal keeps none of its own. A definition is a record that the platform keeps and does not interpret: the client that made it reads it. The revision is of the list as the caller sees it: it changes when a definition in the list is added, removed, shared or no longer shared. Send it in If-Match with each change.",
         "security": [{"oidcSession": []}, {"serviceKey": []}],
         "responses": {
           "200": {"$ref": "#/components/responses/ReportDefinitionList"},
@@ -617,8 +618,8 @@
       },
       "post": {
         "operationId": "addHostedReportDefinition",
-        "summary": "Share a report definition",
-        "description": "For an analyst, an editor, a curator or an administrator. The definition is kept under the signed-in account. A model keeps at most 200 definitions, and one name once whatever its case. A definition is not changed afterwards: remove it and add another.",
+        "summary": "Add a report definition",
+        "description": "Adds a definition under the caller's account. Everybody who reads every graph of the model reads it, unless shared is false: then the definition is the account's own, and nobody else reads it. Sharing takes an analyst, an editor, a curator or an administrator. Every person keeps definitions of their own, whatever the role, and a service principal keeps none. A model keeps at most 200 shared definitions, and an account at most 200 of its own for a model. A name is used once among the shared definitions of a model, and once among an account's own, whatever its case. A definition is not changed afterwards: remove it and add another.",
         "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "parameters": [{"$ref": "#/components/parameters/reportDefinitionRevision"}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewReportDefinition"}}}},
@@ -634,9 +635,9 @@
           },
           "400": {"description": "Invalid definition (invalid_request)."},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"description": "Requires an analyst, an editor, a curator or an administrator who reads every graph of the model, and a valid CSRF token."},
+          "403": {"description": "The caller does not read every graph of the model, or shares and is no analyst, editor, curator or administrator, or sent no valid CSRF token. A service principal keeps no definitions of its own (forbidden)."},
           "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"description": "A definition has this name (report_definition_exists), or the model has 200 definitions (report_definition_limit)."},
+          "409": {"description": "A definition among those that the new one joins has its name (report_definition_exists), or they are 200 (report_definition_limit): the shared definitions of the model, or the account's own for it."},
           "412": {"description": "The list changed since the supplied revision (report_definitions_changed)."},
           "428": {"description": "If-Match is missing (revision_required)."}
         }
@@ -649,15 +650,53 @@
       ],
       "delete": {
         "operationId": "removeHostedReportDefinition",
-        "summary": "Remove a shared report definition",
-        "description": "The author removes its own definition while it is an analyst, an editor, a curator or an administrator. A curator or an administrator removes any.",
+        "summary": "Remove a report definition",
+        "description": "An account removes the definitions that it keeps as its own. A shared definition is removed by its author, while the author is an analyst, an editor, a curator or an administrator, and by any curator or administrator. A definition that another account keeps as its own is answered as an unknown one.",
         "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "parameters": [{"$ref": "#/components/parameters/reportDefinitionRevision"}],
         "responses": {
           "200": {"$ref": "#/components/responses/ReportDefinitionList"},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"description": "The definition is another account's and the member is no curator or administrator, or the CSRF token is missing."},
+          "403": {"description": "The definition is shared, and the caller is neither a curator or an administrator nor its author with a role that shares. Or the CSRF token is missing (forbidden)."},
           "404": {"$ref": "#/components/responses/NotFound"},
+          "412": {"description": "The list changed since the supplied revision (report_definitions_changed)."},
+          "428": {"description": "If-Match is missing (revision_required)."}
+        }
+      }
+    },
+    "/models/{modelId}/report-definitions/{definitionId}/shared": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"in": "path", "name": "definitionId", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      ],
+      "put": {
+        "operationId": "shareHostedReportDefinition",
+        "summary": "Share a report definition of the caller's own",
+        "description": "For an analyst, an editor, a curator or an administrator. Everybody who reads every graph of the model reads the definition afterwards. The definition keeps its identifier, its author and the time it was added. A definition that is shared already stays as it is.",
+        "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
+        "parameters": [{"$ref": "#/components/parameters/reportDefinitionRevision"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/ReportDefinitionList"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "The caller is no analyst, editor, curator or administrator, or sent no valid CSRF token (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "A shared definition of the model has this name (report_definition_exists), or the model has 200 shared definitions (report_definition_limit)."},
+          "412": {"description": "The list changed since the supplied revision (report_definitions_changed)."},
+          "428": {"description": "If-Match is missing (revision_required)."}
+        }
+      },
+      "delete": {
+        "operationId": "unshareHostedReportDefinition",
+        "summary": "Stop sharing a report definition",
+        "description": "The definition is its author's own again, and nobody else reads it. It keeps its identifier. The author stops the sharing, while the author is an analyst, an editor, a curator or an administrator, and so does any curator or administrator. The definition goes back only to an author who is a member of the model's workspace, and who has room and a free name for it among the author's own definitions. Otherwise remove the definition. A definition that is not shared stays as it is.",
+        "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
+        "parameters": [{"$ref": "#/components/parameters/reportDefinitionRevision"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/ReportDefinitionList"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "The caller is neither a curator or an administrator nor the definition's author with a role that shares. Or the CSRF token is missing (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The author is no longer a member of the workspace, or is a service principal, which keeps no definitions of its own (author_not_member). Or the author has a definition of its own with this name (report_definition_exists), or 200 definitions of its own for the model (report_definition_limit)."},
           "412": {"description": "The list changed since the supplied revision (report_definitions_changed)."},
           "428": {"description": "If-Match is missing (revision_required)."}
         }
@@ -704,7 +743,7 @@
       "patch": {
         "operationId": "updateHostedSearch",
         "summary": "Change a search",
-        "description": "Changes the fields that the request names and leaves the others as they are. The search keeps its identifier, so an address that names it still opens it. An account changes its own searches. A shared search is changed by its author, while the author is an analyst, an editor, a curator or an administrator, and by any curator or administrator. With shared set to false the search is its author's own again, and the marks of the other accounts on it are deleted.",
+        "description": "Changes the fields that the request names and leaves the others as they are. The search keeps its identifier, so an address that names it still opens it. An account changes its own searches. A shared search is changed by its author, while the author is an analyst, an editor, a curator or an administrator, and by any curator or administrator. With shared set to false the search is its author's own again, and the marks of the other accounts on it are deleted. That takes an author who is still a member of the model's workspace. Otherwise remove the search.",
         "security": [{"oidcSession": [], "csrfToken": []}],
         "parameters": [{"$ref": "#/components/parameters/searchRevision"}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SearchChange"}}}},
@@ -715,7 +754,7 @@
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "403": {"description": "The caller may not change this search or share it, or sent no valid CSRF token. A service principal changes no searches (forbidden)."},
           "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"description": "A search in the set that this search then belongs to has its name (search_exists), or that set has 200 searches (search_limit)."},
+          "409": {"description": "A search in the set that this search then belongs to has its name (search_exists), or that set has 200 searches (search_limit). Or the search is to be its author's own again, and the author is no longer a member of the workspace (author_not_member)."},
           "412": {"$ref": "#/components/responses/SearchChanged"},
           "428": {"description": "If-Match is missing (revision_required)."}
         }
@@ -1792,7 +1831,7 @@
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Account"}}}
       },
       "ReportDefinitionList": {
-        "description": "The model's shared report definitions. The revision is also the entity tag.",
+        "description": "The model's shared report definitions and the caller's own. The revision is also the entity tag. The answer is not to be kept by a cache.",
         "headers": {"ETag": {"schema": {"type": "string"}}},
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReportDefinitionList"}}}
       },
@@ -2824,26 +2863,35 @@
         "properties": {
           "name": {"type": "string", "minLength": 1, "maxLength": 120, "description": "Without leading or trailing space or control characters."},
           "assets": {"$ref": "#/components/schemas/Sha256", "description": "The digest of the metamodel asset set the definition was made with."},
-          "definition": {"$ref": "#/components/schemas/ReportDefinitionContent"}
+          "definition": {"$ref": "#/components/schemas/ReportDefinitionContent"},
+          "shared": {"type": "boolean", "default": true, "description": "Everybody who reads every graph of the model reads the definition. With false the definition is the caller's own."}
+        }
+      },
+      "ReportDefinition": {
+        "type": "object", "required": ["id", "name", "assets", "definition", "authorId", "own", "createdAt"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid", "description": "Stays the same when the definition is shared and when its sharing stops."},
+          "name": {"type": "string", "minLength": 1, "maxLength": 120},
+          "assets": {"$ref": "#/components/schemas/Sha256"},
+          "definition": {"$ref": "#/components/schemas/ReportDefinitionContent"},
+          "authorId": {"$ref": "#/components/schemas/ActorId"},
+          "authorName": {"$ref": "#/components/schemas/AuthorName"},
+          "own": {"type": "boolean", "description": "The caller is the author: the signed-in account, or the service principal of the key."},
+          "createdAt": {"type": "string", "format": "date-time"}
         }
       },
       "ReportDefinitionList": {
-        "type": "object", "required": ["revision", "definitions"],
+        "type": "object", "required": ["revision", "definitions", "own"],
         "properties": {
           "revision": {"$ref": "#/components/schemas/Sha256"},
-          "definitions": {"type": "array", "maxItems": 200, "items": {
-            "type": "object", "required": ["id", "name", "assets", "definition", "authorId", "own", "createdAt"],
-            "properties": {
-              "id": {"type": "string", "format": "uuid"},
-              "name": {"type": "string", "minLength": 1, "maxLength": 120},
-              "assets": {"$ref": "#/components/schemas/Sha256"},
-              "definition": {"$ref": "#/components/schemas/ReportDefinitionContent"},
-              "authorId": {"$ref": "#/components/schemas/ActorId"},
-              "authorName": {"$ref": "#/components/schemas/AuthorName"},
-              "own": {"type": "boolean", "description": "The caller shared it: the signed-in account, or the service principal of the key."},
-              "createdAt": {"type": "string", "format": "date-time"}
-            }
-          }}
+          "definitions": {
+            "type": "array", "maxItems": 200, "items": {"$ref": "#/components/schemas/ReportDefinition"},
+            "description": "The definitions that are shared with everybody who reads every graph of the model, by name."
+          },
+          "own": {
+            "type": "array", "maxItems": 200, "items": {"$ref": "#/components/schemas/ReportDefinition"},
+            "description": "The definitions that the caller keeps as its own, by name. Nobody else reads them."
+          }
         }
       },
       "SearchContent": {
