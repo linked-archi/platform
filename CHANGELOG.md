@@ -20,6 +20,16 @@ What changes for those who run the platform, work in it or build on it.
   Workspace do not show the names yet.
 - **Personal settings.** Each account can choose the model that opens first and a format for dates and numbers, with one
   request to the Editing API. See [Names and personal settings](docs/hosted-foundation.md#names-and-personal-settings).
+- **Searches.** An account keeps searches for a model and shares them with everybody who reads that model, with requests
+  to the Editing API. A search keeps its identifier when it is changed, so an address that holds the identifier stays
+  valid. The pages of the Workspace do not use the searches yet. See
+  [Keep and share searches](docs/hosted-foundation.md#keep-and-share-searches).
+
+### Changed
+
+- **An analyst can share a report.** Until now, only an editor, a curator or an administrator could add one under
+  **Reports → Shared reports**. An analyst also removes the reports that they shared. The same holds for a service
+  principal with the analyst role.
 
 ## 0.1.4 — 2026-12-30
 

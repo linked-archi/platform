@@ -199,7 +199,7 @@ store has those versions and reviews. So a backup is a copy of both, made while 
 
 | What | Where it is | What it holds |
 | --- | --- | --- |
-| The database | PostgreSQL | Workspaces, members, invitations and access to models; service principals with the hashes of their keys; shared report definitions; the published metamodel sets; the audit trail |
+| The database | PostgreSQL | Workspaces, members, invitations and access to models; service principals with the hashes of their keys; shared report definitions; searches; the published metamodel sets; the audit trail |
 | The model store | The folder `editing-git` in the volume at `/var/lib/linked-archi`, or the data folder of the RDF4J server | The models, with their branches, versions and reviews |
 | The deliveries to a Git host | The folder that `linked-archi.git.outbox-root` names, for an installation with a [Git binding](#connect-a-hosted-git-repository) | The commit that each version was delivered as |
 | The bundle directory | The folder `metamodel-bundles` in the volume | A copy of the published sets, which the service [writes again](#where-the-sets-are-kept) when it is missing, and the [bundles that an operator supplied](#supply-a-studio-extension), which are nowhere else |
@@ -468,7 +468,8 @@ DELETE /api/v1/tenants/example/workspaces/architecture/models/shop
 ```
 
 **Removing a model** hides it from everybody at once, also from the administrators. The platform keeps its versions, the
-access to it and its shared report definitions, and its identifier stays taken. The request is refused with 409:
+access to it, its shared report definitions and its searches, and its identifier stays taken. The request is refused with
+409:
 
 - `model_connected_to_git`, if the settings connect the model to a [Git repository](#connect-a-hosted-git-repository). Take
   the model out of `linked-archi.git.repositories` and restart the service first.
@@ -959,7 +960,8 @@ Use `workspaceId` and `manageReviewPolicy` from the model's editing-access respo
 `manageMembers` reports whether the account [manages the members](#manage-members-and-model-access), and
 `manageServicePrincipals` whether it [gives programs keys](#give-a-program-a-key).
 `reportDefinitions` is present for an account that reads the model's
-[shared report definitions](#share-report-definitions).
+[shared report definitions](#share-report-definitions), and `searches` for one that reads its
+[searches](#keep-and-share-searches).
 Read `GET /api/v1/tenants/{tenantId}/workspaces/{workspaceId}`. An administrator updates it with
 `PATCH`, the session CSRF header, and, for example,
 `{"expectedReviewPolicy":"four-eyes","reviewPolicy":"optional"}`. A stale policy returns HTTP 409.
@@ -1085,8 +1087,8 @@ workspace. A model that an administrator [adds](#add-a-model-to-a-workspace) nee
 
 ### Names and personal settings
 
-Members see each other by name: a review, a version in History and a shared report definition carry the name of
-their author as `authorName` ([PD-31](decisions.md#pd-31)). Only administrators see addresses.
+Members see each other by name: a review, a version in History, a shared report definition and a shared search carry
+the name of their author as `authorName` ([PD-31](decisions.md#pd-31)). Only administrators see addresses.
 
 The name comes from the identity provider's claim `name` at each sign-in. An account can choose another name,
 which then goes first. A name has 1 to 80 characters on one line, with a letter or a digit in it, and no `@`. The
@@ -1116,10 +1118,11 @@ an earlier revision with HTTP 412. An account that belongs to no workspace of th
 principal has a name that its administrators give it and no settings, so a key gets HTTP 403. The audit log records
 nothing of this, because it changes nobody's access.
 
-**When a member is removed.** Once an account belongs to no workspace, the platform deletes its address and the time
-of its last sign-in. It deletes the settings for a tenant once the account belongs to no workspace of that tenant. The
-name stays, because the reviews and versions that the account wrote still show it. An operator can delete it with SQL.
-`actorId` is the account's `authorId` in those reviews:
+**When a member is removed.** The platform deletes the [searches](#keep-and-share-searches) that the member kept for the
+models of that workspace and did not share. Once an account belongs to no workspace, the platform deletes its address
+and the time of its last sign-in. It deletes the settings for a tenant once the account belongs to no workspace of that
+tenant. The name stays, because the reviews and versions that the account wrote still show it. An operator can delete it
+with SQL. `actorId` is the account's `authorId` in those reviews:
 
 ```sql
 UPDATE principals SET provider_name = NULL, chosen_name = NULL WHERE actor_id = '<actorId>';
@@ -1205,6 +1208,8 @@ does what a member with the service principal's role and grants does, except:
   as false.
 - It never administers, whatever its role. The workspace's settings, members, invitations, service
   principals and keys answer it with HTTP 403.
+- It lists the shared [searches](#keep-and-share-searches) of a model, and it keeps, changes and marks none. Those
+  requests answer it with HTTP 403.
 - What it writes carries the service principal's `actorId`, `svc-` and a digest, where a person's is
   `oidc-` and a digest. Its reviews also carry the service principal's name as `authorName`, also after the
   service principal is removed. Its audit events name
@@ -1228,7 +1233,7 @@ a run is reproducible from the definition, the version and the asset pin.
 | Account | May |
 |---|---|
 | Reads all four graphs of the model | list the definitions |
-| Also an editor, curator or administrator of the workspace | add a definition, and remove one it added |
+| Also an analyst, editor, curator or administrator of the workspace | add a definition, and remove one it added |
 | Also a curator or administrator | remove any definition |
 
 The model's `editing-access` response says the last two as `reportDefinitions.add` and
@@ -1264,6 +1269,101 @@ removes one. A definition is not changed in place: to change one, remove it and 
 Each change is recorded as a `model.report-definition.add` or `model.report-definition.remove` audit event
 with the definition's id and name, in the same transaction. Removing a model's binding removes its
 definitions.
+
+### Keep and share searches
+
+An account keeps searches for a model, and shares them with everybody who reads that model
+([PD-32](decisions.md#pd-32)). A search is a name, a description if it has one, and a JSON object with the `kind` of
+search and its conditions. The platform keeps the object as it is and runs no search: the page that made the object
+reads it. The requests are in the [Editing API](../contracts/openapi-editing.json). The pages of the Workspace do not
+use them yet.
+
+| Account | May |
+|---|---|
+| Reads all four graphs of the model | list the shared searches |
+| Also a member, whatever the role | keep searches of its own, and mark the searches that it wants first |
+| Also an analyst, editor, curator or administrator of the workspace | share a search of its own, and change, stop sharing or remove a search that it shared |
+| Also a curator or administrator | change, stop sharing or remove any shared search |
+
+The model's `editing-access` response says the last three as `searches.add`, `searches.share` and `searches.manage`. It
+has no `searches` for an account limited to some of the model's graphs, which gets HTTP 403 from these requests. A
+member who becomes a viewer no longer changes the searches that it shared. A curator or an administrator still can.
+
+`GET …/models/{modelId}/searches` returns the shared searches and the account's own as `searches`, in name order. No
+other account reads a search that its author did not share, an administrator neither. A request that names such a search
+gets HTTP 404, as for a search that does not exist.
+
+| Field | What it is |
+|---|---|
+| `id` | The identifier. It stays the same when the search changes, so an address that holds it stays valid |
+| `revision` | The value that a change sends in `If-Match`. It changes with the name, the description, the definition and the sharing |
+| `name`, `description` | The name, and a line about the search if it has one |
+| `definition` | The JSON object |
+| `shared` | True if everybody who reads the model sees the search, and false if only its author does |
+| `own` | True if the account is the author |
+| `authorId`, `authorName` | The author's opaque id, and the author's [name](#names-and-personal-settings) if there is one |
+| `favourite`, `opensFirst` | The account's own marks |
+| `createdAt`, `changedAt` | The time when the search was added, and the time of its last change |
+
+`POST` adds a search. The search is the account's own, unless the request says `"shared": true`. The answer is HTTP 201
+with the search, and its revision as the entity tag:
+
+```http
+POST /api/v1/tenants/example/models/shop/searches
+
+{"name": "Applications without an owner", "description": "Looked at before each review",
+  "definition": {"kind": "inventory", "version": 1, "types": ["https://example.org/metamodel#Application"]}}
+```
+
+`PATCH …/searches/{searchId}` changes the fields that it names and leaves the others as they are. It sends the search's
+`revision` in `If-Match`:
+
+```http
+PATCH /api/v1/tenants/example/models/shop/searches/<searchId>
+If-Match: "<revision>"
+
+{"description": null, "shared": true}
+```
+
+A `description` with the value `null` is removed. The answer is HTTP 200 with the search as it is afterwards. It is HTTP
+204 with no search when a curator or an administrator stops sharing another account's search, because only the author
+sees that search from then on. `DELETE …/searches/{searchId}` removes a search. It sends `If-Match` as well, and answers
+HTTP 204. Each of these requests has the session CSRF header.
+
+- A name has 1 to 120 characters and a description 1 to 500, each on one line, with no surrounding space and no control
+  character. A name is used once among the shared searches of a model, and once among an account's own, whatever its
+  letter case. A second one is refused with HTTP 409 `search_exists`.
+- A definition is an object of text, whole numbers, truth values and nested objects or arrays up to eight levels, with a
+  `kind` of lower-case letters, digits and hyphens, and at most 16 KiB. The platform checks nothing else in it, so the
+  definition in the example above only shows the form.
+- An account keeps at most 200 searches of its own for a model, and a model at most 200 shared ones. One more is refused
+  with HTTP 409 `search_limit`.
+- A search whose sharing stops is its author's own again. So that request is refused with `search_exists` if the author
+  already has a search of that name, and with `search_limit` if the author has 200 searches.
+- A change against an earlier revision is refused with HTTP 412 `search_changed` and changes nothing. The answer has the
+  search as it is now, as `search`, so a page can show what the other person saved. A change without `If-Match` is
+  refused with HTTP 428.
+- A field that a search does not have is refused with HTTP 400, so a misspelt one is noticed.
+
+**Marks.** `PUT …/searches/{searchId}/favourite` makes a search one of the account's favourites. With
+`PUT …/searches/{searchId}/opens-first`, the account chooses the search that a page opens first for the model. An
+account has one such search for a model, so the mark moves from the search that had it. `DELETE` on either address takes
+the mark away. The four requests have the session CSRF header and answer HTTP 204, also when the mark is as asked
+already. They send no `If-Match`, because a mark is the account's alone and does not change the search's revision. When
+the sharing of a search stops, the platform deletes the marks that the other accounts had on it.
+
+Adding a search waits while the platform stores a change to the model, which can take some seconds. The other requests
+do not wait for it.
+
+The audit log records what changes for the other members, in the same transaction: `model.search.share`,
+`model.search.update`, `model.search.unshare` and `model.search.remove`. Each event has the search's id, its name and
+its author's id, and an update that renames a search has the earlier name too. The log records nothing of an account's
+own searches and marks.
+
+When a member is removed from a workspace, the platform deletes the member's own searches for the models of that
+workspace, and the member's marks. The searches that the member shared stay, with the member's name. A
+[removed model](#turn-editing-on-or-remove-a-model) keeps its searches. Deleting the model's row in the database deletes
+them.
 
 ### Recover interrupted review publications
 

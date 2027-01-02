@@ -539,6 +539,15 @@
                         "manage": {"type": "boolean", "description": "The member can remove any shared report definition."}
                       }
                     },
+                    "searches": {
+                      "type": "object", "required": ["add", "share", "manage"], "additionalProperties": false,
+                      "description": "Present when the caller reads every graph of the model, and so its shared searches.",
+                      "properties": {
+                        "add": {"type": "boolean", "description": "The caller can keep searches of its own and mark searches: every person, whatever the role. A service principal reads the shared searches and does nothing else."},
+                        "share": {"type": "boolean", "description": "The member can share a search of its own, and change, stop sharing or remove a search that it shared."},
+                        "manage": {"type": "boolean", "description": "The member can change, stop sharing or remove any shared search."}
+                      }
+                    },
                     "assetBundles": {
                       "type": "object", "required": ["publish", "adopt"], "additionalProperties": false,
                       "description": "The metamodel sets the workspace has published are listed for its members at /workspaces/{workspaceId}/asset-bundles.",
@@ -609,7 +618,7 @@
       "post": {
         "operationId": "addHostedReportDefinition",
         "summary": "Share a report definition",
-        "description": "For an editor, a curator or an administrator. The definition is kept under the signed-in account. A model keeps at most 200 definitions, and one name once whatever its case. A definition is not changed afterwards: remove it and add another.",
+        "description": "For an analyst, an editor, a curator or an administrator. The definition is kept under the signed-in account. A model keeps at most 200 definitions, and one name once whatever its case. A definition is not changed afterwards: remove it and add another.",
         "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "parameters": [{"$ref": "#/components/parameters/reportDefinitionRevision"}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewReportDefinition"}}}},
@@ -625,7 +634,7 @@
           },
           "400": {"description": "Invalid definition (invalid_request)."},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"description": "Requires an editor, a curator or an administrator who reads every graph of the model, and a valid CSRF token."},
+          "403": {"description": "Requires an analyst, an editor, a curator or an administrator who reads every graph of the model, and a valid CSRF token."},
           "404": {"$ref": "#/components/responses/NotFound"},
           "409": {"description": "A definition has this name (report_definition_exists), or the model has 200 definitions (report_definition_limit)."},
           "412": {"description": "The list changed since the supplied revision (report_definitions_changed)."},
@@ -641,7 +650,7 @@
       "delete": {
         "operationId": "removeHostedReportDefinition",
         "summary": "Remove a shared report definition",
-        "description": "The author removes its own definition while it is an editor, a curator or an administrator. A curator or an administrator removes any.",
+        "description": "The author removes its own definition while it is an analyst, an editor, a curator or an administrator. A curator or an administrator removes any.",
         "security": [{"oidcSession": [], "csrfToken": []}, {"serviceKey": []}],
         "parameters": [{"$ref": "#/components/parameters/reportDefinitionRevision"}],
         "responses": {
@@ -651,6 +660,139 @@
           "404": {"$ref": "#/components/responses/NotFound"},
           "412": {"description": "The list changed since the supplied revision (report_definitions_changed)."},
           "428": {"description": "If-Match is missing (revision_required)."}
+        }
+      }
+    },
+    "/models/{modelId}/searches": {
+      "parameters": [{"$ref": "#/components/parameters/modelId"}],
+      "get": {
+        "operationId": "listHostedSearches",
+        "summary": "List the searches of the model",
+        "description": "For a caller who reads every graph of the model. Lists the searches that are shared for the model and the signed-in account's own, by name. A service principal gets the shared ones only. A definition is a record that the platform keeps and does not interpret: the client that made it reads it. Each search has a revision of its own, which a change to that search sends in If-Match.",
+        "security": [{"oidcSession": []}, {"serviceKey": []}],
+        "responses": {
+          "200": {
+            "description": "The shared searches and the caller's own.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SearchList"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "Requires read access to every graph of the model."},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      },
+      "post": {
+        "operationId": "addHostedSearch",
+        "summary": "Keep a search for the model",
+        "description": "For a person, whatever the role. The search is the signed-in account's own, and nobody else reads it, unless shared is true. Sharing takes an analyst, an editor, a curator or an administrator. An account keeps at most 200 searches of its own for a model, and a model at most 200 shared ones. A name is used once among the shared searches of a model, and once among an account's own, whatever its case.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewSearch"}}}},
+        "responses": {
+          "201": {"$ref": "#/components/responses/Search"},
+          "400": {"description": "Invalid search (invalid_request)."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "The caller does not read every graph of the model, shares without the role for it, or sent no valid CSRF token. A service principal keeps no searches (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "A search in the same set has this name (search_exists), or the set has 200 searches (search_limit). The set is the shared searches of the model, or the account's own."}
+        }
+      }
+    },
+    "/models/{modelId}/searches/{searchId}": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/searchId"}
+      ],
+      "patch": {
+        "operationId": "updateHostedSearch",
+        "summary": "Change a search",
+        "description": "Changes the fields that the request names and leaves the others as they are. The search keeps its identifier, so an address that names it still opens it. An account changes its own searches. A shared search is changed by its author, while the author is an analyst, an editor, a curator or an administrator, and by any curator or administrator. With shared set to false the search is its author's own again, and the marks of the other accounts on it are deleted.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/searchRevision"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SearchChange"}}}},
+        "responses": {
+          "200": {"$ref": "#/components/responses/Search"},
+          "204": {"description": "The search is no longer shared, and the caller is not its author, so the caller does not see the search any more."},
+          "400": {"description": "Invalid change (invalid_request)."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "The caller may not change this search or share it, or sent no valid CSRF token. A service principal changes no searches (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "A search in the set that this search then belongs to has its name (search_exists), or that set has 200 searches (search_limit)."},
+          "412": {"$ref": "#/components/responses/SearchChanged"},
+          "428": {"description": "If-Match is missing (revision_required)."}
+        }
+      },
+      "delete": {
+        "operationId": "removeHostedSearch",
+        "summary": "Remove a search",
+        "description": "An account removes its own searches. A shared search is removed by its author, while the author is an analyst, an editor, a curator or an administrator, and by any curator or administrator. The marks of every account on the search are deleted with it.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "parameters": [{"$ref": "#/components/parameters/searchRevision"}],
+        "responses": {
+          "204": {"description": "The search is removed."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "The caller may not remove this search, or sent no valid CSRF token. A service principal removes no searches (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "412": {"$ref": "#/components/responses/SearchChanged"},
+          "428": {"description": "If-Match is missing (revision_required)."}
+        }
+      }
+    },
+    "/models/{modelId}/searches/{searchId}/favourite": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/searchId"}
+      ],
+      "put": {
+        "operationId": "markHostedSearchFavourite",
+        "summary": "Mark a search as a favourite of the signed-in account",
+        "description": "The mark is the account's own, on a shared search or on one of the account's own. It changes neither the search nor its revision. Marking a search that is marked already changes nothing.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "responses": {
+          "204": {"description": "The search is a favourite of the account."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "The caller does not read every graph of the model, or sent no valid CSRF token. A service principal marks no searches (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      },
+      "delete": {
+        "operationId": "unmarkHostedSearchFavourite",
+        "summary": "Take a search from the favourites of the signed-in account",
+        "description": "Clearing a mark that is not set changes nothing.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "responses": {
+          "204": {"description": "The search is no favourite of the account."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "The caller does not read every graph of the model, or sent no valid CSRF token. A service principal marks no searches (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/models/{modelId}/searches/{searchId}/opens-first": {
+      "parameters": [
+        {"$ref": "#/components/parameters/modelId"},
+        {"$ref": "#/components/parameters/searchId"}
+      ],
+      "put": {
+        "operationId": "markHostedSearchOpensFirst",
+        "summary": "Choose the search that opens first for the signed-in account",
+        "description": "An account has at most one such search for a model, so this choice replaces the account's earlier one. A client opens the search when the account opens the model's list of elements without naming another search.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "responses": {
+          "204": {"description": "The search opens first for the account."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "The caller does not read every graph of the model, or sent no valid CSRF token. A service principal marks no searches (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      },
+      "delete": {
+        "operationId": "unmarkHostedSearchOpensFirst",
+        "summary": "No longer open a search first for the signed-in account",
+        "description": "Clears the account's choice if it is this search. If the account chose another search or none, nothing changes.",
+        "security": [{"oidcSession": [], "csrfToken": []}],
+        "responses": {
+          "204": {"description": "This search does not open first for the account."},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"description": "The caller does not read every graph of the model, or sent no valid CSRF token. A service principal marks no searches (forbidden)."},
+          "404": {"$ref": "#/components/responses/NotFound"}
         }
       }
     },
@@ -1582,6 +1724,15 @@
         "description": "The quoted revision of the report definition list the change was prepared against.",
         "schema": {"type": "string", "pattern": "^\"[a-f0-9]{64}\"$"}
       },
+      "searchRevision": {
+        "name": "If-Match", "in": "header", "required": true,
+        "description": "The quoted revision of the search that the change was prepared against.",
+        "schema": {"type": "string", "pattern": "^\"[a-f0-9]{64}\"$"}
+      },
+      "searchId": {
+        "name": "searchId", "in": "path", "required": true,
+        "schema": {"type": "string", "format": "uuid"}
+      },
       "modelId": {
         "name": "modelId",
         "in": "path",
@@ -1644,6 +1795,22 @@
         "description": "The model's shared report definitions. The revision is also the entity tag.",
         "headers": {"ETag": {"schema": {"type": "string"}}},
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReportDefinitionList"}}}
+      },
+      "Search": {
+        "description": "The search as the caller sees it. Its revision is also the entity tag.",
+        "headers": {"ETag": {"schema": {"type": "string"}}},
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Search"}}}
+      },
+      "SearchChanged": {
+        "description": "The search changed since the supplied revision (search_changed). The answer has the search as it is now, so that a client can show what the other change was.",
+        "content": {"application/json": {"schema": {
+          "type": "object", "required": ["code", "message", "search"],
+          "properties": {
+            "code": {"const": "search_changed"},
+            "message": {"type": "string"},
+            "search": {"$ref": "#/components/schemas/Search"}
+          }
+        }}}
       },
       "Unauthenticated": {
         "description": "Authentication required (unauthenticated), or a service principal's key that is unknown, revoked or expired (invalid_token).",
@@ -2678,6 +2845,55 @@
             }
           }}
         }
+      },
+      "SearchContent": {
+        "type": "object", "required": ["kind"],
+        "description": "What the search asks for, as the client that keeps it writes it: text, whole numbers and truth values, nested at most eight deep and at most 16 KiB as JSON. The platform keeps it and does not read into it.",
+        "properties": {"kind": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$", "description": "The kind of search, for example inventory."}}
+      },
+      "SearchName": {"type": "string", "minLength": 1, "maxLength": 120, "description": "One line, without leading or trailing space or control characters."},
+      "SearchDescription": {"type": "string", "minLength": 1, "maxLength": 500, "description": "One line, without leading or trailing space or control characters."},
+      "NewSearch": {
+        "type": "object", "required": ["name", "definition"], "additionalProperties": false,
+        "properties": {
+          "name": {"$ref": "#/components/schemas/SearchName"},
+          "description": {"oneOf": [{"$ref": "#/components/schemas/SearchDescription"}, {"type": "null"}]},
+          "definition": {"$ref": "#/components/schemas/SearchContent"},
+          "shared": {"type": "boolean", "default": false, "description": "True shares the search with everybody who reads every graph of the model."}
+        }
+      },
+      "SearchChange": {
+        "type": "object", "minProperties": 1, "additionalProperties": false,
+        "description": "The fields to change. A field that is left out stays as it is.",
+        "properties": {
+          "name": {"$ref": "#/components/schemas/SearchName"},
+          "description": {"oneOf": [{"$ref": "#/components/schemas/SearchDescription"}, {"type": "null"}], "description": "The value null takes the description away."},
+          "definition": {"$ref": "#/components/schemas/SearchContent"},
+          "shared": {"type": "boolean", "description": "True shares the search. False makes it its author's own again."}
+        }
+      },
+      "Search": {
+        "type": "object",
+        "required": ["id", "revision", "name", "definition", "shared", "own", "authorId", "favourite", "opensFirst", "createdAt", "changedAt"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid", "description": "Stays the same when the search changes, so an address can name the search."},
+          "revision": {"$ref": "#/components/schemas/Sha256", "description": "Changes with the name, the description, the definition and the sharing. An account's marks leave it as it is."},
+          "name": {"$ref": "#/components/schemas/SearchName"},
+          "description": {"$ref": "#/components/schemas/SearchDescription"},
+          "definition": {"$ref": "#/components/schemas/SearchContent"},
+          "shared": {"type": "boolean", "description": "Everybody who reads every graph of the model reads the search. Otherwise only its author does."},
+          "own": {"type": "boolean", "description": "The signed-in account is the author."},
+          "authorId": {"$ref": "#/components/schemas/ActorId"},
+          "authorName": {"$ref": "#/components/schemas/AuthorName"},
+          "favourite": {"type": "boolean", "description": "The signed-in account marked the search as a favourite."},
+          "opensFirst": {"type": "boolean", "description": "The signed-in account chose the search to open first for this model."},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "changedAt": {"type": "string", "format": "date-time", "description": "When the name, the description, the definition or the sharing last changed."}
+        }
+      },
+      "SearchList": {
+        "type": "object", "required": ["searches"],
+        "properties": {"searches": {"type": "array", "maxItems": 400, "items": {"$ref": "#/components/schemas/Search"}}}
       },
       "Publish": {
         "type": "object",

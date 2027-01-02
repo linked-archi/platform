@@ -20,6 +20,9 @@ data class HostedModelBinding(
 ) {
     internal val canReview get() = role == "curator" || role == "administrator"
     internal val canDraft get() = canReview || role == "editor"
+
+    /** An analyst shares report definitions and searches with the other members, which a viewer cannot (PD-32). */
+    internal val canShare get() = canDraft || role == "analyst"
 }
 
 @Service
@@ -51,6 +54,30 @@ class HostedModelRegistry(private val jdbc: JdbcClient) {
              FOR SHARE OF g
         """.trimIndent(), tenantId, principal).param("modelId", modelId).query(String::class.java).optional()
         return find(tenantId, modelId, principal)
+    }
+
+    /**
+     * Called with an open transaction before a change to a record that the platform keeps beside a model, such as a
+     * search (PD-32). Returns the model as [find] does, and locks its workspace for reading until the transaction ends.
+     * Every change to a role or to the access to a model locks the workspace for writing first, so the account keeps its
+     * role and its access while the record changes.
+     *
+     * [adding] says that the change adds a record. A new record refers to the model's row, so the database locks that
+     * row against removal when the record is written. That lock is taken here instead, before the workspace is locked,
+     * because every other request locks a model before its workspace. Two requests that took the two locks in
+     * different orders could wait for each other, and the database would then end one of them with an error.
+     *
+     * A change to the model holds the model's row while it validates and stores a version, which can take seconds. So a
+     * record is added after a running change to its model. The other changes to a record do not lock the model's row,
+     * and do not wait for a change to the model.
+     */
+    internal fun lockAccess(tenantId: String, modelId: String, principal: HostedPrincipal, adding: Boolean): HostedModelBinding? {
+        val locked = scopedBindings("""
+            SELECT b.model_id $JOIN_MEMBERSHIP
+             WHERE $SCOPED_PRINCIPAL AND b.model_id = :modelId
+             ${if (adding) "FOR KEY SHARE OF b " else ""}FOR SHARE OF w
+        """.trimIndent(), tenantId, principal).param("modelId", modelId).query(String::class.java).optional()
+        return if (locked.isEmpty) null else find(tenantId, modelId, principal)
     }
 
     private fun scopedBindings(sql: String, tenantId: String, principal: HostedPrincipal): JdbcClient.StatementSpec =

@@ -78,6 +78,10 @@ internal class HostedModelApi(
             // Shared report definitions are read with the whole model; the flags say what else the account may do.
             val reports = binding.reportDefinitionAccess()
                 ?.let { mapOf("reportDefinitions" to mapOf("add" to it.add, "manage" to it.manage)) }.orEmpty()
+            // Searches are read with the whole model too. The flags say whether the account keeps searches of its own,
+            // shares them, and changes the ones that other accounts shared (PD-32).
+            val searches = binding.searchAccess(principal)
+                ?.let { mapOf("searches" to mapOf("add" to it.add, "share" to it.share, "manage" to it.manage)) }.orEmpty()
             // The workspace's metamodel sets are listed for its members. The flags say who publishes one here, and
             // who submits a change that puts this model on one: a set decides how every graph is read and checked.
             val sets = mapOf("assetBundles" to mapOf(
@@ -85,7 +89,7 @@ internal class HostedModelApi(
                 "adopt" to (assetBundles.offered && writable && binding.canDraft && fullRead && binding.writeRoles == hostedGraphRoles)))
             // A key never administers and never saves directly, whatever its role (PD-23).
             val administers = managesMembers(binding.role) && !principal.isService
-            bound + reports + sets + mapOf("propose" to (writable && binding.canDraft),
+            bound + reports + searches + sets + mapOf("propose" to (writable && binding.canDraft),
                 "publish" to (writable && binding.canReview && binding.readRoles == hostedGraphRoles),
                 "workspaceId" to binding.workspaceId, "reviewPolicy" to binding.reviewPolicy,
                 "manageReviewPolicy" to administers,
